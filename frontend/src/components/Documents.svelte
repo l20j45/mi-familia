@@ -6,6 +6,7 @@
   let uploading = $state(false);
   let error = $state('');
   let query = $state('');
+  let uploadTag = $state('');
   let status = $state(null); // { connected, url, organization, error? }
   let downloading = $state('');
 
@@ -32,6 +33,7 @@
       for (const file of files) {
         const form = new FormData();
         form.append('file', file);
+        if (uploadTag.trim()) form.append('tag', uploadTag.trim());
         const res = await fetch('/api/papra/documents', {
           method: 'POST',
           headers: { Authorization: `Bearer ${session.token}` },
@@ -116,6 +118,7 @@
   const sorted = $derived(
     [...visible].sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
   );
+  const allTags = $derived([...new Set(docs.flatMap((d) => d.tags ?? []))].sort());
 </script>
 
 <div class="docs">
@@ -127,6 +130,10 @@
     <span class="spacer"></span>
     {#if uploading}<span class="muted">Subiendo…</span>{/if}
     <input type="text" class="search" placeholder="Buscar…" bind:value={query} />
+    <input type="text" class="tag-input" placeholder="Etiqueta" bind:value={uploadTag} list="tag-list" />
+    <datalist id="tag-list">
+      {#each allTags as t}<option value={t} />{/each}
+    </datalist>
     <button class="primary" onclick={() => fileInput.click()} disabled={uploading || !status?.connected}>+ Subir</button>
     <input type="file" multiple hidden bind:this={fileInput} onchange={upload} />
   </div>
@@ -147,7 +154,12 @@
         <button class="name" onclick={() => download(doc)} title="Descargar">
           {doc.name}
         </button>
-        <small class="meta">{fmtDate(doc.created_at)} · {fmtSize(doc.size)}</small>
+        <small class="meta">
+          {fmtDate(doc.created_at)} · {fmtSize(doc.size)}
+          {#each doc.tags ?? [] as t}
+            <span class="tag-chip" class:family={t.toLowerCase() === 'family'}>{t}</span>
+          {/each}
+        </small>
         {#if downloading === doc.id}<span class="muted">⬇️</span>{/if}
         <button class="ghost danger" onclick={() => remove(doc)} title="Eliminar">🗑️</button>
       </div>
@@ -201,6 +213,26 @@
 
   .search {
     width: 12rem;
+  }
+
+  .tag-input {
+    width: 8rem;
+  }
+
+  .tag-chip {
+    display: inline-block;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 0 0.4rem;
+    margin-left: 0.25rem;
+    font-size: 0.72rem;
+  }
+
+  .tag-chip.family {
+    background: rgb(79 106 245 / 0.15);
+    border-color: var(--primary);
+    color: var(--primary);
   }
 
   .error {
