@@ -1,0 +1,135 @@
+:root[data-theme='light'] {
+  --bg: #f4f6fb;
+  --surface: #ffffff;
+  --surface-2: #eef1f8;
+  --border: #e4e9f2;
+  --text: #1e293b;
+  --muted: #64748b;
+  --shadow: 0 1px 2px rgb(15 23 42 / 0.05), 0 4px 12px rgb(15 23 42 / 0.05);
+}
+
+:root[data-theme='light'] body {
+  background:
+    radial-gradient(1200px 500px at 80% -10%, rgb(99 102 241 / 0.08), transparent 60%),
+    var(--bg);
+}
+
+:root[data-theme='light'] input[type='date'],
+:root[data-theme='light'] input[type='time'] {
+  color-scheme: light;
+}
+
+:root {
+  --bg: #0e1524;
+  --surface: #172136;
+  --surface-2: #1e2a44;
+  --border: #263349;
+  --text: #e6ecf7;
+  --muted: #8fa2c0;
+  --primary: #4f6af5;
+  --primary-hover: #3d55d8;
+  --danger: #f87171;
+  --radius: 14px;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 16px rgb(0 0 0 / 0.25);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  background:
+    radial-gradient(1000px 460px at 85% -10%, rgb(79 106 245 / 0.10), transparent 60%),
+    var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+input,
+select,
+textarea,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input[type='text'],
+input[type='password'],
+input[type='date'],
+input[type='time'],
+input[type='datetime-local'],
+select,
+textarea {
+  width: 100%;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--primary);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+}
+
+/* Dark-friendly date/time picker indicator */
+input[type='date'],
+input[type='time'] {
+  color-scheme: dark;
+}
+
+button {
+  cursor: pointer;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 0.5rem 0.9rem;
+  transition: background 0.15s;
+}
+
+button:hover {
+  background: var(--surface-2);
+}
+
+button.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(79 70 229 / 0.3);
+  transition: background 0.15s, transform 0.1s;
+}
+
+button.primary:hover {
+  background: var(--primary-hover);
+}
+
+button.primary:active {
+  transform: scale(0.98);
+}
+
+button.ghost {
+  border: none;
+  background: transparent;
+}
+
+button.danger {
+  color: var(--danger);
+}
+
+.error {
+  color: var(--danger);
+  font-size: 0.9rem;
+}

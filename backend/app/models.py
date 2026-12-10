@@ -1,0 +1,239 @@
+from datetime import date, datetime, timezone
+from typing import Optional
+
+from sqlmodel import Field, SQLModel
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Member(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str
+    last_name: str = ""
+    username: str = Field(unique=True, index=True)
+    password_hash: str
+    color: str  # hex color used across the calendar / lists
+    avatar: str = ""  # filename under data/media; shown instead of the initial
+    is_admin: bool = False
+    birthday: Optional[date] = None  # ISO date; powers birthday reminders
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+def full_name(member: "Member") -> str:
+    return f"{member.name} {member.last_name}".strip()
+
+
+class PushSubscription(SQLModel, table=True):
+    """Web Push subscription per browser/device."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    endpoint: str = Field(unique=True)
+    p256dh: str
+    auth: str
+    member_id: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class PantryItem(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str
+    location: str = "Despensa"  # "Despensa" | "Nevera" | "Congelador"
+    quantity: str = ""
+    expires: Optional[date] = None
+    member_id: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Debt(SQLModel, table=True):
+    """Quick IOUs between members: lender paid, debtor owes."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    lender_id: int = Field(foreign_key="member.id")
+    debtor_id: int = Field(foreign_key="member.id")
+    amount: float
+    description: str = ""
+    settled: bool = False
+    day: date = Field(default_factory=date.today)
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class MaintenanceItem(SQLModel, table=True):
+    """Recurring house/car upkeep: next due = last_done + interval_days."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    title: str
+    interval_days: int = 30
+    last_done: Optional[date] = None
+    notes: str = ""
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Appointment(SQLModel, table=True):
+    """Medical appointment for a family member."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    member_id: int = Field(foreign_key="member.id")  # the patient
+    title: str  # specialty or reason (Ej. Pediatría, Analítica)
+    doctor: str = ""
+    place: str = ""
+    at: datetime = Field(index=True)
+    status: str = "scheduled"  # "scheduled" | "done" | "cancelled"
+    notes: str = ""
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class MedicalEntry(SQLModel, table=True):
+    """One entry of the medical record (expediente) of a member."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    member_id: int = Field(foreign_key="member.id", index=True)
+    kind: str = "nota"  # "alergia" | "condicion" | "medicacion" | "vacuna" | "nota"
+    title: str
+    detail: str = ""
+    day: Optional[date] = None  # when it was diagnosed / started / applied
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+HOME_CATEGORIES = (
+    "vehiculo",        # 🚗 day_expires = vencimiento del seguro
+    "electrodomestico",# 🔌 day_expires = fin de garantía
+    "mueble",          # 🛋️
+    "suscripcion",     # 💳 day_expires = próxima renovación
+    "poliza",          # 🛡️ day_expires = vencimiento de la póliza
+    "mascota",         # 🐾
+)
+
+
+class HomeItem(SQLModel, table=True):
+    """Generic home registry: vehicles, assets, subscriptions, policies, pets."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    category: str = Field(index=True)
+    title: str
+    provider: str = ""  # aseguradora / proveedor / veterinario
+    detail: str = ""
+    cost: Optional[float] = None
+    day_start: Optional[date] = None    # compra / alta / nacimiento
+    day_expires: Optional[date] = None  # vencimiento (seguro, garantía, renovación…)
+    member_id: Optional[int] = Field(default=None, foreign_key="member.id")
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Event(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    title: str
+    notes: str = ""
+    start_at: datetime  # stored as naive local datetime (family-friendly)
+    end_at: datetime
+    all_day: bool = False
+    # null member_id = the whole family
+    member_id: Optional[int] = Field(default=None, foreign_key="member.id")
+    recurrence: str = ""  # "" | "daily" | "weekly" | "biweekly" | "monthly" | "yearly"
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class TaskList(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str
+    kind: str = "todo"  # "shopping" | "todo"
+    rotates: bool = False  # chore rotation: "rotate shift" assigns pending to next member
+    rotation_index: int = 0
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class ListItem(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    list_id: int = Field(foreign_key="tasklist.id", index=True)
+    text: str
+    done: bool = False
+    member_id: Optional[int] = Field(default=None, foreign_key="member.id")
+    position: int = 0
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Recipe(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    title: str
+    ingredients: str = ""  # one ingredient per line
+    steps: str = ""
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class MealEntry(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    day: date = Field(index=True)  # ISO date of the planned meal
+    slot: str = "lunch"  # "breakfast" | "lunch" | "dinner"
+    recipe_id: Optional[int] = Field(default=None, foreign_key="recipe.id")
+    note: str = ""  # free text when no recipe is chosen
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Message(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    text: str
+    member_id: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Photo(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    filename: str = Field(unique=True)  # stored name under data/media
+    thumb: str = ""  # generated thumbnail filename (images only)
+    caption: str = ""
+    member_id: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Expense(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    title: str
+    amount: float
+    category: str = "General"
+    day: date = Field(index=True)
+    member_id: Optional[int] = Field(default=None, foreign_key="member.id")  # who paid
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Contact(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str
+    relation: str = ""
+    phone: str = ""
+    email: str = ""
+    address: str = ""
+    notes: str = ""
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class FamilyFile(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    filename: str = Field(unique=True)  # stored name under data/files
+    original_name: str
+    folder: str = Field(default="General", index=True)
+    member_id: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Setting(SQLModel, table=True):
+    """Singleton row (id=1) with family-wide configuration."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    family_name: str = "Mi Familia"
+    currency: str = "$"  # symbol used everywhere amounts are shown
+    theme: str = "dark"  # "dark" | "light"
+
+

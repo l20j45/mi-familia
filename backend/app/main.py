@@ -1,0 +1,111 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Response, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from app.database import DATA_DIR, get_session, init_db
+from app.deps import ws_current_member
+from app.routers import (
+    activity, auth, budget, calendar, chat, contacts, debts, documents,
+    events, gallery, home, lists, maintenance, medical, pantry, plan, push,
+    recipes, search, settings, transcribe,
+)
+from app.ws import manager
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(title="Family Wall Self-Hosted", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # same-origin behind the proxy in production
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth.router)
+app.include_router(events.router)
+app.include_router(lists.router)
+app.include_router(recipes.router)
+app.include_router(plan.router)
+app.include_router(chat.router)
+app.include_router(gallery.router)
+app.include_router(budget.router)
+app.include_router(contacts.router)
+app.include_router(documents.router)
+app.include_router(activity.router)
+app.include_router(settings.router)
+app.include_router(pantry.router)
+app.include_router(debts.router)
+app.include_router(maintenance.router)
+app.include_router(push.router)
+app.include_router(search.router)
+app.include_router(calendar.router)
+app.include_router(transcribe.router)
+app.include_router(medical.router)
+app.include_router(home.router)
+
+# Media files are served without auth: fine on a private LAN, put the app
+# behind a proxy with basic auth if you ever expose it to the internet.
+(DATA_DIR / "media").mkdir(parents=True, exist_ok=True)
+app.mount("/api/media", StaticFiles(directory=DATA_DIR / "media"), name="media")
+
+# Family documents (same policy as media).
+(DATA_DIR / "files").mkdir(parents=True, exist_ok=True)
+app.mount("/api/files", StaticFiles(directory=DATA_DIR / "files"), name="files")
+
+
+@app.get("/api/manifest", include_in_schema=False)
+def pwa_manifest():
+    """Dynamic PWA manifest carrying the family name (no auth needed)."""
+    import json
+
+    from sqlmodel import select
+
+    from app.models import Setting
+
+    with next(get_session()) as session:
+        s = session.exec(select(Setting)).first()
+        family_name = s.family_name if s else "Mi Familia"
+    manifest = {
+        "name": family_name,
+        "short_name": family_name,
+        "description": "Organizador familiar auto-alojado",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#0e1524",
+        "theme_color": "#0e1524",
+        "icons": [
+            {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+            {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+        ],
+    }
+    return Response(content=json.dumps(manifest), media_type="application/manifest+json")
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True}
+
+
+@app.websocket("/api/ws")
+async def websocket_endpoint(websocket: WebSocket):
+    with next(get_session()) as session:
+        member = await ws_current_member(websocket, session, websocket.query_params.get("token", ""))
+    if member is None:
+        await websocket.close(code=4001)
+        return
+    await manager.connect(websocket)
+    try:
+        while True:
+            await websocket.receive_text()  # keepalive / ignore client pings
+    except WebSocketDisconnect:
+        manager.disconnect(websocket)

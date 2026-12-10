@@ -1,0 +1,120 @@
+<script>
+  import { api } from '../lib/api.svelte.js';
+
+  let name = $state('');
+  let username = $state('');
+  let password = $state('');
+  let mode = $state('login'); // 'login' | 'register'
+  let error = $state('');
+  let busy = $state(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    error = '';
+    busy = true;
+    try {
+      if (mode === 'register') {
+        await api.post('/api/auth/register', {
+          name: name.trim(),
+          username: username.trim(),
+          password,
+        });
+      } else {
+        await api.login(username.trim(), password);
+      }
+    } catch (err) {
+      error = err.message;
+      if (String(err.message).includes('ya está creada')) {
+        mode = 'login';
+        error = 'La familia ya existe. Inicia sesión con tu usuario y contraseña.';
+      }
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<div class="login-wrap">
+  <form class="card" onsubmit={submit}>
+    <h1>{mode === 'register' ? 'Crea tu familia' : 'Bienvenida de vuelta'}</h1>
+    <p class="hint">
+      {mode === 'register'
+        ? 'El primer usuario que se registra crea la familia y será el administrador.'
+        : 'Entra con tu usuario de la familia.'}
+    </p>
+
+    {#if mode === 'register'}
+      <label>
+        Nombre
+        <input type="text" bind:value={name} placeholder="Ej. Marta" required />
+      </label>
+    {/if}
+
+    <label>
+      Usuario
+      <input type="text" bind:value={username} autocomplete="username" required />
+    </label>
+    <label>
+      Contraseña
+      <input type="password" bind:value={password} autocomplete="current-password" required />
+    </label>
+
+    {#if error}
+      <p class="error">{error}</p>
+    {/if}
+
+    <button class="primary" type="submit" disabled={busy}>
+      {busy ? 'Un momento…' : mode === 'register' ? 'Crear familia' : 'Entrar'}
+    </button>
+
+    <button type="button" class="ghost switch" onclick={() => (mode = mode === 'login' ? 'register' : 'login')}>
+      {mode === 'register' ? 'Ya tengo cuenta: iniciar sesión' : 'Primera vez: crear la familia'}
+    </button>
+  </form>
+</div>
+
+<style>
+  .login-wrap {
+    min-height: 100dvh;
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    box-shadow: 0 10px 40px rgb(15 23 42 / 0.08);
+    padding: 2.25rem 2rem;
+    width: min(380px, 100%);
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 1.35rem;
+    text-align: center;
+  }
+
+  .hint {
+    margin: -0.5rem 0 0;
+    color: var(--muted);
+    font-size: 0.85rem;
+    text-align: center;
+  }
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.9rem;
+  }
+
+  .switch {
+    color: var(--primary);
+    font-size: 0.85rem;
+  }
+</style>

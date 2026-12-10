@@ -1,0 +1,106 @@
+/* Service worker: install/push/offline for the family app. */
+const APP_SHELL = 'app-shell-v1';
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(APP_SHELL).then((c) => c.add('/')));
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== APP_SHELL).map((k) => caches.delete(k)))
+    )
+  );
+  self.clients.claim();
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== location.origin) return;
+
+  // API reads: network-first, fall back to cache when offline.
+  if (url.pathname.startsWith('/api/')) {
+    if (url.pathname.startsWith('/api/media/') || url.pathname.startsWith('/api/files/')) {
+      event.respondWith(
+        caches.open(APP_SHELL).then(async (cache) => {
+          const hit = await cache.match(req);
+          if (hit) return hit;
+          try {
+            const res = await fetch(req);
+            cache.put(req, res.clone());
+            return res;
+          } catch {
+            return new Response('offline', { status: 503 });
+          }
+        })
+      );
+    } else {
+      event.respondWith(
+        (async () => {
+          try {
+            return await fetch(req);
+          } catch {
+            const hit = await caches.match(req);
+            if (hit) return hit;
+            return new Response(JSON.stringify({ detail: 'offline' }), {
+              status: 503,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+        })()
+      );
+    }
+    return;
+  }
+
+  // App shell / assets: cache-first, refresh in background.
+  event.respondWith(
+    caches.open(APP_SHELL).then(async (cache) => {
+      const hit = await cache.match(req, { ignoreSearch: url.pathname === '/' });
+      const fetchPromise = fetch(req)
+        .then((res) => {
+          if (res.ok) cache.put(req, res.clone());
+          return res;
+        })
+        .catch(() => hit);
+      return hit || fetchPromise;
+    })
+  );
+});
+
+// Web Push
+self.addEventListener('push', (event) => {
+  let data = { title: 'Mi Familia', body: '', url: '/' };
+  try {
+    data = { ...data, ...event.data.json() };
+  } catch {
+    if (event.data) data.body = event.data.text();
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      data: { url: data.url || '/' },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = event.notification.data?.url || '/';
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const client of list) {
+        if ('focus' in client) {
+          client.navigate(url);
+          return client.focus();
+        }
+      }
+      return clients.openWindow(url);
+    })
+  );
+});

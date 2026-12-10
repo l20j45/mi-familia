@@ -1,0 +1,67 @@
+// Realtime: one shared WebSocket, handlers subscribe by event type.
+
+import { session, clearSession } from "./api.svelte.js";
+
+const handlers = new Map();
+let socket = null;
+let reconnectDelay = 1000;
+
+export function on(type, fn) {
+  if (!handlers.has(type)) handlers.set(type, []);
+  handlers.get(type).push(fn);
+  return () => {
+    handlers.set(type, (handlers.get(type) ?? []).filter((f) => f !== fn));
+  };
+}
+
+function dispatch(type, payload) {
+  for (const fn of handlers.get(type) ?? []) fn(payload);
+  for (const fn of handlers.get("*") ?? []) fn({ type, payload });
+}
+
+export function connectWS() {
+  if (socket && socket.readyState <= 1) return;
+  if (!session.token) return;
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const attemptedToken = session.token;
+  socket = new WebSocket(`${proto}://${location.host}/api/ws?token=${attemptedToken}`);
+
+  socket.onmessage = (ev) => {
+    try {
+      const { type, payload } = JSON.parse(ev.data);
+      dispatch(type, payload);
+    } catch {
+      /* ignore malformed */
+    }
+  };
+  socket.onopen = () => {
+    reconnectDelay = 1000;
+  };
+  socket.onclose = async (ev) => {
+    socket = null;
+    if (ev.code === 1006 && reconnectDelay === 1000) {
+      // First failure: if the API is alive but rejected the WS, the token is stale.
+      try {
+        const res = await fetch("/api/health");
+        if (res.ok) {
+          const me = await fetch("/api/auth/me", {
+            headers: { Authorization: `Bearer ${attemptedToken}` },
+          });
+          if (me.status === 401) {
+            clearSession();
+            return;
+          }
+        }
+      } catch {
+        /* server down: just retry */
+      }
+    }
+    setTimeout(connectWS, reconnectDelay);
+    reconnectDelay = Math.min(reconnectDelay * 2, 15000);
+  };
+}
+
+export function disconnectWS() {
+  socket?.close();
+  socket = null;
+}

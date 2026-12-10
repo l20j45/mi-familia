@@ -1,0 +1,242 @@
+<script>
+  import { api, money } from '../lib/api.svelte.js';
+  import { on } from '../lib/realtime.js';
+
+  const CATEGORIES = [
+    { key: 'vehiculo', icon: '🚗', label: 'Vehículos' },
+    { key: 'electrodomestico', icon: '🔌', label: 'Inventario' },
+    { key: 'suscripcion', icon: '💳', label: 'Suscripciones' },
+    { key: 'poliza', icon: '🛡️', label: 'Pólizas' },
+    { key: 'mascota', icon: '🐾', label: 'Mascotas' },
+  ];
+  const CAT_BY_KEY = Object.fromEntries(CATEGORIES.map((c) => [c.key, c]));  const EXPIRY_LABELS = {
+    vehiculo: 'Vence el seguro',
+    electrodomestico: 'Fin de garantía',
+    suscripcion: 'Próxima renovación',
+    poliza: 'Vence la póliza',
+  };
+
+  let items = $state([]);
+  let filter = $state('todos');
+  let editing = $state(null); // item or {}
+  let error = $state('');
+
+  let { members = [], category = null } = $props();
+
+  // Menu shortcut: sync the category filter when arriving from the submenu.
+  $effect(() => {
+    filter = category?.cat ?? 'todos';
+  });
+
+  async function load() {
+    try {
+      items = await api.get('/api/home');
+    } catch { /* 401 handled globally */ }
+  }
+
+  $effect(() => {
+    load();
+    const off = on('*', (m) => {
+      if (m.type.startsWith('home.')) load();
+    });
+    return off;
+  });
+
+  async function remove(item) {
+    if (!confirm(`¿Eliminar "${item.title}"?`)) return;
+    try {
+      await api.del(`/api/home/${item.id}`);
+    } catch (err) {
+      error = err.message;
+    }
+  }
+
+  function expiryInfo(item) {
+    if (!item.day_expires) return null;
+    const label = EXPIRY_LABELS[item.category];
+    if (!label) return null;
+    const days = Math.round((new Date(item.day_expires) - new Date()) / 86400000);
+    if (days < 0) return { cls: 'red', text: `${label}: ¡vencido!` };
+    if (days <= 30) return { cls: 'amber', text: `${label}: en ${days} día${days === 1 ? '' : 's'}` };
+    return { cls: '', text: `${label}: ${fmtDate(item.day_expires)}` };
+  }
+
+  function fmtDate(iso) {
+    return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`;
+  }
+
+  const visible = $derived(
+    filter === 'todos' ? items : items.filter((i) => i.category === filter)
+  );
+</script>
+
+<div class="wrap">
+  <div class="toolbar">
+    <h2>🏠 Registro del hogar</h2>
+    <span class="spacer"></span>
+    <button class="primary" onclick={() => (editing = {})}>+ Registro</button>
+  </div>
+
+  <div class="chips">
+    <button class:active={filter === 'todos'} onclick={() => (filter = 'todos')}>Todos</button>
+    {#each CATEGORIES as c (c.key)}
+      <button class:active={filter === c.key} onclick={() => (filter = c.key)}>
+        {c.icon} {c.label}
+      </button>
+    {/each}
+  </div>
+
+  {#if error}<p class="error">{error}</p>{/if}
+
+  <div class="grid">
+    {#each visible as item (item.id)}
+      {@const exp = expiryInfo(item)}
+      <div class="card" class:alert={exp?.cls === 'red'} class:warn={exp?.cls === 'amber'}>
+        <div class="head">
+          <span class="icon">{item.icon}</span>
+          <div class="info">
+            <strong>{item.title}</strong>
+            <small class="muted">{item.category_label}{item.provider ? ` · ${item.provider}` : ''}</small>
+          </div>
+          {#if exp}<span class="pill {exp.cls}">{exp.text}</span>{/if}
+        </div>
+        {#if item.detail}<small class="muted detail">📝 {item.detail}</small>{/if}
+        <div class="meta">
+          {#if item.day_start}<small class="muted">Desde {fmtDate(item.day_start)}</small>{/if}
+          {#if item.cost}<small class="muted">· {money(item.cost)}</small>{/if}
+          {#if item.member_name}<small class="muted">· {item.member_name}</small>{/if}
+          {#if item.day_expires && !exp}<small class="muted">· Vence {fmtDate(item.day_expires)}</small>{/if}
+        </div>
+        <footer>
+          <button class="ghost" onclick={() => (editing = item)}>✏️ Editar</button>
+          <button class="ghost danger" onclick={() => remove(item)}>🗑️</button>
+        </footer>
+      </div>
+    {:else}
+      <p class="empty">
+        Registra aquí los coches, la lavadora y su garantía, las suscripciones, los seguros y tus mascotas — con fechas de vencimiento y avisos.
+      </p>
+    {/each}
+  </div>
+</div>
+
+{#if editing}
+  <HomeItemModal item={editing} {members} onclose={() => (editing = null)} />
+{/if}
+
+<style>
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .toolbar {
+    display: flex;
+    align-items: center;
+  }
+
+  .toolbar h2 {
+    margin: 0;
+    font-size: 1.1rem;
+  }
+
+  .spacer {
+    flex: 1;
+  }
+
+  .chips {
+    display: flex;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+  }
+
+  .chips button.active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 0.7rem;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 0.8rem 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .card.alert { border-color: rgb(239 68 68 / 0.55); }
+  .card.warn { border-color: rgb(250 204 21 / 0.5); }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .icon {
+    font-size: 1.4rem;
+  }
+
+  .info {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .info strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .muted {
+    color: var(--muted);
+    font-size: 0.78rem;
+  }
+
+  .detail {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pill {
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.18rem 0.5rem;
+    border-radius: 999px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .pill.red { background: rgb(239 68 68 / 0.9); color: #fff; }
+  .pill.amber { background: #fde68a; color: #92400e; }
+
+  .meta {
+    display: flex;
+    gap: 0.3rem;
+    flex-wrap: wrap;
+  }
+
+  footer {
+    display: flex;
+    gap: 0.3rem;
+    margin-top: 0.2rem;
+  }
+
+  .empty {
+    color: var(--muted);
+    text-align: center;
+    margin: 2rem 0;
+  }
+</style>

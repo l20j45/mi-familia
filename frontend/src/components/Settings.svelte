@@ -1,0 +1,223 @@
+<script>
+  import { api, session, settings } from '../lib/api.svelte.js';
+  import { on } from '../lib/realtime.js';
+
+  const CURRENCIES = [
+    { symbol: '$', label: '$ Peso (MXN, ARS, COP, CLP…)' },
+    { symbol: '€', label: '€ Euro' },
+    { symbol: 'S/', label: 'S/ Sol peruano' },
+    { symbol: '$U', label: '$U Peso uruguayo' },
+    { symbol: '₡', label: '₡ Colón' },
+    { symbol: '₲', label: '₲ Guaraní' },
+    { symbol: '£', label: '£ Libra' },
+    { symbol: 'R$', label: 'R$ Real' },
+  ];
+
+  let familyName = $state(settings.family_name);
+  let currency = $state(settings.currency);
+  let theme = $state(settings.theme);
+  let error = $state('');
+  let saved = $state(false);
+  let busy = $state(false);
+  let pushState = $state(Notification.permission);
+  let pushBusy = $state(false);
+
+  $effect(() => {
+    familyName = settings.family_name;
+    currency = settings.currency;
+    theme = settings.theme;
+  });
+
+  async function save(e) {
+    e.preventDefault();
+    error = saved = '';
+    busy = true;
+    try {
+      await api.patch('/api/settings', {
+        family_name: familyName,
+        currency,
+        theme,
+      });
+      saved = 'Ajustes guardados ✅';
+      setTimeout(() => (saved = ''), 2500);
+    } catch (err) {
+      error = err.message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  // --- ICS calendar subscription ---
+  let icsUrl = $derived(
+    session.member ? `${location.origin}/api/calendar.ics?token=${session.token}` : ''
+  );
+
+  async function copyIcs() {
+    try {
+      await navigator.clipboard.writeText(icsUrl);
+      saved = 'Enlace copiado ✅';
+      setTimeout(() => (saved = ''), 2000);
+    } catch {
+      prompt('Copia este enlace:', icsUrl);
+    }
+  }
+
+  // --- Web Push ---
+  function urlB64ToUint8Array(b64) {
+    const padding = '='.repeat((4 - (b64.length % 4)) % 4);
+    const base64 = (b64 + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = atob(base64);
+    return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+  }
+
+  async function enablePush() {
+    pushBusy = true;
+    error = '';
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        error = 'Permiso de notificaciones denegado.';
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const { public_key } = await api.get('/api/push/public-key');
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlB64ToUint8Array(public_key),
+      });
+      await api.post('/api/push/subscribe', sub.toJSON());
+      pushState = 'granted';
+      saved = 'Notificaciones activadas 🔔';
+      setTimeout(() => (saved = ''), 2500);
+    } catch (err) {
+      error = err.message;
+    } finally {
+      pushBusy = false;
+    }
+  }
+</script>
+
+<div class="wrap">
+  <h2>⚙️ Ajustes</h2>
+
+  <form class="card" onsubmit={save}>
+    <label>
+      Nombre de la familia
+      <input type="text" bind:value={familyName} disabled={!session.member.is_admin} />
+    </label>
+    <p class="hint">Se muestra en la barra lateral y como título de la app.</p>
+
+    <label>
+      Moneda
+      <select bind:value={currency} disabled={!session.member.is_admin}>
+        {#each CURRENCIES as c (c.symbol)}
+          <option value={c.symbol}>{c.label}</option>
+        {/each}
+      </select>
+    </label>
+    <p class="hint">Se usa en Gastos, en el muro y en el resumen del mes.</p>
+
+    <label>
+      Tema
+      <select bind:value={theme} disabled={!session.member.is_admin}>
+        <option value="dark">🌙 Oscuro</option>
+        <option value="light">☀️ Claro</option>
+      </select>
+    </label>
+
+    {#if error}<p class="error">{error}</p>{/if}
+    {#if saved}<p class="ok">{saved}</p>{/if}
+
+    {#if session.member.is_admin}
+      <button class="primary" type="submit" disabled={busy}>Guardar cambios</button>
+    {:else}
+      <p class="hint">Solo el administrador puede modificar los ajustes.</p>
+    {/if}
+  </form>
+
+  <form class="card" onsubmit={(e) => { e.preventDefault(); copyIcs(); }}>
+    <h3>📅 Calendario en tu móvil</h3>
+    <p class="hint">
+      Suscribe este enlace en Google Calendar / Apple Calendar / Outlook y tu
+      calendario familiar aparecerá en el móvil, con eventos y repeticiones.
+    </p>
+    <input type="text" readonly value={icsUrl} onclick={(e) => e.currentTarget.select()} />
+    <button class="primary" type="submit">📋 Copiar enlace de suscripción</button>
+  </form>
+
+  <div class="card">
+    <h3>🔔 Notificaciones push</h3>
+    <p class="hint">
+      Avisos en este dispositivo cuando alguien publique en el muro, añada
+      eventos, suba fotos o registre gastos.
+    </p>
+    {#if pushState === 'granted'}
+      <p class="ok">✅ Notificaciones activadas en este dispositivo</p>
+    {:else}
+      <button class="primary" onclick={enablePush} disabled={pushBusy || !('serviceWorker' in navigator)}>
+        {pushBusy ? 'Activando…' : 'Activar notificaciones en este dispositivo'}
+      </button>
+    {/if}
+    <p class="hint">Se activan por dispositivo: repite el paso en cada móvil o PC.</p>
+  </div>
+</div>
+
+<style>
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    max-width: 520px;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 1.1rem;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow);
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+
+  .hint {
+    margin: 0 0 0.5rem;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+
+  .ok {
+    color: #4ade80;
+    font-size: 0.9rem;
+    margin: 0;
+  }
+
+  button.primary {
+    align-self: flex-start;
+    margin-top: 0.5rem;
+  }
+
+  h3 {
+    margin: 0 0 0.25rem;
+  }
+
+  .ok {
+    color: #4ade80;
+    font-size: 0.9rem;
+    margin: 0;
+  }
+</style>

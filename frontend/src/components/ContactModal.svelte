@@ -1,0 +1,98 @@
+<script>
+  import { api } from '../lib/api.svelte.js';
+
+  let { contact, onclose } = $props();
+
+  let name = $state(contact?.name ?? '');
+  let relation = $state(contact?.relation ?? '');
+  let phone = $state(contact?.phone ?? '');
+  let email = $state(contact?.email ?? '');
+  let address = $state(contact?.address ?? '');
+  let notes = $state(contact?.notes ?? '');
+  let error = $state('');
+  let busy = $state(false);
+
+  async function save(e) {
+    e.preventDefault();
+    error = '';
+    busy = true;
+    try {
+      const body = {
+        name: name.trim(),
+        relation: relation.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
+        address: address.trim(),
+        notes: notes.trim(),
+      };
+      if (contact?.id) {
+        await api.patch(`/api/contacts/${contact.id}`, body);
+      } else {
+        await api.post('/api/contacts', body);
+      }
+      onclose();
+    } catch (err) {
+      error = err.message;
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+  <form class="modal" onsubmit={save}>
+    <h3>{contact?.id ? 'Editar contacto' : 'Nuevo contacto'}</h3>
+
+    <input type="text" placeholder="Nombre" bind:value={name} required />
+    <input type="text" placeholder="Relación (abuela, canguro, pediatra…)" bind:value={relation} />
+    <input type="tel" placeholder="Teléfono" bind:value={phone} />
+    <input type="email" placeholder="Email" bind:value={email} />
+    <input type="text" placeholder="Dirección" bind:value={address} />
+    <textarea rows="2" placeholder="Notas" bind:value={notes}></textarea>
+
+    {#if error}<p class="error">{error}</p>{/if}
+
+    <div class="actions">
+      <span class="spacer"></span>
+      <button type="button" onclick={onclose}>Cancelar</button>
+      <button type="submit" class="primary" disabled={busy}>{contact?.id ? 'Guardar' : 'Crear'}</button>
+    </div>
+  </form>
+</div>
+
+<style>
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgb(15 23 42 / 0.45);
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    z-index: 50;
+  }
+
+  .modal {
+    background: var(--surface);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 1.25rem;
+    width: min(420px, 100%);
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+
+  h3 {
+    margin: 0;
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .spacer {
+    flex: 1;
+  }
+</style>

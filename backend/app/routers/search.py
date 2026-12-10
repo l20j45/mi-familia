@@ -1,0 +1,106 @@
+"""Global search across everything the family has stored."""
+from fastapi import APIRouter, Query
+from sqlalchemy import or_
+from sqlmodel import select
+
+from app.deps import CurrentMember, SessionDep
+from app.models import (
+    Appointment, Contact, Debt, Event, Expense, FamilyFile, HomeItem, ListItem,
+    MaintenanceItem, MedicalEntry, Message, PantryItem, Photo, Recipe,
+)
+
+router = APIRouter(prefix="/api/search", tags=["search"])
+
+LIMIT_PER_TYPE = 5
+
+
+@router.get("")
+def global_search(
+    session: SessionDep, _: CurrentMember, q: str = Query(..., min_length=2)
+) -> list[dict]:
+    q = q.strip()
+    like = f"%{q}%"
+    results: list[dict] = []
+
+    def add(view: str, type_: str, icon: str, label: str, sub: str = ""):
+        results.append({"view": view, "type": type_, "icon": icon, "label": label, "sub": sub})
+
+    for e in session.exec(
+        select(Event).where(Event.title.like(like)).order_by(Event.start_at.desc()).limit(LIMIT_PER_TYPE)
+    ).all():
+        add("calendar", "event", "📅", e.title, f"Evento · {e.start_at:%d/%m/%Y}")
+
+    for r in session.exec(
+        select(Recipe).where(Recipe.title.like(like)).limit(LIMIT_PER_TYPE)
+    ).all():
+        add("meals", "recipe", "📖", r.title, "Receta")
+
+    for i in session.exec(
+        select(ListItem).where(ListItem.text.like(like)).limit(LIMIT_PER_TYPE)
+    ).all():
+        add("lists", "item", "🛒", i.text, "Lista")
+
+    for m in session.exec(
+        select(Message).where(Message.text.like(like)).order_by(Message.id.desc()).limit(LIMIT_PER_TYPE)
+    ).all():
+        add("chat", "message", "💬", m.text[:60], "Mensaje")
+
+    for p in session.exec(
+        select(Photo).where(Photo.caption.like(like)).limit(LIMIT_PER_TYPE)
+    ).all():
+        add("gallery", "photo", "📸", p.caption or "Foto", "Galería")
+
+    for x in session.exec(
+        select(Expense).where(Expense.title.like(like)).order_by(Expense.day.desc()).limit(LIMIT_PER_TYPE)
+    ).all():
+        add("budget", "expense", "💰", x.title, f"Gasto · {x.day:%d/%m/%Y}")
+
+    for d in session.exec(
+        select(FamilyFile).where(FamilyFile.original_name.like(like)).limit(LIMIT_PER_TYPE)
+    ).all():
+        add("documents", "doc", "📁", d.original_name, f"Documento · {d.folder}")
+
+    for c in session.exec(
+        select(Contact).where(
+            or_(Contact.name.like(like), Contact.phone.like(like))
+        ).limit(LIMIT_PER_TYPE)
+    ).all():
+        add("contacts", "contact", "☎️", c.name, c.relation or "Contacto")
+
+    for p in session.exec(
+        select(PantryItem).where(PantryItem.name.like(like)).limit(LIMIT_PER_TYPE)
+    ).all():
+        add("pantry", "pantry", "🥫", p.name, p.location)
+
+    for m in session.exec(
+        select(MaintenanceItem).where(MaintenanceItem.title.like(like)).limit(LIMIT_PER_TYPE)
+    ).all():
+        add("maintenance", "maintenance", "🔧", m.title, "Mantenimiento")
+
+    for d in session.exec(
+        select(Debt).where(Debt.description.like(like)).limit(LIMIT_PER_TYPE)
+    ).all():
+        add("debts", "debt", "💸", d.description or "Deuda", f"{d.amount:.2f}")
+
+    for a in session.exec(
+        select(Appointment).where(
+            or_(Appointment.title.like(like), Appointment.doctor.like(like))
+        ).order_by(Appointment.at.desc()).limit(LIMIT_PER_TYPE)
+    ).all():
+        add("salud", "appointment", "🩺", a.title, f"Cita médica · {a.at:%d/%m/%Y}")
+
+    for e in session.exec(
+        select(MedicalEntry).where(
+            or_(MedicalEntry.title.like(like), MedicalEntry.detail.like(like))
+        ).limit(LIMIT_PER_TYPE)
+    ).all():
+        add("salud", "record", "🩺", e.title, "Expediente médico")
+
+    for h in session.exec(
+        select(HomeItem).where(
+            or_(HomeItem.title.like(like), HomeItem.provider.like(like), HomeItem.detail.like(like))
+        ).limit(LIMIT_PER_TYPE)
+    ).all():
+        add("casa", "home", "🏠", h.title, "Registro del hogar")
+
+    return results

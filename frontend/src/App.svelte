@@ -1,0 +1,820 @@
+<script>
+  import { api, session, settings, loadSettings, clearSession } from './lib/api.svelte.js';
+  import { connectWS, disconnectWS, on } from './lib/realtime.js';
+  import Calendar from './components/Calendar.svelte';
+  import Lists from './components/Lists.svelte';
+  import Members from './components/Members.svelte';
+  import Meals from './components/Meals.svelte';
+  import Chat from './components/Chat.svelte';
+  import Gallery from './components/Gallery.svelte';
+  import Budget from './components/Budget.svelte';
+  import Documents from './components/Documents.svelte';
+  import Contacts from './components/Contacts.svelte';
+  import Pantry from './components/Pantry.svelte';
+  import Debts from './components/Debts.svelte';
+  import Maintenance from './components/Maintenance.svelte';
+  import Salud from './components/Salud.svelte';
+  import Casa from './components/Casa.svelte';
+  import Settings from './components/Settings.svelte';
+  import Dashboard from './components/Dashboard.svelte';
+  import Kiosk from './components/Kiosk.svelte';
+  import Search from './components/Search.svelte';
+  import Login from './components/Login.svelte';
+
+  let view = $state('dashboard');
+  let searchOpen = $state(false);
+  let casaCategory = $state(null); // {cat, n} when arriving from a Casa submenu
+  let listKind = $state(null); // 'shopping' | 'todo' from the Lists submenu
+  let saludTab = $state(null); // 'appointments' | 'records' from the Salud submenu
+  let mealSection = $state(null); // 'plan' | 'recetas' from the Comidas submenu
+  const storedRail = localStorage.getItem('fw_rail_collapsed') ?? (window.innerWidth < 760 ? '1' : '0');
+  let railCollapsed = $state(storedRail === '1');
+
+  function toggleRail() {
+    railCollapsed = !railCollapsed;
+    localStorage.setItem('fw_rail_collapsed', railCollapsed ? '1' : '0');
+  }
+
+  // ---- Menu structure: groups instead of scroll ----
+  const MENU_ICONS = {
+    dashboard: '📰', calendar: '📅', lists: '🛒', meals: '🍽️', chat: '💬',
+    gallery: '📸', budget: '💰', debts: '💸', pantry: '🥫', casa: '🏠', maintenance: '🔧', salud: '🩺',
+    documents: '📁', contacts: '☎️', family: '👨‍👩‍👧', kiosk: '🖥️', settings: '⚙️',
+  };
+  const MENU_LABELS = {
+    dashboard: 'Inicio', calendar: 'Calendario', lists: 'Listas', meals: 'Comidas',
+    chat: 'Chat', gallery: 'Fotos', budget: 'Gastos', debts: 'Deudas',
+    pantry: 'Despensa', casa: 'Casa', maintenance: 'Mantenim.', salud: 'Salud', documents: 'Documentos',
+    contacts: 'Contactos', family: 'Familia', kiosk: 'Cocina', settings: 'Ajustes',
+  };
+  const MENU_GROUPS = [
+    { label: 'Día a día', items: ['calendar', 'lists', 'meals', 'chat', 'gallery'] },
+    { label: 'Finanzas', items: ['budget', 'debts'] },
+    { label: 'Hogar', items: ['pantry', 'casa', 'maintenance', 'salud'] },
+    { label: 'Más', items: ['documents', 'contacts', 'family', 'kiosk'] },
+  ];
+  const CASA_SUBS = [
+    { cat: 'vehiculo', icon: '🚗', label: 'Vehículos' },
+    { cat: 'electrodomestico', icon: '🔌', label: 'Inventario' },
+    { cat: 'suscripcion', icon: '💳', label: 'Suscripciones' },
+    { cat: 'poliza', icon: '🛡️', label: 'Pólizas' },
+    { cat: 'mascota', icon: '🐾', label: 'Mascotas' },
+  ];
+  const SUBS = {
+    casa: CASA_SUBS,
+    lists: [
+      { kind: 'shopping', icon: '🛒', label: 'Compras' },
+      { kind: 'todo', icon: '✅', label: 'Tareas' },
+    ],
+    meals: [
+      { section: 'plan', icon: '🗓️', label: 'Plan semanal' },
+      { section: 'recetas', icon: '📖', label: 'Recetario' },
+    ],
+    salud: [
+      { tab: 'appointments', icon: '📅', label: 'Citas médicas' },
+      { tab: 'records', icon: '📋', label: 'Expediente' },
+    ],
+  };
+
+  function subActive(key, sub) {
+    if (key === 'casa') return view === 'casa' && casaCategory?.cat === sub.cat;
+    if (key === 'lists') return view === 'lists' && listKind === sub.kind;
+    if (key === 'meals') return view === 'meals' && mealSection === sub.section;
+    if (key === 'salud') return view === 'salud' && saludTab === sub.tab;
+    return false;
+  }
+
+  function mainActive(key) {
+    if (view !== key) return false;
+    const subs = SUBS[key];
+    return !subs || !subs.some((s) => subActive(key, s));
+  }
+
+  function mainLabel(key) {
+    return key === 'casa' ? 'Casa — todo' : MENU_LABELS[key];
+  }
+  let openGroups = $state(JSON.parse(localStorage.getItem('fw_groups') ?? 'null') ?? {
+    'Día a día': true, Finanzas: true, Hogar: true, Más: true,
+  });
+
+  function toggleGroup(label) {
+    openGroups = { ...openGroups, [label]: !openGroups[label] };
+    localStorage.setItem('fw_groups', JSON.stringify(openGroups));
+  }
+
+  // per-parent submenu collapse (Listas, Casa, Salud, Comidas…)
+  let openSubs = $state(JSON.parse(localStorage.getItem('fw_subs') ?? 'null') ?? {
+    casa: true, lists: true, meals: true, salud: true,
+  });
+
+  function toggleSub(key) {
+    openSubs = { ...openSubs, [key]: !openSubs[key] };
+    localStorage.setItem('fw_subs', JSON.stringify(openSubs));
+  }
+
+  function ensureSubOpen(key) {
+    if (!openSubs[key]) {
+      openSubs = { ...openSubs, [key]: true };
+      localStorage.setItem('fw_subs', JSON.stringify(openSubs));
+    }
+  }
+  let members = $state([]);
+
+  // Central realtime cache: children read from here.
+  let events = $state([]);
+  let lists = $state([]);
+
+  $effect(() => {
+    if (session.token) {
+      connectWS();
+      loadMembers();
+      loadEvents();
+      loadSettings();
+      // PWA: register the service worker for install + offline + push.
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      }
+    }
+    return () => disconnectWS();
+  });
+
+  // Apply the configured theme to the document.
+  $effect(() => {
+    document.documentElement.dataset.theme = settings.theme;
+  });
+
+  // Browser tab shows the family name.
+  $effect(() => {
+    if (session.member) document.title = settings.family_name;
+  });
+
+  // Global search shortcut: Ctrl/Cmd + K
+  $effect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (session.member) searchOpen = !searchOpen;
+      }
+      if (e.key === 'Escape') searchOpen = false;
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  async function loadEvents() {
+    // Wide window around today; the calendar filters client-side.
+    const now = new Date();
+    const from = new Date(now.getFullYear(), now.getMonth() - 6, 1);
+    const to = new Date(now.getFullYear(), now.getMonth() + 12, 1);
+    try {
+      events = await api.get(
+        `/api/events?start=${from.toISOString().slice(0, 10)}&end=${to.toISOString().slice(0, 10)}`
+      );
+    } catch {
+      /* handled by 401 redirect */
+    }
+  }
+
+  on('event.created', loadEvents);
+  on('event.updated', loadEvents);
+  on('event.deleted', loadEvents);
+  on('members.updated', loadMembers);
+  on('settings.updated', (e) => {
+    settings.family_name = e.payload.family_name;
+    settings.currency = e.payload.currency;
+    settings.theme = e.payload.theme;
+  });
+  on('list.created', (e) => {
+    if (!lists.some((l) => l.id === e.payload.id)) lists = [...lists, e.payload];
+  });
+  on('list.deleted', (e) => {
+    lists = lists.filter((l) => l.id !== e.payload.id);
+  });
+  on('item.created', (e) => {
+    lists = lists.map((l) =>
+      l.id === e.payload.list_id ? { ...l, items: [...l.items, e.payload] } : l
+    );
+  });
+  on('item.updated', (e) => {
+    lists = lists.map((l) =>
+      l.id === e.payload.list_id
+        ? { ...l, items: l.items.map((i) => (i.id === e.payload.id ? e.payload : i)) }
+        : l
+    );
+  });
+  on('item.deleted', (e) => {
+    lists = lists.map((l) =>
+      l.id === e.payload.list_id
+        ? { ...l, items: l.items.filter((i) => i.id !== e.payload.id) }
+        : l
+    );
+  });
+
+  async function loadMembers() {
+    try {
+      members = await api.get('/api/auth/members');
+    } catch {
+      /* handled by 401 redirect */
+    }
+  }
+
+  async function loadLists() {
+    try {
+      lists = await api.get('/api/lists');
+    } catch {
+      /* handled by 401 redirect */
+    }
+  }
+
+  function switchView(v, opts = null) {
+    view = v;
+    if (v === 'casa') {
+      casaCategory = opts?.cat
+        ? { cat: opts.cat, n: (casaCategory?.n ?? 0) + 1 }
+        : null;
+    }
+    if (v === 'lists') listKind = opts?.kind ?? null;
+    if (v === 'salud') saludTab = opts?.tab ?? null;
+    if (v === 'meals') mealSection = opts?.section ?? null;
+    if (opts && SUBS[v]) ensureSubOpen(v);
+    if (v === 'lists' && lists.length === 0) loadLists();
+    // auto-open the group that contains the active section
+    for (const g of MENU_GROUPS) {
+      if (g.items.includes(v) && !openGroups[g.label]) {
+        openGroups = { ...openGroups, [g.label]: true };
+        localStorage.setItem('fw_groups', JSON.stringify(openGroups));
+      }
+    }
+  }
+</script>
+
+{#snippet navItem(key)}
+  <button
+    class:active={view === key}
+    onclick={() => switchView(key)}
+    title={MENU_LABELS[key]}
+  >
+    <span class="ic">{MENU_ICONS[key]}</span><span class="label">{MENU_LABELS[key]}</span>
+  </button>
+{/snippet}
+
+{#if !session.member}
+  <Login />
+{:else}
+  <div class="layout" class:collapsed={railCollapsed}>
+    <aside class="rail">
+      <div
+        class="logo-row"
+        title={railCollapsed ? 'Desplegar menú' : 'Plegar menú'}
+        role="button"
+        tabindex="0"
+        onclick={toggleRail}
+        onkeydown={(e) => e.key === 'Enter' && toggleRail()}
+      >
+        <span class="logo">🏡</span>
+        <span class="family-name">{settings.family_name}</span>
+        <span class="chev">{railCollapsed ? '»' : '«'}</span>
+      </div>
+      <nav>
+        {@render navItem('dashboard')}
+
+        {#if railCollapsed}
+          {#each MENU_GROUPS.flatMap((g) => g.items) as key (key)}
+            {@render navItem(key)}
+          {/each}
+        {:else}
+          {#each MENU_GROUPS as group (group.label)}
+            <button
+              class="group-head"
+              class:open={openGroups[group.label]}
+              class:has-active={group.items.includes(view)}
+              onclick={() => toggleGroup(group.label)}
+            >
+              <span>{group.label}</span>
+              <span class="chev">{openGroups[group.label] ? '▾' : '▸'}</span>
+            </button>
+            {#if openGroups[group.label]}
+              <div class="group-items">
+                {#each group.items as key (key)}
+                  {#if SUBS[key]}
+                    <div class="item-row">
+                      <button
+                        class:active={mainActive(key)}
+                        onclick={() => switchView(key)}
+                        title={MENU_LABELS[key]}
+                      >
+                        <span class="ic">{MENU_ICONS[key]}</span><span class="label">{mainLabel(key)}</span>
+                      </button>
+                      <button
+                        class="sub-toggle"
+                        class:open={openSubs[key]}
+                        onclick={() => toggleSub(key)}
+                        title={openSubs[key] ? 'Ocultar submenú' : 'Mostrar submenú'}
+                      >
+                        {openSubs[key] ? '▾' : '▸'}
+                      </button>
+                    </div>
+                    {#if openSubs[key]}
+                      <div class="subitems">
+                        {#each SUBS[key] as sub (sub.label)}
+                          <button
+                            class:active={subActive(key, sub)}
+                            onclick={() => switchView(key, sub)}
+                            title={sub.label}
+                          >
+                            <span class="ic">{sub.icon}</span><span class="label">{sub.label}</span>
+                          </button>
+                        {/each}
+                      </div>
+                    {/if}
+                  {:else}
+                    {@render navItem(key)}
+                  {/if}
+                {/each}
+              </div>
+            {/if}
+          {/each}
+        {/if}
+
+        {@render navItem('settings')}
+      </nav>
+      <div class="rail-user">
+        <button class="search-btn" onclick={() => (searchOpen = true)} title="Buscar (Ctrl+K)">
+          <span class="ic">🔍</span><span class="label">Buscar</span>
+        </button>
+        <div class="user-row">
+          <button
+            class="avatar"
+            style={session.member.avatar ? '' : `background:${session.member.color}`}
+            title="Mi perfil — clic para editar"
+            onclick={() => switchView('family')}
+          >
+            {#if session.member.avatar}
+              <img src={session.member.avatar} alt={session.member.name} />
+            {:else}
+              {session.member.name.slice(0, 1).toUpperCase()}
+            {/if}
+          </button>
+          <span class="who">
+            <span class="uname">{session.member.name}{session.member.last_name ? ` ${session.member.last_name}` : ''}</span>
+            <button class="ghost" onclick={clearSession} title="Cerrar sesión">Cerrar sesión</button>
+          </span>
+          <button class="ghost logout-icon" onclick={clearSession} title="Cerrar sesión">⎋</button>
+        </div>
+      </div>
+    </aside>
+
+    <main>
+      <div class="page">
+      {#if view === 'dashboard'}
+        <Dashboard {events} {members} {lists} goto={switchView} />
+      {:else if view === 'calendar'}
+        <Calendar {events} {members} />
+      {:else if view === 'lists'}
+        <Lists {lists} {members} kind={listKind} />
+      {:else if view === 'meals'}
+        <Meals section={mealSection} />
+      {:else if view === 'chat'}
+        <Chat />
+      {:else if view === 'gallery'}
+        <Gallery />
+      {:else if view === 'budget'}
+        <Budget {members} />
+      {:else if view === 'documents'}
+        <Documents />
+      {:else if view === 'contacts'}
+        <Contacts />
+      {:else if view === 'pantry'}
+        <Pantry />
+      {:else if view === 'casa'}
+        <Casa {members} category={casaCategory} />
+      {:else if view === 'debts'}
+        <Debts />
+      {:else if view === 'maintenance'}
+        <Maintenance />
+      {:else if view === 'salud'}
+        <Salud {members} initialTab={saludTab} />
+      {:else if view === 'kiosk'}
+        <Kiosk />
+      {:else if view === 'settings'}
+        <Settings />
+      {:else}
+        <Members
+          {members}
+          onadded={(m) => (members = [...members, m])}
+          onremoved={(id) => (members = members.filter((m) => m.id !== id))}
+        />
+      {/if}
+      </div>
+    </main>
+  </div>
+
+  {#if searchOpen}
+    <Search onclose={() => (searchOpen = false)} goto={switchView} />
+  {/if}
+{/if}
+
+<style>
+  .layout {
+    min-height: 100dvh;
+  }
+
+  .rail {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 312px;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 0.9rem 0.85rem;
+    gap: 0.3rem;
+    z-index: 30;
+  }
+
+  .logo-row {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.25rem 0.35rem;
+    margin-bottom: 0.5rem;
+    min-width: 0;
+    cursor: pointer;
+    border-radius: 10px;
+  }
+
+  .logo-row:hover {
+    background: var(--surface-2);
+  }
+
+  .logo {
+    width: 42px;
+    height: 42px;
+    min-width: 42px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #4f6af5, #8b5cf6);
+    display: grid;
+    place-items: center;
+    font-size: 1.25rem;
+    box-shadow: var(--shadow);
+  }
+
+  .family-name {
+    font-weight: 700;
+    font-size: 1.05rem;
+    flex: 1;
+    line-height: 1.2;
+    word-break: break-word;
+    white-space: normal;
+  }
+
+  .chev {
+    color: var(--muted);
+    font-size: 0.95rem;
+    flex-shrink: 0;
+  }
+
+  nav {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    flex: 1;
+    /* all groups open by default; the scrollbar only appears on short screens */
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+
+  nav::-webkit-scrollbar {
+    width: 4px;
+  }
+
+  nav::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: 999px;
+  }
+
+  nav > button,
+  .group-items button {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    border: none;
+    background: transparent;
+    border-radius: 10px;
+    padding: 0.6rem 0.65rem;
+    font-size: 1rem;
+    color: var(--muted);
+    text-align: left;
+    transition: background 0.15s, color 0.15s;
+    min-width: 0;
+  }
+
+  .group-items button {
+    padding-left: 1rem;
+    font-size: 0.97rem;
+  }
+
+  nav > button:hover,
+  .group-items button:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  nav > button.active,
+  .group-items button.active {
+    background: var(--primary);
+    color: #fff;
+    font-weight: 600;
+    box-shadow: 0 4px 12px rgb(79 106 245 / 0.4);
+  }
+
+  .group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.74rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 0.6rem 0.65rem 0.3rem;
+    text-align: left;
+    border-radius: 8px;
+  }
+
+  .group-head:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+
+  .group-head.has-active {
+    color: var(--text);
+  }
+
+  .group-items {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+
+  .item-row {
+    display: flex;
+    align-items: center;
+    gap: 0.2rem;
+    min-width: 0;
+  }
+
+  .item-row > button:first-child {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .sub-toggle {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.75rem;
+    padding: 0.3rem 0.25rem;
+    border-radius: 6px;
+    flex-shrink: 0;
+  }
+
+  .sub-toggle:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+
+  .sub-toggle.open {
+    color: var(--primary);
+  }
+
+  .subitems {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+  }
+
+  .subitems button {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    border: none;
+    background: transparent;
+    border-radius: 8px;
+    padding: 0.35rem 0.55rem 0.35rem 2rem;
+    font-size: 0.85rem;
+    color: var(--muted);
+    text-align: left;
+    min-width: 0;
+  }
+
+  .subitems button .ic {
+    font-size: 0.95rem;
+  }
+
+  .subitems button:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  .subitems button.active {
+    background: rgb(79 106 245 / 0.22);
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  nav button .ic {
+    font-size: 1.25rem;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+
+  nav button .label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .search-btn {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    border-radius: 10px;
+    padding: 0.6rem 0.65rem;
+    font-size: 1rem;
+    width: 100%;
+    text-align: left;
+  }
+
+  .search-btn:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  .collapsed .search-btn {
+    justify-content: center;
+    padding: 0.55rem 0;
+  }
+
+  .collapsed .search-btn .label {
+    display: none;
+  }
+
+  .rail-user {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--border);
+    margin-top: 0.5rem;
+    padding: 0.85rem 0.1rem 0.2rem;
+    min-width: 0;
+  }
+
+  .user-row {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0 0.3rem;
+    min-width: 0;
+  }
+
+  .avatar {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-weight: 700;
+    font-size: 1rem;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    overflow: hidden;
+  }
+
+  .avatar:hover {
+    box-shadow: 0 0 0 3px rgb(79 106 245 / 0.4);
+  }
+
+  .avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 50%;
+    display: block;
+  }
+
+  .who {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .uname {
+    font-size: 0.95rem;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .rail-user .ghost {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.75rem;
+    padding: 0;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .rail-user .ghost:hover {
+    color: var(--danger);
+    background: transparent;
+  }
+
+  .logout-icon {
+    display: none;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 1rem;
+    padding: 0.2rem;
+  }
+
+  .logout-icon:hover {
+    color: var(--danger);
+    background: transparent;
+  }
+
+  .collapsed .logout-icon {
+    display: block;
+  }
+
+  main {
+    margin-left: 312px;
+    padding: 1.5rem 2rem 3rem;
+    min-height: 100dvh;
+  }
+
+  /* Collapsed rail: icons only */
+  .collapsed .rail {
+    width: 76px;
+    padding: 0.9rem 0.5rem;
+  }
+
+  .collapsed .family-name,
+  .collapsed nav button .label,
+  .collapsed .chev,
+  .collapsed .who {
+    display: none;
+  }
+
+  .collapsed .logo-row {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .collapsed nav button {
+    justify-content: center;
+    padding: 0.6rem 0;
+  }
+
+  .collapsed .rail-user {
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.7rem 0 0;
+  }
+
+  .collapsed main {
+    margin-left: 76px;
+  }
+
+  .page {
+    max-width: 1180px;
+    margin: 0 auto;
+  }
+
+  /* Mobile: the rail stays on the left; collapse works the same as desktop */
+  @media (max-width: 900px) {
+    .rail {
+      width: 276px;
+      padding: 0.7rem 0.6rem;
+    }
+
+    main {
+      margin-left: 276px;
+      padding: 1rem 0.9rem 3rem;
+    }
+  }
+</style>

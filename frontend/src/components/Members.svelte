@@ -1,0 +1,449 @@
+<script>
+  import { api, session, updateSessionMember } from '../lib/api.svelte.js';
+
+  let { members, onadded, onremoved } = $props();
+
+  let name = $state('');
+  let username = $state('');
+  let password = $state('');
+  let error = $state('');
+  let busy = $state(false);
+
+  // --- own profile ---
+  let myName = $state(session.member.name);
+  let myLastName = $state(session.member.last_name ?? '');
+  let profileBusy = $state(false);
+  let profileMsg = $state('');
+  let photoInput = $state(null);
+
+  async function saveProfile(e) {
+    e.preventDefault();
+    profileMsg = '';
+    profileBusy = true;
+    try {
+      const updated = await api.patch('/api/auth/profile', {
+        name: myName.trim(),
+        last_name: myLastName.trim(),
+      });
+      updateSessionMember(updated);
+      profileMsg = 'Perfil guardado ✅';
+      setTimeout(() => (profileMsg = ''), 2500);
+    } catch (err) {
+      error = err.message;
+    } finally {
+      profileBusy = false;
+    }
+  }
+
+  async function uploadPhoto(e) {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    profileMsg = '';
+    profileBusy = true;
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch('/api/auth/profile/photo', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.token}` },
+        body: form,
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.detail ?? 'No se pudo subir la foto');
+      }
+      const updated = await res.json();
+      updateSessionMember(updated);
+    } catch (err) {
+      error = err.message;
+    } finally {
+      profileBusy = false;
+    }
+  }
+
+  async function removePhoto() {
+    profileBusy = true;
+    try {
+      const updated = await api.del('/api/auth/profile/photo');
+      updateSessionMember(updated);
+    } catch (err) {
+      error = err.message;
+    } finally {
+      profileBusy = false;
+    }
+  }
+
+  function nextBirthday(member) {
+    if (!member.birthday) return null;
+    const [, m, d] = member.birthday.split('-').map(Number);
+    const today = new Date();
+    let next = new Date(today.getFullYear(), m - 1, d);
+    if (next < new Date(today.getFullYear(), today.getMonth(), today.getDate())) {
+      next = new Date(today.getFullYear() + 1, m - 1, d);
+    }
+    const days = Math.round((next - new Date(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000);
+    return { date: next, days, turning: next.getFullYear() - Number(member.birthday.slice(0, 4)) };
+  }
+
+  const birthdays = $derived.by(() => {
+    const list = members
+      .map((m) => ({ member: m, next: nextBirthday(m) }))
+      .filter((x) => x.next)
+      .sort((a, b) => a.next.days - b.next.days);
+    return list;
+  });
+
+  async function addMember(e) {
+    e.preventDefault();
+    error = '';
+    busy = true;
+    try {
+      const created = await api.post('/api/auth/members', {
+        name: name.trim(),
+        username: username.trim(),
+        password,
+      });
+      onadded(created);
+      name = username = password = '';
+    } catch (err) {
+      error = err.message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function removeMember(m) {
+    if (!confirm(`¿Quitar a ${m.name} de la familia? Sus eventos pasarán a ser de toda la familia.`)) return;
+    error = '';
+    try {
+      await api.del(`/api/auth/members/${m.id}`);
+      onremoved(m.id);
+    } catch (err) {
+      error = err.message;
+    }
+  }
+  async function setBirthday(m, value) {
+    error = '';
+    try {
+      await api.patch(`/api/auth/members/${m.id}`, { birthday: value });
+    } catch (err) {
+      error = err.message;
+    }
+  }
+</script>
+
+<div class="family">
+  <h2>Tu familia</h2>
+
+  <!-- Own profile -->
+  <form class="card profile" onsubmit={saveProfile}>
+    <h3>Mi perfil</h3>
+    <div class="profile-row">
+      <div class="avatar-big" style={session.member.avatar ? '' : `background:${session.member.color}`}>
+        {#if session.member.avatar}
+          <img src={session.member.avatar} alt={session.member.name} />
+        {:else}
+          {session.member.name.slice(0, 1).toUpperCase()}
+        {/if}
+      </div>
+      <div class="profile-fields">
+        <label>
+          Nombre
+          <input type="text" bind:value={myName} required />
+        </label>
+        <label>
+          Apellidos
+          <input type="text" bind:value={myLastName} placeholder="Opcional" />
+        </label>
+      </div>
+      <div class="profile-actions">
+        <input type="file" accept="image/jpeg,image/png,image/webp" hidden bind:this={photoInput} onchange={uploadPhoto} />
+        <button type="button" onclick={() => photoInput.click()} disabled={profileBusy}>📷 Foto</button>
+        {#if session.member.avatar}
+          <button type="button" class="ghost danger" onclick={removePhoto} disabled={profileBusy}>✕</button>
+        {/if}
+        <button class="primary" type="submit" disabled={profileBusy}>Guardar</button>
+      </div>
+    </div>
+    {#if profileMsg}<p class="ok">{profileMsg}</p>{/if}
+    <p class="hint">Tu foto y nombre aparecen en el menú, el chat y el muro.</p>
+  </form>
+
+  <div class="grid">
+    {#each members as m (m.id)}
+      <div class="member card" style={`border-left: 6px solid ${m.color}`}>
+        <span class="avatar" style={m.avatar ? '' : `background:${m.color}`}>
+          {#if m.avatar}
+            <img src={m.avatar} alt={m.name} />
+          {:else}
+            {m.name.slice(0, 1).toUpperCase()}
+          {/if}
+        </span>
+        <div class="info">
+          <strong>{m.name}{m.last_name ? ` ${m.last_name}` : ''}</strong>
+          <small>@{m.username}{m.birthday ? ` · 🎂 ${m.birthday.split('-').reverse().join('/')}` : ''}</small>
+        </div>
+        {#if m.is_admin}
+          <span class="admin-badge">admin</span>
+        {:else if session.member.is_admin}
+          <button class="ghost danger" onclick={() => removeMember(m)} title="Quitar">✕</button>
+        {/if}
+      </div>
+    {/each}
+  </div>
+
+  {#if birthdays.length}
+    <div class="card bdays">
+      <h3>🎂 Próximos cumpleaños</h3>
+      {#each birthdays as b (b.member.id)}
+        <div class="bd-row">
+          <span class="dot" style={`background:${b.member.color}`}></span>
+          <strong>{b.member.name}</strong>
+          <span class="when">
+            {b.next.date.getDate()}/{b.next.date.getMonth() + 1}
+            — {b.next.days === 0 ? '¡hoy!' : `en ${b.next.days} día${b.next.days === 1 ? '' : 's'}`}
+            (cumple {b.next.turning})
+          </span>
+        </div>
+      {/each}
+    </div>
+  {/if}
+
+  {#if session.member.is_admin}
+    <form class="add card" onsubmit={addMember}>
+      <h3>Añadir miembro</h3>
+      <div class="fields">
+        <label>Nombre <input type="text" bind:value={name} required placeholder="Ej. Marta" /></label>
+        <label>Usuario <input type="text" bind:value={username} required placeholder="martita" /></label>
+        <label>Contraseña <input type="password" bind:value={password} required minlength="4" /></label>
+      </div>
+      {#if error}<p class="error">{error}</p>{/if}
+      <button class="primary" type="submit" disabled={busy}>
+        {busy ? 'Añadiendo…' : '+ Añadir a la familia'}
+      </button>
+      <p class="hint">Cada miembro entra en la app con su usuario y contraseña, y tendrá su propio color en el calendario.</p>
+    </form>
+
+    <div class="card bday-edit">
+      <h3>🎈 Fechas de nacimiento</h3>
+      {#each members as m (m.id)}
+        <div class="brow">
+          <span class="dot" style={`background:${m.color}`}></span>
+          <span class="bname">{m.name}</span>
+          <input
+            type="date"
+            value={m.birthday ?? ''}
+            onchange={(e) => setBirthday(m, e.currentTarget.value)}
+          />
+        </div>
+      {/each}
+      <p class="hint">Con la fecha puesta, verás el 🎂 en el calendario y el contador en "Próximos cumpleaños".</p>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .family {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    max-width: 640px;
+  }
+
+  h2,
+  h3 {
+    margin: 0;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 0.9rem 1rem;
+  }
+
+  .grid {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+
+  .member {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-weight: 700;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+
+  .avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .info {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+  }
+
+  .info small {
+    color: var(--muted);
+  }
+
+  .admin-badge {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    background: var(--bg);
+    color: var(--muted);
+    padding: 0.2rem 0.5rem;
+    border-radius: 999px;
+  }
+
+  .add {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+
+  .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 0.6rem;
+  }
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.85rem;
+  }
+
+  .hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+
+  .profile {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+
+  .profile h3 {
+    margin: 0;
+  }
+
+  .profile-row {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+
+  .avatar-big {
+    width: 72px;
+    height: 72px;
+    min-width: 72px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-weight: 700;
+    font-size: 1.6rem;
+    overflow: hidden;
+    box-shadow: var(--shadow);
+  }
+
+  .avatar-big img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .profile-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    flex: 1;
+    min-width: 180px;
+  }
+
+  .profile-fields label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  .profile-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+  }
+
+  .ok {
+    color: #4ade80;
+    font-size: 0.85rem;
+    margin: 0;
+  }
+
+  .bdays h3,
+  .bday-edit h3 {
+    margin: 0 0 0.5rem;
+  }
+
+  .bd-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0;
+    font-size: 0.9rem;
+  }
+
+  .when {
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+
+  .brow {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.2rem 0;
+  }
+
+  .bname {
+    flex: 1;
+  }
+
+  .brow input {
+    width: 11rem;
+  }
+
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+</style>

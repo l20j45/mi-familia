@@ -1,0 +1,53 @@
+from pathlib import Path
+import os
+
+from sqlmodel import Session, SQLModel, create_engine
+
+DATA_DIR = Path(os.environ.get("FAMILYWALL_DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+DATABASE_URL = os.environ.get("FAMILYWALL_DB", f"sqlite:///{DATA_DIR / 'app.db'}")
+
+engine = create_engine(
+    DATABASE_URL,
+    connect_args={"check_same_thread": False},
+)
+
+
+def init_db() -> None:
+    from app import models  # noqa: F401  (ensure tables are registered)
+
+    SQLModel.metadata.create_all(engine)
+    _migrate()
+
+
+def _migrate() -> None:
+    """Lightweight column additions for tables created by older versions."""
+    added = {
+        "event": {"recurrence": "VARCHAR"},
+        "tasklist": {"rotates": "BOOLEAN", "rotation_index": "INTEGER"},
+        "photo": {"thumb": "VARCHAR"},
+    }
+    with engine.connect() as conn:
+        for table, cols in added.items():
+            present = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
+            if not present:
+                continue  # fresh DB: create_all already has the full schema
+            for col, sqltype in cols.items():
+                if col not in present:
+                    conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {col} {sqltype}")
+        # member.birthday / last_name / avatar (older installs)
+        member_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(member)")}
+        if member_cols:
+            if "birthday" not in member_cols:
+                conn.exec_driver_sql("ALTER TABLE member ADD COLUMN birthday DATE")
+            if "last_name" not in member_cols:
+                conn.exec_driver_sql("ALTER TABLE member ADD COLUMN last_name VARCHAR")
+            if "avatar" not in member_cols:
+                conn.exec_driver_sql("ALTER TABLE member ADD COLUMN avatar VARCHAR")
+        conn.commit()
+
+
+def get_session():
+    with Session(engine) as session:
+        yield session

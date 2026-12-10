@@ -1,0 +1,92 @@
+// Tiny API client + auth state shared across the app.
+
+const TOKEN_KEY = "fw_token";
+const MEMBER_KEY = "fw_member";
+
+export const session = $state({
+  token: localStorage.getItem(TOKEN_KEY) ?? "",
+  member: JSON.parse(localStorage.getItem(MEMBER_KEY) ?? "null"),
+});
+
+export function saveSession(token, member) {
+  session.token = token;
+  session.member = member;
+  localStorage.setItem(TOKEN_KEY, token);
+  localStorage.setItem(MEMBER_KEY, JSON.stringify(member));
+}
+
+export function clearSession() {
+  session.token = "";
+  session.member = null;
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(MEMBER_KEY);
+}
+
+// Refresh the logged-in member's own data (profile edits) in storage.
+export function updateSessionMember(m) {
+  session.member = m;
+  localStorage.setItem(MEMBER_KEY, JSON.stringify(m));
+}
+
+// Family-wide configuration (name, currency, theme).
+export const settings = $state({
+  family_name: "Mi Familia",
+  currency: "$",
+  theme: "dark",
+});
+
+export async function loadSettings() {
+  try {
+    const data = await request("/api/settings");
+    settings.family_name = data.family_name;
+    settings.currency = data.currency;
+    settings.theme = data.theme;
+  } catch { /* not logged in yet */ }
+}
+
+// Format an amount with the configured currency symbol.
+// Prefix for peso-style symbols, suffix for €-style ones.
+export function money(amount) {
+  const n = Number(amount).toFixed(2).replace(".", ",");
+  return settings.currency === "$" || settings.currency.endsWith("$") || settings.currency === "S/"
+    ? `${settings.currency}${n}`
+    : `${n} ${settings.currency}`;
+}
+
+async function request(path, options = {}) {
+  const headers = { "Content-Type": "application/json", ...options.headers };
+  if (session.token) headers.Authorization = `Bearer ${session.token}`;
+  const res = await fetch(path, { ...options, headers });
+  if (res.status === 401) {
+    clearSession();
+    throw new Error("Sesión expirada");
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail ?? `Error ${res.status}`);
+  }
+  return res.json();
+}
+
+export const api = {
+  get: (path) => request(path),
+  post: (path, body) => request(path, { method: "POST", body: JSON.stringify(body) }),
+  patch: (path, body) => request(path, { method: "PATCH", body: JSON.stringify(body) }),
+  del: (path) => request(path, { method: "DELETE" }),
+
+  async login(username, password) {
+    const form = new URLSearchParams({ username, password });
+    const res = await fetch("/api/auth/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form,
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail ?? "Credenciales incorrectas");
+    }
+    const data = await res.json();
+    saveSession(data.access_token, data.member);
+    return data.member;
+  },
+};
