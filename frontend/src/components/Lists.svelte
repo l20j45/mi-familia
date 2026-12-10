@@ -7,7 +7,8 @@
   let activeListId = $state(null);
   let newText = $state('');
   let newListName = $state('');
-  let newListKind = $state('');
+  let newListKindChoice = $state(null); // kind existente o '__new__'
+  let newListKindCustom = $state('');
   let creating = $state(false);
   let error = $state('');
   let toast = $state('');
@@ -50,7 +51,16 @@
   async function createList() {
     if (!newListName.trim()) return;
     error = '';
-    const cat = (newListKind.trim() || tab || 'shopping').toLowerCase();
+    let cat;
+    if (newListKindChoice === '__new__') {
+      cat = newListKindCustom.trim().toLowerCase();
+      if (!cat) {
+        error = 'Escribe el nombre de la nueva categoría';
+        return;
+      }
+    } else {
+      cat = newListKindChoice || tab || 'shopping';
+    }
     try {
       const data = await api.post('/api/lists', {
         name: newListName.trim(),
@@ -60,10 +70,12 @@
       // actualización optimista: aparece al instante
       if (!lists.some((l) => l.id === data.id)) lists.push(data);
       newListName = '';
-      newListKind = '';
+      newListKindCustom = '';
       creating = false;
       tab = cat;
       activeListId = data.id;
+      toast = `✅ Lista "${data.name}" creada en la categoría ${cat.charAt(0).toUpperCase() + cat.slice(1)}`;
+      setTimeout(() => (toast = ''), 3000);
     } catch (err) {
       error = err.message;
     }
@@ -181,7 +193,13 @@
       <button class:active={tab === k.kind} onclick={() => pickTab(k.kind)}>{k.label}</button>
     {/each}
     <span class="spacer"></span>
-    <button class="primary" onclick={() => (creating = true)}>+ Lista</button>
+    <button
+      class="primary"
+      onclick={() => {
+        newListKindChoice = tab ?? kinds[0]?.kind ?? 'shopping';
+        creating = true;
+      }}
+    >+ Lista</button>
   </div>
 
   {#if creating}
@@ -192,16 +210,21 @@
         bind:value={newListName}
         onkeydown={(e) => e.key === 'Enter' && createList()}
       />
-      <input
-        type="text"
-        placeholder="Categoría (Compras, Tareas, Ferretería…)"
-        bind:value={newListKind}
-        list="kind-list"
-        onkeydown={(e) => e.key === 'Enter' && createList()}
-      />
-      <datalist id="kind-list">
-        {#each kinds as k (k.kind)}<option value={k.kind === 'shopping' ? 'compras' : k.kind === 'todo' ? 'tareas' : k.kind} />{/each}
-      </datalist>
+      <select bind:value={newListKindChoice} title="Categoría de la lista">
+        {#each kinds as k (k.kind)}
+          <option value={k.kind}>{k.label}</option>
+        {/each}
+        <option value="__new__">➕ Nueva categoría…</option>
+      </select>
+      {#if newListKindChoice === '__new__'}
+        <input
+          type="text"
+          class="new-cat"
+          placeholder="Nombre de la nueva categoría (Ej. Ferretería)"
+          bind:value={newListKindCustom}
+          onkeydown={(e) => e.key === 'Enter' && createList()}
+        />
+      {/if}
       <button class="primary" onclick={createList}>Crear</button>
       <button class="ghost" onclick={() => (creating = false)}>✕</button>
     </div>
@@ -335,9 +358,14 @@
     flex-wrap: wrap;
   }
 
-  .new-list input {
+  .new-list input,
+  .new-list select {
     flex: 1;
-    min-width: 10rem;
+    min-width: 8rem;
+  }
+
+  .new-list .new-cat {
+    flex: 1.4;
   }
 
   .error {
