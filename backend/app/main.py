@@ -97,6 +97,12 @@ def health():
     return {"ok": True}
 
 
+@app.get("/health", include_in_schema=False)
+def health_alias():
+    """Alias for uptime monitors that probe /health directly."""
+    return {"ok": True}
+
+
 @app.websocket("/api/ws")
 async def websocket_endpoint(websocket: WebSocket):
     with next(get_session()) as session:

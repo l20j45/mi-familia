@@ -4,7 +4,7 @@
   let { recipe, onclose } = $props();
 
   let title = $state(recipe?.title ?? '');
-  let ingredients = $state(recipe ? recipe.ingredients.join('\n') : '');
+  let ingredients = $state((recipe?.ingredients ?? []).join('\n'));
   let steps = $state(recipe?.steps ?? '');
   let error = $state('');
   let busy = $state(false);

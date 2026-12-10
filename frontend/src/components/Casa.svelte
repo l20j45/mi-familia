@@ -1,6 +1,7 @@
 <script>
   import { api, money } from '../lib/api.svelte.js';
   import { on } from '../lib/realtime.js';
+  import HomeItemModal from './HomeItemModal.svelte';
 
   const CATEGORIES = [
     { key: 'vehiculo', icon: '🚗', label: 'Vehículos' },

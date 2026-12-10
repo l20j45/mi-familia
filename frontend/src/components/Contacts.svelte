@@ -1,6 +1,7 @@
 <script>
   import { api } from '../lib/api.svelte.js';
   import { on } from '../lib/realtime.js';
+  import ContactModal from './ContactModal.svelte';
 
   let contacts = $state([]);
   let editing = $state(null); // contact object or {} for new

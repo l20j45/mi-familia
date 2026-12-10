@@ -1,6 +1,7 @@
 <script>
   import { api } from '../lib/api.svelte.js';
   import { on } from '../lib/realtime.js';
+  import MaintenanceModal from './MaintenanceModal.svelte';
 
   let items = $state([]);
   let editing = $state(null);

@@ -1,6 +1,7 @@
 <script>
   import { api } from '../lib/api.svelte.js';
   import { on } from '../lib/realtime.js';
+  import PantryModal from './PantryModal.svelte';
 
   const LOCATIONS = ['Despensa', 'Nevera', 'Congelador'];
   const LOCATION_ICONS = { Despensa: '🥫', Nevera: '🧊', Congelador: '❄️' };

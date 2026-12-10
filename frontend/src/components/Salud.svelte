@@ -1,6 +1,8 @@
 <script>
   import { api } from '../lib/api.svelte.js';
   import { on } from '../lib/realtime.js';
+  import AppointmentModal from './AppointmentModal.svelte';
+  import MedicalEntryModal from './MedicalEntryModal.svelte';
 
   let { members = [], initialTab = null } = $props();
 
