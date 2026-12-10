@@ -45,6 +45,10 @@ def _migrate() -> None:
                 conn.exec_driver_sql("ALTER TABLE member ADD COLUMN last_name VARCHAR")
             if "avatar" not in member_cols:
                 conn.exec_driver_sql("ALTER TABLE member ADD COLUMN avatar VARCHAR")
+        # message.to_id (chat directo)
+        message_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(message)")}
+        if message_cols and "to_id" not in message_cols:
+            conn.exec_driver_sql("ALTER TABLE message ADD COLUMN to_id INTEGER")
         conn.commit()
 
 

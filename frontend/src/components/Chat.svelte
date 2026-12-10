@@ -12,6 +12,17 @@
   let recording = $state(false);
   let transcribing = $state(false);
 
+  // Destinatario: null = chat familiar; un miembro = conversación privada
+  let { members = [] } = $props();
+  let to = $state(null);
+  const others = $derived(members.filter((m) => m.id !== session.member.id));
+
+  function pickThread(m) {
+    to = m;
+    messages = [];
+    load();
+  }
+
   async function toggleMic() {
     if (recording) {
       recording = false;
@@ -36,7 +47,9 @@
 
   async function load() {
     try {
-      messages = await api.get('/api/chat?limit=100');
+      messages = to
+        ? await api.get(`/api/chat?limit=100&to=${to.id}`)
+        : await api.get('/api/chat?limit=100');
     } catch { /* 401 handled globally */ }
   }
 
@@ -44,8 +57,14 @@
     load();
     const off = on('*', (m) => {
       if (m.type === 'message.created') {
-        if (!messages.some((x) => x.id === m.payload.id)) {
-          messages = [...messages, m.payload];
+        const p = m.payload;
+        // solo añadir si pertenece al hilo abierto
+        const relevant = to
+          ? (p.member_id === to.id && p.to_id === session.member.id)
+            || (p.member_id === session.member.id && p.to_id === to.id)
+          : p.to_id === null;
+        if (relevant && !messages.some((x) => x.id === p.id)) {
+          messages = [...messages, p];
         }
       } else if (m.type === 'message.deleted') {
         messages = messages.filter((x) => x.id !== m.payload.id);
@@ -68,7 +87,7 @@
     text = '';
     busy = true;
     try {
-      await api.post('/api/chat', { text: t });
+      await api.post('/api/chat', { text: t, to_id: to?.id ?? null });
       // The broadcast adds it to the list; if WS lags, refetch as a fallback.
       setTimeout(() => {
         if (!messages.some((x) => x.text === t)) load();
@@ -95,6 +114,26 @@
 </script>
 
 <div class="chat">
+  <div class="threadbar">
+    <button class="chip" class:active={!to} onclick={() => pickThread(null)} title="Chat de toda la familia">
+      👨‍👩‍👧 <span class="lbl">Familia</span>
+    </button>
+    {#each others as m (m.id)}
+      <button
+        class="chip"
+        class:active={to && to.id === m.id}
+        onclick={() => pickThread(m)}
+        title={`Privado con ${m.name}`}
+      >
+        <span class="chip-avatar" style={m.avatar ? '' : `background:${m.color}`}>
+          {#if m.avatar}<img src={m.avatar} alt={m.name} />{:else}{m.name.slice(0, 1).toUpperCase()}{/if}
+        </span>
+        <span class="lbl">{m.name.split(' ')[0]}</span>
+      </button>
+    {/each}
+    {#if to}<span class="lock">🔒 privado</span>{/if}
+  </div>
+
   <div class="messages" bind:this={listEl}>
     {#if messages.length === 0}
       <p class="empty">Aún no hay mensajes. ¡Saluda a tu familia! 👋</p>
@@ -162,6 +201,56 @@
     height: calc(100dvh - 120px);
     min-height: 320px;
     gap: 0.5rem;
+  }
+
+  .threadbar {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 999px;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.85rem;
+    cursor: pointer;
+    color: var(--text);
+  }
+
+  .chip.active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+  }
+
+  .chip-avatar {
+    width: 1.15rem;
+    height: 1.15rem;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.62rem;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  .chip-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .lock {
+    color: var(--muted);
+    font-size: 0.78rem;
+    margin-left: auto;
   }
 
   .messages {

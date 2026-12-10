@@ -375,7 +375,7 @@
       {:else if view === 'meals'}
         <Meals section={mealSection} />
       {:else if view === 'chat'}
-        <Chat />
+        <Chat {members} />
       {:else if view === 'gallery'}
         <Gallery />
       {:else if view === 'budget'}

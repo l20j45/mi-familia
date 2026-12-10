@@ -184,6 +184,7 @@ class Message(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     text: str
     member_id: int = Field(foreign_key="member.id")
+    to_id: Optional[int] = Field(default=None, foreign_key="member.id")  # None = familia
     created_at: datetime = Field(default_factory=utcnow)
 
 
