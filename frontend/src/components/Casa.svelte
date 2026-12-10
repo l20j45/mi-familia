@@ -121,7 +121,10 @@
   <div class="toolbar">
     <h2>🏠 Registro del hogar</h2>
     <span class="spacer"></span>
-    <button class="primary" onclick={() => (editing = {})}>+ Registro</button>
+    <button
+      class="primary"
+      onclick={() => (editing = filter === 'todos' ? {} : { category: filter })}
+    >+ Registro</button>
   </div>
 
   {#if !detail}
