@@ -12,7 +12,7 @@
   $effect(() => {
     inputEl?.focus();
     // Los resultados de Papra se mezclan solo si la integración está conectada.
-    api.get('/api/papra/status').then((s) => (papraReady = s.connected)).catch(() => {});
+    api.get('/api/papra/status').then((s) => (papraReady = !!(s.connected ?? s.configured))).catch(() => {});
   });
 
   let debounce;
