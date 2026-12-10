@@ -33,6 +33,7 @@ export const settings = $state({
   family_name: "Mi Familia",
   currency: "$",
   theme: "dark",
+  allow_registration: false,
 });
 
 export async function loadSettings() {
@@ -41,6 +42,7 @@ export async function loadSettings() {
     settings.family_name = data.family_name;
     settings.currency = data.currency;
     settings.theme = data.theme;
+    settings.allow_registration = data.allow_registration ?? false;
   } catch { /* not logged in yet */ }
 }
 
@@ -73,6 +75,24 @@ export const api = {
   post: (path, body) => request(path, { method: "POST", body: JSON.stringify(body) }),
   patch: (path, body) => request(path, { method: "PATCH", body: JSON.stringify(body) }),
   del: (path) => request(path, { method: "DELETE" }),
+
+  // Multipart upload (photos, documents) with the session token.
+  async postForm(path, form) {
+    const res = await fetch(path, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${session.token}` },
+      body: form,
+    });
+    if (res.status === 401) {
+      clearSession();
+      throw new Error("Sesión expirada");
+    }
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail ?? `Error ${res.status}`);
+    }
+    return res.json();
+  },
 
   async login(username, password) {
     const form = new URLSearchParams({ username, password });

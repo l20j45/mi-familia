@@ -66,6 +66,30 @@
     return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`;
   }
 
+  // Líneas de detalle específicas por categoría
+  function sublines(item) {
+    const out = [];
+    if (item.category === 'vehiculo') {
+      if (item.last_service_at) out.push(`🔧 Últ. servicio: ${fmtDate(item.last_service_at)}${item.last_service_note ? ` — ${item.last_service_note}` : ''}`);
+      const extras = (item.records ?? []).filter((r) => ['multa', 'pago'].includes(r.kind));
+      if (extras.length) out.push(`🚨 ${extras.length} multa${extras.length === 1 ? '' : 's'}/pago${extras.length === 1 ? '' : 's'} registrados`);
+    }
+    if (item.category === 'electrodomestico' || item.category === 'mueble') {
+      if (item.location) out.push(`📍 ${item.location}`);
+      if (item.loaned_to) out.push(`📤 Prestado a ${item.loaned_to}${item.loaned_at ? ` (desde ${fmtDate(item.loaned_at)})` : ''}`);
+    }
+    if (item.category === 'suscripcion' && item.cycle_end) {
+      out.push(`🔁 Renueva el ${fmtDate(item.cycle_end)}`);
+    }
+    if (item.category === 'poliza' && item.warranty_end) {
+      out.push(`🛡️ Termina el ${fmtDate(item.warranty_end)}`);
+    }
+    if (item.category === 'mascota' && item.day_start) {
+      out.push(`🎂 Nació el ${fmtDate(item.day_start)}`);
+    }
+    return out;
+  }
+
   const visible = $derived(
     filter === 'todos' ? items : items.filter((i) => i.category === filter)
   );
@@ -94,17 +118,24 @@
       {@const exp = expiryInfo(item)}
       <div class="card" class:alert={exp?.cls === 'red'} class:warn={exp?.cls === 'amber'}>
         <div class="head">
-          <span class="icon">{item.icon}</span>
+          {#if item.image}
+            <img src={item.image} alt={item.title} class="photo" />
+          {:else}
+            <span class="icon">{item.icon}</span>
+          {/if}
           <div class="info">
             <strong>{item.title}</strong>
             <small class="muted">{item.category_label}{item.provider ? ` · ${item.provider}` : ''}</small>
           </div>
           {#if exp}<span class="pill {exp.cls}">{exp.text}</span>{/if}
         </div>
+        {#each sublines(item) as s (s)}
+          <small class="subline">{s}</small>
+        {/each}
         {#if item.detail}<small class="muted detail">📝 {item.detail}</small>{/if}
         <div class="meta">
-          {#if item.day_start}<small class="muted">Desde {fmtDate(item.day_start)}</small>{/if}
-          {#if item.cost}<small class="muted">· {money(item.cost)}</small>{/if}
+          {#if item.cost}<small class="muted">💰 {money(item.cost)}</small>{/if}
+          {#if item.day_start && item.category !== 'mascota'}<small class="muted">· Desde {fmtDate(item.day_start)}</small>{/if}
           {#if item.member_name}<small class="muted">· {item.member_name}</small>{/if}
           {#if item.day_expires && !exp}<small class="muted">· Vence {fmtDate(item.day_expires)}</small>{/if}
         </div>
@@ -185,6 +216,24 @@
 
   .icon {
     font-size: 1.4rem;
+  }
+
+  .photo {
+    width: 2.6rem;
+    height: 2.6rem;
+    border-radius: 10px;
+    object-fit: cover;
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .subline {
+    color: var(--text);
+    opacity: 0.85;
+    font-size: 0.78rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .info {

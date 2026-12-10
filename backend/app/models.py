@@ -119,9 +119,32 @@ class HomeItem(SQLModel, table=True):
     provider: str = ""  # aseguradora / proveedor / veterinario
     detail: str = ""
     cost: Optional[float] = None
-    day_start: Optional[date] = None    # compra / alta / nacimiento
+    day_start: Optional[date] = None    # compra / alta / nacimiento (mascota)
     day_expires: Optional[date] = None  # vencimiento (seguro, garantía, renovación…)
+    image: str = ""                     # foto (inventario, póliza, mascota…)
+    location: str = ""                  # inventario: dónde se guarda
+    loaned_to: str = ""                 # inventario: prestado a
+    loaned_at: Optional[date] = None    # inventario: desde cuándo está prestado
+    last_service_at: Optional[date] = None  # vehículo: último servicio
+    last_service_note: str = ""             # vehículo: notas del servicio
+    warranty_months: int = 0            # póliza/garantía: fin = compra + N meses
+    cycle: str = ""                     # suscripción: "" | mensual | trimestral | anual
     member_id: Optional[int] = Field(default=None, foreign_key="member.id")
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class HomeRecord(SQLModel, table=True):
+    """Sub-records of a home item: vehicle services/fines/payments, pet
+    vaccinations and follow-ups."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    home_item_id: int = Field(index=True, foreign_key="homeitem.id")
+    kind: str  # servicio | multa | pago | vacuna | seguimiento | otro
+    title: str
+    day: Optional[date] = None
+    amount: Optional[float] = None
+    notes: str = ""
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
 

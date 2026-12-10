@@ -55,6 +55,22 @@ def _migrate() -> None:
             conn.exec_driver_sql(
                 "ALTER TABLE setting ADD COLUMN allow_registration BOOLEAN NOT NULL DEFAULT 0"
             )
+        # home_item: campos detallados por categoría (foto, préstamos, servicio,
+        # garantía, ciclo de suscripción…)
+        home_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(homeitem)")}
+        if home_cols:
+            for col, sqltype in {
+                "image": "VARCHAR",
+                "location": "VARCHAR",
+                "loaned_to": "VARCHAR",
+                "loaned_at": "DATE",
+                "last_service_at": "DATE",
+                "last_service_note": "VARCHAR",
+                "warranty_months": "INTEGER NOT NULL DEFAULT 0",
+                "cycle": "VARCHAR",
+            }.items():
+                if col not in home_cols:
+                    conn.exec_driver_sql(f"ALTER TABLE homeitem ADD COLUMN {col} {sqltype}")
         conn.commit()
 
 
