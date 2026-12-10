@@ -1,29 +1,25 @@
 <script>
   import { api, session } from '../lib/api.svelte.js';
-  import { on } from '../lib/realtime.js';
 
   let docs = $state([]);
   let fileInput = $state(null);
-  let folder = $state('General');
   let uploading = $state(false);
   let error = $state('');
-  let newFolder = $state('');
-
-  const folders = $derived([...new Set(docs.map((d) => d.folder))].sort());
-  const visible = $derived(docs.filter((d) => d.folder === folder));
+  let query = $state('');
+  let status = $state(null); // { connected, url, organization, error? }
+  let downloading = $state('');
 
   async function load() {
     try {
-      docs = await api.get('/api/documents');
+      [docs, status] = await Promise.all([
+        api.get('/api/papra/documents'),
+        api.get('/api/papra/status'),
+      ]);
     } catch { /* 401 handled globally */ }
   }
 
   $effect(() => {
     load();
-    const off = on('*', (m) => {
-      if (m.type.startsWith('document.')) load();
-    });
-    return off;
   });
 
   async function upload(e) {
@@ -36,8 +32,7 @@
       for (const file of files) {
         const form = new FormData();
         form.append('file', file);
-        form.append('folder', folder);
-        const res = await fetch('/api/documents', {
+        const res = await fetch('/api/papra/documents', {
           method: 'POST',
           headers: { Authorization: `Bearer ${session.token}` },
           body: form,
@@ -47,6 +42,7 @@
           throw new Error(body.detail ?? `Error subiendo ${file.name}`);
         }
       }
+      await load();
     } catch (err) {
       error = err.message;
     } finally {
@@ -55,73 +51,110 @@
   }
 
   async function remove(doc) {
-    if (!confirm(`¿Eliminar "${doc.original_name}"?`)) return;
+    if (!confirm(`¿Eliminar "${doc.name}"? Irá a la papelera de Papra.`)) return;
+    error = '';
     try {
-      await api.del(`/api/documents/${doc.id}`);
+      await api.del(`/api/papra/documents/${doc.id}`);
+      await load();
     } catch (err) {
       error = err.message;
     }
   }
 
+  async function download(doc) {
+    error = '';
+    downloading = doc.id;
+    try {
+      const res = await fetch(`/api/papra/documents/${doc.id}/file`, {
+        headers: { Authorization: `Bearer ${session.token}` },
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.detail ?? 'No se pudo descargar');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = doc.name;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      error = err.message;
+    } finally {
+      downloading = '';
+    }
+  }
+
+  function fmtSize(bytes) {
+    if (!bytes) return '—';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  }
+
   function fmtDate(iso) {
+    if (!iso) return '';
     return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`;
   }
 
   function icon(name) {
-    const ext = name.split('.').pop().toLowerCase();
-    if (['pdf'].includes(ext)) return '📕';
+    const ext = (name || '').split('.').pop().toLowerCase();
+    if (ext === 'pdf') return '📕';
     if (['doc', 'docx', 'odt', 'rtf', 'txt'].includes(ext)) return '📘';
     if (['xls', 'xlsx', 'ods', 'csv'].includes(ext)) return '📗';
     if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'].includes(ext)) return '🖼️';
     if (['zip', 'rar', '7z'].includes(ext)) return '🗜️';
     return '📄';
   }
+
+  const visible = $derived(
+    query.trim()
+      ? docs.filter((d) => d.name.toLowerCase().includes(query.trim().toLowerCase()))
+      : docs
+  );
+  const sorted = $derived(
+    [...visible].sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+  );
 </script>
 
 <div class="docs">
   <div class="toolbar">
     <h2>📁 Documentos</h2>
+    {#if status?.connected}
+      <span class="badge">🗂️ Papra{status.organization ? ` · ${status.organization}` : ''}</span>
+    {/if}
     <span class="spacer"></span>
     {#if uploading}<span class="muted">Subiendo…</span>{/if}
-    <a class="papra" href="https://documentos.l20j45.us" target="_blank" rel="noreferrer" title="Archivo con OCR (Papra)">
-      🗂️ Papra
-    </a>
-    <input type="text" class="folder-input" placeholder="Carpeta" bind:value={folder} list="folder-list" />
-    <datalist id="folder-list">
-      {#each folders as f}<option value={f} />{/each}
-    </datalist>
-    <button class="primary" onclick={() => fileInput.click()} disabled={uploading}>+ Subir</button>
-    <input
-      type="file"
-      multiple
-      hidden
-      bind:this={fileInput}
-      onchange={upload}
-    />
+    <input type="text" class="search" placeholder="Buscar…" bind:value={query} />
+    <button class="primary" onclick={() => fileInput.click()} disabled={uploading || !status?.connected}>+ Subir</button>
+    <input type="file" multiple hidden bind:this={fileInput} onchange={upload} />
   </div>
 
+  {#if status && !status.connected}
+    <p class="error">
+      No hay conexión con Papra{status.error ? ` (${status.error})` : ''}.
+      Revisa PAPRA_API_KEY en el backend o abre
+      <a href={status.url} target="_blank" rel="noreferrer">la instancia</a>.
+    </p>
+  {/if}
   {#if error}<p class="error">{error}</p>{/if}
 
-  <div class="tabs">
-    {#each folders as f (f)}
-      <button class:active={f === folder} onclick={() => (folder = f)}>{f}</button>
-    {:else}
-      <span class="empty">Sin documentos todavía. Sube el primero (informes, recibos, papeles del colegio…)</span>
-    {/each}
-  </div>
-
   <div class="list">
-    {#each visible as doc (doc.id)}
+    {#each sorted as doc (doc.id)}
       <div class="doc">
-        <span class="icon">{icon(doc.original_name)}</span>
-        <a href={doc.url} target="_blank" rel="noreferrer" class="name">{doc.original_name}</a>
-        <small class="meta">{fmtDate(doc.created_at)} · {doc.member_name}</small>
-        <button class="ghost danger" onclick={() => remove(doc)}>🗑️</button>
+        <span class="icon">{icon(doc.name)}</span>
+        <button class="name" onclick={() => download(doc)} title="Descargar">
+          {doc.name}
+        </button>
+        <small class="meta">{fmtDate(doc.created_at)} · {fmtSize(doc.size)}</small>
+        {#if downloading === doc.id}<span class="muted">⬇️</span>{/if}
+        <button class="ghost danger" onclick={() => remove(doc)} title="Eliminar">🗑️</button>
       </div>
     {:else}
-      {#if folders.length}
-        <p class="empty">Carpeta vacía.</p>
-      {/if}
+      <p class="empty">
+        {query ? 'Sin resultados para esa búsqueda.' : 'Sin documentos todavía. Sube el primero (informes, recibos, papeles del colegio…) — se guardará en Papra con OCR y búsqueda a texto completo.'}
+      </p>
     {/each}
   </div>
 </div>
@@ -145,6 +178,18 @@
     font-size: 1.1rem;
   }
 
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.3rem 0.6rem;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+
   .spacer {
     flex: 1;
   }
@@ -154,37 +199,13 @@
     font-size: 0.85rem;
   }
 
-  .papra {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 0.45rem 0.8rem;
-    color: var(--text);
-    text-decoration: none;
+  .search {
+    width: 12rem;
+  }
+
+  .error {
+    color: #ef4444;
     font-size: 0.9rem;
-  }
-
-  .papra:hover {
-    background: var(--surface-2);
-    border-color: var(--primary);
-  }
-
-  .folder-input {
-    width: 10rem;
-  }
-
-  .tabs {
-    display: flex;
-    gap: 0.35rem;
-    flex-wrap: wrap;
-  }
-
-  .tabs button.active {
-    background: var(--primary);
-    border-color: var(--primary);
-    color: #fff;
   }
 
   .list {
@@ -218,10 +239,17 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    text-align: left;
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    cursor: pointer;
   }
 
   .name:hover {
     text-decoration: underline;
+    color: var(--primary);
   }
 
   .meta {
@@ -232,5 +260,6 @@
   .empty {
     color: var(--muted);
     font-size: 0.9rem;
+    padding: 0.75rem;
   }
 </style>

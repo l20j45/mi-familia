@@ -7,6 +7,11 @@ services:
     environment:
       # Generate your own: python -c "import secrets; print(secrets.token_hex(32))"
       - SECRET_KEY=change-me-in-production
+      # Papra (gestor documental) — clave de API del backend, nunca en el frontend
+      # .env junto al compose: PAPRA_URL=... / PAPRA_API_KEY=ppapi_...
+      - PAPRA_URL=${PAPRA_URL:-https://documentos.l20j45.us}
+      - PAPRA_API_KEY=${PAPRA_API_KEY:-}
+      - PAPRA_ORG_ID=${PAPRA_ORG_ID:-}
 
   frontend:
     build: ./frontend

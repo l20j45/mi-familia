@@ -395,7 +395,7 @@
       {:else if view === 'salud'}
         <Salud {members} initialTab={saludTab} />
       {:else if view === 'kiosk'}
-        <Kiosk />
+        <Kiosk onexit={() => switchView('dashboard')} />
       {:else if view === 'settings'}
         <Settings />
       {:else}

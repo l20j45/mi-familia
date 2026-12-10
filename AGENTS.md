@@ -23,7 +23,8 @@ backend/
     deps.py          # SessionDep / CurrentMember
     ws.py            # connection manager (broadcast de eventos)
     routers/         # un archivo por módulo (auth, events, lists, chat,
-                     # gallery, budget, medical, home, pantry, debts…)
+                     # gallery, budget, medical, home, pantry, debts,
+                     # papra — proxy al gestor documental Papra…)
   smoke_test_*.py    # pruebas de humo con requests contra el backend vivo
 frontend/
   src/
@@ -72,6 +73,14 @@ python backend/smoke_test_home.py                   # backend corriendo en :8000
 7. **UI en español** siempre (textos, mensajes de error, alerts).
 8. **Secretos y datos**: nunca commit de `backend/data/`, `.env`, claves API o
    tokens. `SECRET_KEY` real va solo en el `.env`/compose del servidor.
+9. **Papra** (`routers/papra.py`): los documentos se gestionan en la instancia
+   Papra (Pi, https://documentos.l20j45.us) vía proxy `/api/papra/*`. La
+   `PAPRA_API_KEY` vive solo en el backend. Papra lista con
+   `pageIndex`/`pageSize` (máx. 100), devuelve `{document: …}` al subir y
+   rechaza duplicados por nombre (HTTP 409 → devolver el existente).
+10. **Props de vistas**: las vistas que cubren la pantalla (p. ej. `Kiosk`)
+    necesitan recibir explícitamente su callback de salida (`onexit`) — si se
+    renderizan sin él, el botón de volver deja de funcionar.
 
 ## Despliegue (Raspberry Pi)
 

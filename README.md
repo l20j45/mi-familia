@@ -114,6 +114,17 @@ El editor del muro entiende frases en español y las convierte en acciones
 El intent detectado se muestra como tarjeta antes de crear ("Crear" para
 confirmar). Funciona también con el dictado por voz del muro.
 
+## Documentos con Papra 🗂️
+
+- La pestaña **Documentos** está conectada a tu instancia de Papra
+  (https://documentos.l20j45.us): listar, subir (múltiple), descargar y borrar,
+  con búsqueda a texto completo y OCR de Papra
+- La **API key de Papra vive solo en el backend** (`PAPRA_API_KEY` en `.env`
+  junto al compose, o variables de entorno en desarrollo); el frontend nunca la
+  ve — todo pasa por los proxies `/api/papra/*` del backend
+- Variables: `PAPRA_URL`, `PAPRA_API_KEY`, `PAPRA_ORG_ID` (opcional; por defecto
+  se usa la primera organización de la clave)
+
 ## Próximas fases
 
 7. Horario (rejilla semanal recurrente tipo "semana A/semana B") y Mapa (Tauri Android con GPS real)
