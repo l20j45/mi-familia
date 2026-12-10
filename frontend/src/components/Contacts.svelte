@@ -3,9 +3,53 @@
   import { on } from '../lib/realtime.js';
   import ContactModal from './ContactModal.svelte';
 
+  let { shared = null } = $props();
+
   let contacts = $state([]);
   let editing = $state(null); // contact object or {} for new
   let error = $state('');
+
+  // Contacto compartido desde Android (Share Target): abrir el modal prellenado.
+  $effect(() => {
+    if (shared) {
+      editing = parseShared(shared);
+    }
+  });
+
+  function parseShared(data) {
+    let name = '', phone = '', email = '', notes = '';
+    if (data.vcard) {
+      const lines = data.vcard.split(/\r?\n/);
+      const first = (prefix) => {
+        const line = lines.find((x) => new RegExp('^' + prefix, 'i').test(x));
+        return line ? line.split(':').slice(1).join(':').trim() : '';
+      };
+      name = first('FN') || first('N').split(';').filter(Boolean)[0];
+      phone = first('TEL');
+      email = first('EMAIL');
+      const org = first('ORG');
+      const bday = first('BDAY');
+      notes = [
+        org && `Organización: ${org}`,
+        bday && `Cumpleaños: ${bday}`,
+        data.title && `Compartido: ${data.title}`,
+        data.text,
+        data.url,
+      ].filter(Boolean).join('\n');
+    } else {
+      const blob = [data.text, data.url].filter(Boolean).join(' ').trim();
+      const telMatch = blob.match(/(\+?[\d][\d\s().-]{6,}\d)/);
+      const emailMatch = blob.match(/[\w.+-]+@[\w-]+\.[\w.]+/);
+      phone = telMatch ? telMatch[1].trim() : '';
+      email = emailMatch ? emailMatch[0] : '';
+      let name = (data.title || '').trim();
+      if (!name && email) name = blob.replace(email, '').trim().slice(0, 60);
+      if (!name && phone) name = phone;
+      notes = blob;
+      return { name, relation: '', phone, email, address: '', notes };
+    }
+    return { name, relation: '', phone, email, address: '', notes };
+  }
 
   async function load() {
     try {

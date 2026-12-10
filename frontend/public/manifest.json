@@ -6,6 +6,22 @@
   "display": "standalone",
   "background_color": "#0e1524",
   "theme_color": "#0e1524",
+  "share_target": {
+    "action": "/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        {
+          "name": "share",
+          "accept": ["text/vcard", "text/x-vcard", ".vcf", "text/plain"]
+        }
+      ],
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },

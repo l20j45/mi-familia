@@ -9,16 +9,54 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== APP_SHELL).map((k) => caches.delete(k)))
+      Promise.all(
+        keys
+          .filter((k) => k !== APP_SHELL && k !== 'share-inbox')
+          .map((k) => caches.delete(k))
+      )
     )
   );
   self.clients.claim();
 });
 
+// Share Target (Android): recibe lo compartido desde otras apps (contactos vCard,
+// textos, URLs), lo guarda en un "buzón" en caché y manda al usuario a la app.
+async function handleShare(request) {
+  const data = { title: '', text: '', url: '', vcard: null };
+  try {
+    const form = await request.formData();
+    data.title = form.get('title') || '';
+    data.text = form.get('text') || '';
+    data.url = form.get('url') || '';
+    const file = form.get('share');
+    if (file && typeof file.text === 'function') {
+      data.vcard = await file.text();
+    }
+  } catch { /* cuerpo vacío o inválido: se comparte lo que haya */ }
+  const cache = await caches.open('share-inbox');
+  await cache.put(
+    '/share-inbox.json',
+    new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } })
+  );
+  const target = '/?shared=' + Date.now();
+  const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of list) {
+    if ('focus' in client) {
+      client.navigate(target);
+      return client.focus();
+    }
+  }
+  return Response.redirect(target, 303);
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (req.method === 'POST' && url.origin === location.origin && url.pathname === '/share') {
+    event.respondWith(handleShare(req));
+    return;
+  }
+  if (req.method !== 'GET') return;
   if (url.origin !== location.origin) return;
 
   // API reads: network-first, fall back to cache when offline.

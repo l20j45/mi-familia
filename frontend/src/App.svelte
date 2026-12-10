@@ -120,6 +120,25 @@
   }
   let members = $state([]);
 
+  // Share Target de Android: al abrir la app tras compartir algo, aterrizar en Contactos.
+  let sharedContact = $state(null);
+  $effect(() => {
+    if (!session.member || !('caches' in window)) return;
+    caches
+      .open('share-inbox')
+      .then(async (cache) => {
+        const hit = await cache.match('/share-inbox.json');
+        if (!hit) return;
+        const data = await hit.json();
+        await cache.delete('/share-inbox.json');
+        if (data.vcard || data.text || data.url || data.title) {
+          sharedContact = data;
+          switchView('contacts');
+        }
+      })
+      .catch(() => {});
+  });
+
   // Central realtime cache: children read from here.
   let events = $state([]);
   let lists = $state([]);
@@ -383,7 +402,7 @@
       {:else if view === 'documents'}
         <Documents />
       {:else if view === 'contacts'}
-        <Contacts />
+        <Contacts shared={sharedContact} />
       {:else if view === 'pantry'}
         <Pantry />
       {:else if view === 'casa'}
