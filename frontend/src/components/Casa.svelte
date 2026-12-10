@@ -101,8 +101,19 @@
     return out;
   }
 
+  // Chips → categorías reales: "Inventario" agrupa electrodomésticos Y muebles
+  const FILTER_CATS = {
+    vehiculo: ['vehiculo'],
+    electrodomestico: ['electrodomestico', 'mueble'],
+    suscripcion: ['suscripcion'],
+    poliza: ['poliza'],
+    mascota: ['mascota'],
+  };
+
   const visible = $derived(
-    filter === 'todos' ? items : items.filter((i) => i.category === filter)
+    filter === 'todos'
+      ? items
+      : items.filter((i) => (FILTER_CATS[filter] ?? [filter]).includes(i.category))
   );
 </script>
 
@@ -113,14 +124,16 @@
     <button class="primary" onclick={() => (editing = {})}>+ Registro</button>
   </div>
 
-  <div class="chips">
-    <button class:active={filter === 'todos'} onclick={() => (filter = 'todos')}>Todos</button>
-    {#each CATEGORIES as c (c.key)}
-      <button class:active={filter === c.key} onclick={() => (filter = c.key)}>
-        {c.icon} {c.label}
-      </button>
-    {/each}
-  </div>
+  {#if !detail}
+    <div class="chips">
+      <button class:active={filter === 'todos'} onclick={() => (filter = 'todos')}>Todos</button>
+      {#each CATEGORIES as c (c.key)}
+        <button class:active={filter === c.key} onclick={() => (filter = c.key)}>
+          {c.icon} {c.label}
+        </button>
+      {/each}
+    </div>
+  {/if}
 
   {#if error}<p class="error">{error}</p>{/if}
 
