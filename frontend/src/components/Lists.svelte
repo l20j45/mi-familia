@@ -3,36 +3,67 @@
 
   let { lists, members, kind = null } = $props();
 
-  let tab = $state('shopping'); // 'shopping' | 'todo'
+  let tab = $state(null); // categoría activa (kind)
   let activeListId = $state(null);
   let newText = $state('');
   let newListName = $state('');
-  let newListRotates = $state(false);
+  let newListKind = $state('');
   let creating = $state(false);
   let error = $state('');
   let toast = $state('');
 
-  // Menu shortcut: open directly on Compras / Tareas.
+  const KIND_LABELS = { shopping: '🛒 Compras', todo: '✅ Tareas' };
+
+  // Menu shortcut: open directly on Compras / Tareas / categoría pasada.
   $effect(() => {
     if (kind) tab = kind;
   });
 
-  const visibleLists = $derived(lists.filter((l) => l.kind === tab));
-  const activeList = $derived(visibleLists.find((l) => l.id === activeListId) ?? visibleLists[0] ?? null);
+  // primera visita: muestra la primera categoría disponible
+  $effect(() => {
+    if (!tab && kinds.length) tab = kinds[0].kind;
+  });
 
-  function pickTab(t) {
-    tab = t;
+  const kinds = $derived.by(() => {
+    const out = [];
+    for (const k of ['shopping', 'todo', ...new Set(lists.map((l) => l.kind))]) {
+      if (!out.some((x) => x.kind === k)) {
+        out.push({
+          kind: k,
+          label: KIND_LABELS[k] ?? `🏷️ ${k.charAt(0).toUpperCase() + k.slice(1)}`,
+        });
+      }
+    }
+    return out;
+  });
+
+  const visibleLists = $derived(lists.filter((l) => l.kind === tab));
+  const activeList = $derived(
+    visibleLists.find((l) => l.id === activeListId) ?? visibleLists[0] ?? null
+  );
+
+  function pickTab(k) {
+    tab = k;
     activeListId = null;
   }
 
   async function createList() {
     if (!newListName.trim()) return;
     error = '';
+    const cat = (newListKind.trim() || tab || 'shopping').toLowerCase();
     try {
-      await api.post('/api/lists', { name: newListName.trim(), kind: tab, rotates: newListRotates });
+      const data = await api.post('/api/lists', {
+        name: newListName.trim(),
+        kind: cat,
+        rotates: false,
+      });
+      // actualización optimista: aparece al instante
+      if (!lists.some((l) => l.id === data.id)) lists.push(data);
       newListName = '';
-      newListRotates = false;
+      newListKind = '';
       creating = false;
+      tab = cat;
+      activeListId = data.id;
     } catch (err) {
       error = err.message;
     }
@@ -65,14 +96,54 @@
     const text = newText.trim();
     newText = '';
     try {
-      await api.post(`/api/lists/${activeList.id}/items`, { text });
+      const data = await api.post(`/api/lists/${activeList.id}/items`, { text });
+      // dedupe: App añade por WS con su propio guard
+      if (!activeList.items.some((x) => x.id === data.id)) activeList.items.push(data);
+    } catch (err) {
+      error = err.message;
+      newText = text;
+    }
+  }
+
+  // --- conversiones ---
+  const todoList = $derived(lists.find((l) => l.kind === 'todo'));
+
+  async function toTask(item) {
+    error = toast = '';
+    try {
+      let target = todoList;
+      if (!target) {
+        target = await api.post('/api/lists', { name: 'Tareas', kind: 'todo' });
+        if (!lists.some((l) => l.id === target.id)) lists.push(target);
+      }
+      await api.post(`/api/lists/${target.id}/items`, { text: item.text });
+      await api.del(`/api/lists/items/${item.id}`);
+      toast = `✅ "${item.text}" ahora es una tarea`;
+      setTimeout(() => (toast = ''), 3000);
+    } catch (err) {
+      error = err.message;
+    }
+  }
+
+  async function toCalendar(item) {
+    error = toast = '';
+    const today = new Date().toISOString().slice(0, 10);
+    try {
+      await api.post('/api/events', {
+        title: item.text,
+        all_day: true,
+        start: today,
+        end: today,
+        member_id: null,
+      });
+      toast = `📅 Recordatorio creado hoy en el calendario`;
+      setTimeout(() => (toast = ''), 3000);
     } catch (err) {
       error = err.message;
     }
   }
 
   async function toggle(item) {
-    error = '';
     try {
       await api.patch(`/api/lists/items/${item.id}`, { done: !item.done });
     } catch (err) {
@@ -81,18 +152,14 @@
   }
 
   async function assign(item, memberId) {
-    error = '';
     try {
-      await api.patch(`/api/lists/items/${item.id}`, {
-        member_id: memberId === '' ? null : Number(memberId),
-      });
+      await api.patch(`/api/lists/items/${item.id}`, { member_id: memberId ? Number(memberId) : null });
     } catch (err) {
       error = err.message;
     }
   }
 
   async function removeItem(item) {
-    error = '';
     try {
       await api.del(`/api/lists/items/${item.id}`);
     } catch (err) {
@@ -110,12 +177,9 @@
 
 <div class="lists">
   <div class="tabs">
-    <button class:active={tab === 'shopping'} onclick={() => pickTab('shopping')}>
-      🛒 Compras
-    </button>
-    <button class:active={tab === 'todo'} onclick={() => pickTab('todo')}>
-      ✅ Tareas
-    </button>
+    {#each kinds as k (k.kind)}
+      <button class:active={tab === k.kind} onclick={() => pickTab(k.kind)}>{k.label}</button>
+    {/each}
     <span class="spacer"></span>
     <button class="primary" onclick={() => (creating = true)}>+ Lista</button>
   </div>
@@ -128,10 +192,16 @@
         bind:value={newListName}
         onkeydown={(e) => e.key === 'Enter' && createList()}
       />
-      <label class="rotate-check">
-        <input type="checkbox" bind:checked={newListRotates} />
-        Rotación de turnos
-      </label>
+      <input
+        type="text"
+        placeholder="Categoría (Compras, Tareas, Ferretería…)"
+        bind:value={newListKind}
+        list="kind-list"
+        onkeydown={(e) => e.key === 'Enter' && createList()}
+      />
+      <datalist id="kind-list">
+        {#each kinds as k (k.kind)}<option value={k.kind === 'shopping' ? 'compras' : k.kind === 'todo' ? 'tareas' : k.kind} />{/each}
+      </datalist>
       <button class="primary" onclick={createList}>Crear</button>
       <button class="ghost" onclick={() => (creating = false)}>✕</button>
     </div>
@@ -151,7 +221,7 @@
           <span class="count">{lst.items.filter((i) => !i.done).length}</span>
         </button>
       {:else}
-        <p class="empty">No hay listas todavía.</p>
+        <p class="empty">No hay listas en esta categoría.<br />Usa “+ Lista” para crear una.</p>
       {/each}
     </nav>
 
@@ -178,6 +248,18 @@
           <div class="item">
             <input type="checkbox" checked={item.done} onchange={() => toggle(item)} />
             <span class="text">{item.text}</span>
+            <button
+              class="ghost"
+              onclick={() => toCalendar(item)}
+              title="Convertir en recordatorio para el calendario (hoy)"
+            >📅</button>
+            {#if activeList.kind !== 'todo'}
+              <button
+                class="ghost"
+                onclick={() => toTask(item)}
+                title="Convertir en tarea (se mueve a Tareas)"
+              >✅</button>
+            {/if}
             <select
               class="assign"
               value={item.member_id ?? ''}
@@ -222,10 +304,17 @@
 </div>
 
 <style>
+  .lists {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
   .tabs {
     display: flex;
     gap: 0.4rem;
     margin-bottom: 0.75rem;
+    flex-wrap: wrap;
   }
 
   .tabs button.active {
@@ -243,82 +332,62 @@
     gap: 0.4rem;
     margin-bottom: 0.75rem;
     align-items: center;
+    flex-wrap: wrap;
   }
 
-  .rotate-check {
-    display: flex;
-    align-items: center;
-    gap: 0.35rem;
-    font-size: 0.85rem;
-    color: var(--muted);
-    white-space: nowrap;
+  .new-list input {
+    flex: 1;
+    min-width: 10rem;
   }
 
-  .head-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.3rem;
-  }
-
-  .toast {
-    position: fixed;
-    bottom: 5.5rem;
-    left: 50%;
-    transform: translateX(-50%);
-    background: var(--text);
-    color: var(--bg);
-    padding: 0.6rem 1rem;
-    border-radius: 999px;
-    font-size: 0.9rem;
-    box-shadow: var(--shadow);
-    z-index: 60;
+  .error {
+    color: #ef4444;
+    font-size: 0.88rem;
   }
 
   .board {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: 220px 1fr;
     gap: 0.75rem;
-  }
-
-  @media (min-width: 700px) {
-    .board {
-      grid-template-columns: 220px 1fr;
-    }
+    align-items: start;
   }
 
   .sidebar {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
-    align-content: start;
+    gap: 0.3rem;
   }
 
   .list-btn {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    text-align: left;
+    gap: 0.5rem;
+    border: 1px solid var(--border);
+    background: var(--surface);
     border-radius: 10px;
+    padding: 0.5rem 0.7rem;
+    text-align: left;
+    cursor: pointer;
   }
 
   .list-btn.active {
     border-color: var(--primary);
-    font-weight: 600;
+    background: rgb(79 106 245 / 0.12);
   }
 
   .count {
-    background: var(--bg);
+    background: var(--surface-2);
     border-radius: 999px;
-    font-size: 0.75rem;
-    padding: 0.1rem 0.5rem;
-    color: var(--muted);
+    font-size: 0.72rem;
+    padding: 0.05rem 0.45rem;
   }
 
   .panel {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 1rem;
+    border-radius: 14px;
+    padding: 0.8rem 0.9rem;
     display: flex;
     flex-direction: column;
     gap: 0.4rem;
@@ -328,34 +397,39 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 0.5rem;
   }
 
-  .panel h3,
-  .panel h4 {
-    margin: 0.25rem 0;
+  .panel h3 {
+    margin: 0;
+    font-size: 1.05rem;
   }
 
-  .panel h4 {
-    color: var(--muted);
-    font-size: 0.8rem;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
+  .head-actions {
+    display: flex;
+    gap: 0.35rem;
+  }
+
+  .add-item {
+    display: flex;
+    gap: 0.4rem;
+    margin: 0.2rem 0 0.5rem;
   }
 
   .item {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.35rem 0.25rem;
+    gap: 0.55rem;
+    padding: 0.35rem 0.2rem;
     border-bottom: 1px solid var(--border);
-  }
-
-  .item:last-of-type {
-    border-bottom: none;
   }
 
   .item .text {
     flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .item.done .text {
@@ -364,25 +438,39 @@
   }
 
   .assign {
-    width: auto;
-    padding: 0.2rem 0.4rem;
     font-size: 0.8rem;
+    padding: 0.2rem 0.3rem;
   }
 
   .dot {
-    width: 10px;
-    height: 10px;
+    width: 0.6rem;
+    height: 0.6rem;
     border-radius: 50%;
+    flex-shrink: 0;
   }
 
-  .add-item {
-    display: flex;
-    gap: 0.4rem;
-    margin-top: 0.5rem;
+  h4 {
+    margin: 0.6rem 0 0.2rem;
+    font-size: 0.85rem;
+    color: var(--muted);
   }
 
   .empty {
     color: var(--muted);
     font-size: 0.9rem;
+  }
+
+  .toast {
+    position: fixed;
+    bottom: 1.2rem;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 0.5rem 1.1rem;
+    font-size: 0.88rem;
+    box-shadow: 0 8px 30px rgb(15 23 42 / 0.25);
+    z-index: 70;
   }
 </style>

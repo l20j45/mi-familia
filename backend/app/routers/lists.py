@@ -11,7 +11,7 @@ router = APIRouter(prefix="/api/lists", tags=["lists"])
 
 class ListInput(BaseModel):
     name: str
-    kind: str = "todo"  # "shopping" | "todo"
+    kind: str = "todo"  # shopping | todo | categorías libres creadas por el usuario
     rotates: bool = False
 
 
@@ -63,9 +63,9 @@ def list_lists(session: SessionDep, _: CurrentMember) -> list[dict]:
 async def create_list(
     body: ListInput, session: SessionDep, member: CurrentMember
 ) -> dict:
-    if body.kind not in ("shopping", "todo"):
+    if not body.kind.strip() or len(body.kind.strip()) > 24:
         raise HTTPException(status_code=422, detail="Tipo de lista inválido")
-    lst = TaskList(name=body.name.strip(), kind=body.kind, rotates=body.rotates, created_by=member.id)
+    lst = TaskList(name=body.name.strip(), kind=body.kind.strip().lower(), rotates=body.rotates, created_by=member.id)
     session.add(lst)
     session.commit()
     session.refresh(lst)
@@ -137,13 +137,13 @@ async def rotate_list(
     for item in pending:
         item.member_id = target.id
         session.add(item)
-        session.commit()
-        session.refresh(item)
-        await manager.broadcast("item.updated", _serialize_item(item, session))
         assigned += 1
     lst.rotation_index = idx + 1
     session.add(lst)
     session.commit()
+    for item in pending:
+        session.refresh(item)
+        await manager.broadcast("item.updated", _serialize_item(item, session))
     await manager.broadcast("list.rotated", {
         "list_id": list_id, "assigned_to": target.name, "count": assigned,
     })

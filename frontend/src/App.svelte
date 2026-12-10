@@ -60,21 +60,40 @@
     { cat: 'poliza', icon: '🛡️', label: 'Pólizas' },
     { cat: 'mascota', icon: '🐾', label: 'Mascotas' },
   ];
-  const SUBS = {
-    casa: CASA_SUBS,
-    lists: [
-      { kind: 'shopping', icon: '🛒', label: 'Compras' },
-      { kind: 'todo', icon: '✅', label: 'Tareas' },
-    ],
-    meals: [
-      { section: 'plan', icon: '🗓️', label: 'Plan semanal' },
-      { section: 'recetas', icon: '📖', label: 'Recetario' },
-    ],
-    salud: [
-      { tab: 'appointments', icon: '📅', label: 'Citas médicas' },
-      { tab: 'records', icon: '📋', label: 'Expediente' },
-    ],
-  };
+  const MEALS_SUBS = [
+    { section: 'plan', icon: '🗓️', label: 'Plan semanal' },
+    { section: 'recetas', icon: '📖', label: 'Recetario' },
+  ];
+  const SALUD_SUBS = [
+    { tab: 'appointments', icon: '📅', label: 'Citas médicas' },
+    { tab: 'records', icon: '📋', label: 'Expediente' },
+  ];
+
+  // Categorías de listas dinámicas: Compras/Tareas + las que el usuario cree
+  let listKindSubs = $derived.by(() => {
+    const kinds = [];
+    for (const k of ['shopping', 'todo']) {
+      if (lists.some((l) => l.kind === k)) kinds.push(k);
+      else kinds.push(k);
+    }
+    for (const l of lists) {
+      if (!kinds.includes(l.kind)) kinds.push(l.kind);
+    }
+    const LABELS = { shopping: '🛒 Compras', todo: '✅ Tareas' };
+    return kinds.map((k) => ({
+      kind: k,
+      icon: LABELS[k] ? LABELS[k].split(' ')[0] : '🏷️',
+      label: LABELS[k] ? LABELS[k].split(' ')[1] : k.charAt(0).toUpperCase() + k.slice(1),
+    }));
+  });
+
+  function subsFor(key) {
+    if (key === 'casa') return CASA_SUBS;
+    if (key === 'lists') return listKindSubs;
+    if (key === 'meals') return MEALS_SUBS;
+    if (key === 'salud') return SALUD_SUBS;
+    return null;
+  }
 
   function subActive(key, sub) {
     if (key === 'casa') return view === 'casa' && casaCategory?.cat === sub.cat;
@@ -86,7 +105,7 @@
 
   function mainActive(key) {
     if (view !== key) return false;
-    const subs = SUBS[key];
+    const subs = subsFor(key);
     return !subs || !subs.some((s) => subActive(key, s));
   }
 
@@ -202,16 +221,19 @@
     settings.family_name = e.payload.family_name;
     settings.currency = e.payload.currency;
     settings.theme = e.payload.theme;
+    settings.allow_registration = e.payload.allow_registration ?? false;
   });
   on('list.created', (e) => {
     if (!lists.some((l) => l.id === e.payload.id)) lists = [...lists, e.payload];
-  });
-  on('list.deleted', (e) => {
+  });  on('list.deleted', (e) => {
     lists = lists.filter((l) => l.id !== e.payload.id);
   });
   on('item.created', (e) => {
+    // dedupe: Lists ya agrega el ítem localmente al crearlo
     lists = lists.map((l) =>
-      l.id === e.payload.list_id ? { ...l, items: [...l.items, e.payload] } : l
+      l.id === e.payload.list_id
+        ? { ...l, items: l.items.some((x) => x.id === e.payload.id) ? l.items : [...l.items, e.payload] }
+        : l
     );
   });
   on('item.updated', (e) => {
@@ -255,7 +277,7 @@
     if (v === 'lists') listKind = opts?.kind ?? null;
     if (v === 'salud') saludTab = opts?.tab ?? null;
     if (v === 'meals') mealSection = opts?.section ?? null;
-    if (opts && SUBS[v]) ensureSubOpen(v);
+    if (opts && subsFor(v)) ensureSubOpen(v);
     if (v === 'lists' && lists.length === 0) loadLists();
     // auto-open the group that contains the active section
     for (const g of MENU_GROUPS) {
@@ -315,7 +337,7 @@
             {#if openGroups[group.label]}
               <div class="group-items">
                 {#each group.items as key (key)}
-                  {#if SUBS[key]}
+                  {#if subsFor(key)}
                     <div class="item-row">
                       <button
                         class:active={mainActive(key)}
@@ -335,7 +357,7 @@
                     </div>
                     {#if openSubs[key]}
                       <div class="subitems">
-                        {#each SUBS[key] as sub (sub.label)}
+                        {#each subsFor(key) as sub (sub.label)}
                           <button
                             class:active={subActive(key, sub)}
                             onclick={() => switchView(key, sub)}
