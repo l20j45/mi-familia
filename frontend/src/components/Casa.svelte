@@ -2,6 +2,7 @@
   import { api, money } from '../lib/api.svelte.js';
   import { on } from '../lib/realtime.js';
   import HomeItemModal from './HomeItemModal.svelte';
+  import HomeDetail from './HomeDetail.svelte';
 
   const CATEGORIES = [
     { key: 'vehiculo', icon: '🚗', label: 'Vehículos' },
@@ -20,6 +21,7 @@
   let items = $state([]);
   let filter = $state('todos');
   let editing = $state(null); // item or {}
+  let detail = $state(null); // mini-perfil de vehículo/mascota
   let error = $state('');
 
   let { members = [], category = null } = $props();
@@ -38,7 +40,16 @@
   $effect(() => {
     load();
     const off = on('*', (m) => {
-      if (m.type.startsWith('home.')) load();
+      if (m.type.startsWith('home.')) {
+        load();
+        // refrescar el mini-perfil abierto con los datos del broadcast
+        if (m.type === 'home.updated' && detail && m.payload.id === detail.id) {
+          detail = m.payload;
+        }
+        if (m.type === 'home.deleted' && detail && m.payload.id === detail.id) {
+          detail = null;
+        }
+      }
     });
     return off;
   });
@@ -113,6 +124,9 @@
 
   {#if error}<p class="error">{error}</p>{/if}
 
+  {#if detail}
+    <HomeDetail item={detail} onclose={() => (detail = null)} onedit={(i) => (editing = i)} />
+  {:else}
   <div class="grid">
     {#each visible as item (item.id)}
       {@const exp = expiryInfo(item)}
@@ -140,7 +154,13 @@
           {#if item.day_expires && !exp}<small class="muted">· Vence {fmtDate(item.day_expires)}</small>{/if}
         </div>
         <footer>
-          <button class="ghost" onclick={() => (editing = item)}>✏️ Editar</button>
+          {#if item.category === 'vehiculo' || item.category === 'mascota'}
+            <button class="ghost open" onclick={() => (detail = item)}>
+              📖 Abrir perfil{item.category === 'mascota' ? ' 🐾' : ' 🚗'}
+            </button>
+          {:else}
+            <button class="ghost" onclick={() => (editing = item)}>✏️ Editar</button>
+          {/if}
           <button class="ghost danger" onclick={() => remove(item)}>🗑️</button>
         </footer>
       </div>
@@ -150,6 +170,7 @@
       </p>
     {/each}
   </div>
+  {/if}
 </div>
 
 {#if editing}
@@ -234,6 +255,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .open {
+    color: var(--primary);
+    font-weight: 700;
   }
 
   .info {

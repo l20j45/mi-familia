@@ -169,6 +169,11 @@
           </div>
         </header>
 
+        <form class="add-item" onsubmit={(e) => { e.preventDefault(); addItem(); }}>
+          <input type="text" placeholder="Añadir elemento…" bind:value={newText} />
+          <button class="primary" type="submit">+</button>
+        </form>
+
         {#each pending as item (item.id)}
           <div class="item">
             <input type="checkbox" checked={item.done} onchange={() => toggle(item)} />
@@ -203,11 +208,6 @@
             </div>
           {/each}
         {/if}
-
-        <form class="add-item" onsubmit={(e) => { e.preventDefault(); addItem(); }}>
-          <input type="text" placeholder="Añadir elemento…" bind:value={newText} />
-          <button class="primary" type="submit">+</button>
-        </form>
       </section>
     {:else}
       <section class="panel">
