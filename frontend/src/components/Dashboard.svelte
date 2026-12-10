@@ -213,6 +213,113 @@
       .then((r) => (monthTotal = r.total))
       .catch(() => {});
   });
+
+  // ---------- widgets configurables ----------
+  const WIDGETS = [
+    { id: 'week', label: 'Esta semana' },
+    { id: 'upcoming', label: 'Próximos eventos' },
+    { id: 'birthdays', label: 'Cumpleaños' },
+    { id: 'lists', label: 'Últimas listas' },
+    { id: 'budget', label: 'Gasto del mes' },
+    { id: 'todos', label: 'Tareas pendientes' },
+    { id: 'appointments', label: 'Citas médicas' },
+    { id: 'menu', label: 'Menú de hoy' },
+    { id: 'pantry', label: 'Despensa (caducan)' },
+    { id: 'debts', label: 'Deudas' },
+    { id: 'photos', label: 'Últimas fotos' },
+  ];
+
+  function loadWidgetConf() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('fw_widgets') ?? 'null') ?? {};
+      const valid = WIDGETS.map((w) => w.id);
+      return {
+        order: Array.isArray(saved.order) ? saved.order.filter((id) => valid.includes(id)) : null,
+        hidden: Array.isArray(saved.hidden) ? saved.hidden.filter((id) => valid.includes(id)) : [],
+      };
+    } catch {
+      return { order: null, hidden: [] };
+    }
+  }
+  const _conf = loadWidgetConf();
+  let widgetOrder = $state(_conf.order); // null = orden por defecto
+  let widgetHidden = $state(_conf.hidden);
+  let widgetCfgOpen = $state(false);
+
+  function persistWidgets() {
+    localStorage.setItem(
+      'fw_widgets',
+      JSON.stringify({ order: widgetOrder, hidden: widgetHidden })
+    );
+  }
+  function toggleWidget(id) {
+    widgetHidden = widgetHidden.includes(id)
+      ? widgetHidden.filter((w) => w !== id)
+      : [...widgetHidden, id];
+    persistWidgets();
+  }
+  function moveWidget(id, dir) {
+    const cur = [...(widgetOrder ?? WIDGETS.map((w) => w.id))];
+    const i = cur.indexOf(id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= cur.length) return;
+    [cur[i], cur[j]] = [cur[j], cur[i]];
+    widgetOrder = cur;
+    persistWidgets();
+  }
+  const widgetIds = $derived(widgetOrder ?? WIDGETS.map((w) => w.id));
+  const activeWidgets = $derived(widgetIds.filter((id) => !widgetHidden.includes(id)));
+
+  // ---------- datos de widgets nuevos ----------
+  let appointmentsUpcoming = $state([]);
+  let menuToday = $state([]);
+  let pantrySoon = $state([]);
+  let debtBalances = $state([]);
+  let recentPhotos = $state([]);
+
+  const todos = $derived(
+    lists
+      .filter((l) => l.kind === 'todo')
+      .flatMap((l) => l.items.filter((i) => !i.done).map((i) => ({ ...i, list_name: l.name })))
+  );
+
+  const in3 = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+
+  $effect(() => {
+    // citas futuras (para el widget de citas)
+    api.get('/api/medical/appointments')
+      .then((appts) => {
+        appointmentsUpcoming = appts
+          .filter((a) => a.status === 'scheduled' && a.at.slice(0, 10) >= todayIso)
+          .sort((a, b) => a.at.localeCompare(b.at))
+          .slice(0, 5);
+      })
+      .catch(() => {});
+    // menú de hoy
+    api.get(`/api/plan?start=${todayIso}&end=${todayIso}`)
+      .then((r) => (menuToday = r))
+      .catch(() => {});
+    // despensa: caducan pronto o vencidos (últimos 3 días / próximos 5)
+    const soonFrom = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+    api.get('/api/pantry')
+      .then((items) => {
+        pantrySoon = items
+          .filter((i) => i.expires && i.expires >= soonFrom && i.expires <= in3 + 2)
+          .sort((a, b) => a.expires.localeCompare(b.expires))
+          .slice(0, 6);
+      })
+      .catch(() => {});
+    // deudas activas
+    api.get('/api/debts')
+      .then((r) => (debtBalances = r.balances ?? []))
+      .catch(() => {});
+    // últimas fotos
+    api.get('/api/gallery?limit=6')
+      .then((photos) => (recentPhotos = photos.filter((p) => p.thumb || p.url).slice(0, 6)))
+      .catch(() => {});
+  });
+
+  const mealLabels = { breakfast: '🌅', lunch: '🍽️', dinner: '🌙' };
 </script>
 
 <div class="dash">
@@ -339,6 +446,42 @@
 
   <!-- Sidebar -->
   <aside class="side">
+    <div class="side-tools">
+      <span></span>
+      <button class="link" onclick={() => (widgetCfgOpen = !widgetCfgOpen)} title="Configurar widgets">
+        ⚙️ Widgets
+      </button>
+    </div>
+
+    {#if widgetCfgOpen}
+      <section class="card cfg">
+        {#each widgetIds as id, i (id)}
+          <div class="cfg-row" class:off={widgetHidden.includes(id)}>
+            <label>
+              <input
+                type="checkbox"
+                checked={!widgetHidden.includes(id)}
+                onchange={() => toggleWidget(id)}
+              />
+              {WIDGETS.find((w) => w.id === id)?.label ?? id}
+            </label>
+            <span class="cfg-btns">
+              <button disabled={i === 0} onclick={() => moveWidget(id, -1)} title="Subir">↑</button>
+              <button disabled={i === widgetIds.length - 1} onclick={() => moveWidget(id, 1)} title="Bajar">↓</button>
+            </span>
+          </div>
+        {/each}
+      </section>
+    {/if}
+
+    {#each activeWidgets as wid (wid)}
+      {@render widget(wid)}
+    {/each}
+  </aside>
+</div>
+
+{#snippet widget(id)}
+  {#if id === 'week'}
     {#if weekEvents.length || weekAppointments.length || expiring.length}
       <section class="card">
         <header><h2>Esta semana</h2></header>
@@ -364,7 +507,7 @@
         {/each}
       </section>
     {/if}
-
+  {:else if id === 'upcoming'}
     <section class="card">
       <header>
         <h2>Próximos eventos</h2>
@@ -385,7 +528,7 @@
         <p class="empty">Nada programado 🌤️</p>
       {/each}
     </section>
-
+  {:else if id === 'birthdays'}
     {#if birthdays.length}
       <section class="card">
         <header><h2>Cumpleaños 🎂</h2></header>
@@ -398,7 +541,7 @@
         {/each}
       </section>
     {/if}
-
+  {:else if id === 'lists'}
     <section class="card">
       <header>
         <h2>Últimos artículos de las listas</h2>
@@ -416,7 +559,7 @@
         <p class="more">…y {shopping.length - 5} más</p>
       {/if}
     </section>
-
+  {:else if id === 'budget'}
     {#if monthTotal !== null}
       <section class="card">
         <header>
@@ -426,8 +569,109 @@
         <p class="big">{money(monthTotal)}</p>
       </section>
     {/if}
-  </aside>
-</div>
+  {:else if id === 'todos'}
+    <section class="card">
+      <header>
+        <h2>Tareas pendientes ✅</h2>
+        <button class="link" onclick={() => goto('lists', { kind: 'todo' })}>Ver →</button>
+      </header>
+      {#each todos.slice(0, 5) as item (item.id)}
+        <div class="row">
+          <span class="dot" style={`background:${item.member_color ?? '#94a3b8'}`}></span>
+          <span class="text">{item.text}</span>
+        </div>
+      {:else}
+        <p class="empty">Todo hecho ✨</p>
+      {/each}
+      {#if todos.length > 5}
+        <p class="more">…y {todos.length - 5} más</p>
+      {/if}
+    </section>
+  {:else if id === 'appointments'}
+    <section class="card">
+      <header>
+        <h2>Próximas citas 🩺</h2>
+        <button class="link" onclick={() => goto('salud', { tab: 'appointments' })}>Salud →</button>
+      </header>
+      {#each appointmentsUpcoming as a (a.id)}
+        <div class="row">
+          <span class="dot" style={`background:${a.member_color}`}></span>
+          <span class="text">{a.title}</span>
+          <small class="muted">{a.at.slice(5, 10).replace('-', '/')}{a.at.length > 10 ? ` ${a.at.slice(11, 16)}` : ''}</small>
+        </div>
+      {:else}
+        <p class="empty">Sin citas programadas 🌤️</p>
+      {/each}
+    </section>
+  {:else if id === 'menu'}
+    <section class="card">
+      <header>
+        <h2>Menú de hoy 🍽️</h2>
+        <button class="link" onclick={() => goto('meals', { section: 'plan' })}>Plan →</button>
+      </header>
+      {#each menuToday as entry (entry.id)}
+        <div class="row">
+          <span class="text">{mealLabels[entry.slot] ?? '🍽️'} {entry.label}</span>
+        </div>
+      {:else}
+        <p class="empty">Sin planificar</p>
+      {/each}
+    </section>
+  {:else if id === 'pantry'}
+    {#if pantrySoon.length}
+      <section class="card">
+        <header>
+          <h2>Despensa 🥫</h2>
+          <button class="link" onclick={() => goto('pantry')}>Ver →</button>
+        </header>
+        {#each pantrySoon as item (item.id)}
+          <div class="row">
+            <span class="text">
+              {item.expires < todayIso ? '⚠️' : '⏳'} {item.name}{item.quantity ? ` (${item.quantity})` : ''}
+            </span>
+            <small class="muted">
+              {item.expires < todayIso ? 'vencido' : item.expires === todayIso ? 'hoy' : item.expires.slice(5, 10).replace('-', '/')}
+            </small>
+          </div>
+        {/each}
+      </section>
+    {/if}
+  {:else if id === 'debts'}
+    {#if debtBalances.length}
+      <section class="card">
+        <header>
+          <h2>Deudas 💸</h2>
+          <button class="link" onclick={() => goto('debts')}>Detalles →</button>
+        </header>
+        {#each debtBalances as b (b.member_id)}
+          <div class="row">
+            <span class="dot" style={`background:${b.color}`}></span>
+            <span class="text">{b.name}</span>
+            <small class="muted" style={b.amount > 0 ? 'color:#22c55e' : 'color:#ef4444'}>
+              {money(Math.abs(b.amount))} {b.amount > 0 ? 'a favor' : 'en deuda'}
+            </small>
+          </div>
+        {/each}
+      </section>
+    {/if}
+  {:else if id === 'photos'}
+    {#if recentPhotos.length}
+      <section class="card">
+        <header>
+          <h2>Últimas fotos 📸</h2>
+          <button class="link" onclick={() => goto('gallery')}>Galería →</button>
+        </header>
+        <div class="photo-strip">
+          {#each recentPhotos as p (p.id)}
+            <button class="photo-thumb" onclick={() => (viewer = p.thumb || p.url)} title={p.caption || 'Foto'}>
+              <img src={p.thumb || p.url} alt={p.caption || 'Foto'} loading="lazy" />
+            </button>
+          {/each}
+        </div>
+      </section>
+    {/if}
+  {/if}
+{/snippet}
 
 {#if viewer}
   <div class="lightbox" role="presentation" onclick={(e) => e.target === e.currentTarget && (viewer = null)}>
@@ -648,6 +892,83 @@
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
+  }
+
+  .side-tools {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+  }
+
+  .cfg {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    font-size: 0.9rem;
+  }
+
+  .cfg-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding: 0.2rem 0;
+  }
+
+  .cfg-row.off label {
+    color: var(--muted);
+    text-decoration: line-through;
+  }
+
+  .cfg-row label {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    cursor: pointer;
+  }
+
+  .cfg-btns {
+    display: flex;
+    gap: 0.2rem;
+  }
+
+  .cfg-btns button {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    border-radius: 6px;
+    width: 1.6rem;
+    height: 1.4rem;
+    line-height: 1;
+    font-size: 0.75rem;
+    cursor: pointer;
+  }
+
+  .cfg-btns button:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+
+  .photo-strip {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.3rem;
+  }
+
+  .photo-thumb {
+    border: none;
+    padding: 0;
+    background: none;
+    cursor: pointer;
+    border-radius: 8px;
+    overflow: hidden;
+    aspect-ratio: 1;
+  }
+
+  .photo-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
   }
 
   .side header {
