@@ -82,13 +82,21 @@ async def status(_: CurrentMember) -> dict:
 async def list_documents(_: CurrentMember) -> list[dict]:
     async with await _client() as client:
         org = await _org_id(client)
-        resp = await client.get(
-            f"/api/organizations/{org}/documents",
-            params={"pageIndex": "0", "pageSize": "100"},
-        )
-        if resp.status_code != 200:
-            raise _papra_error(resp, "listar documentos")
-        docs = resp.json().get("documents") or []
+        docs: list[dict] = []
+        page = 0
+        # Papra pagina con pageIndex/pageSize (máx. 100 por página); traemos todo.
+        while len(docs) < 500:
+            resp = await client.get(
+                f"/api/organizations/{org}/documents",
+                params={"pageIndex": str(page), "pageSize": "100"},
+            )
+            if resp.status_code != 200:
+                raise _papra_error(resp, "listar documentos")
+            batch = resp.json().get("documents") or []
+            docs.extend(batch)
+            if len(batch) < 100:
+                break
+            page += 1
         return [
             {
                 "id": d["id"],
@@ -99,6 +107,29 @@ async def list_documents(_: CurrentMember) -> list[dict]:
                 "notes": d.get("notes") or "",
             }
             for d in docs
+        ]
+
+
+@router.get("/search")
+async def search_documents(q: str, _: CurrentMember, limit: int = 10) -> list[dict]:
+    if not q.strip():
+        return []
+    async with await _client() as client:
+        org = await _org_id(client)
+        resp = await client.get(
+            f"/api/organizations/{org}/documents",
+            params={"searchQuery": q, "pageIndex": "0", "pageSize": str(max(1, min(limit, 100)))},
+        )
+        if resp.status_code != 200:
+            raise _papra_error(resp, "buscar documentos")
+        docs = resp.json().get("documents") or []
+        return [
+            {
+                "id": d["id"],
+                "name": d.get("originalName") or d.get("name"),
+                "url": f"{PAPRA_URL}/documents/{d['id']}",
+            }
+            for d in docs[: max(1, limit)]
         ]
 
 

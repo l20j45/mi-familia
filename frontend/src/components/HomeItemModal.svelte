@@ -23,6 +23,8 @@
   let error = $state('');
   let busy = $state(false);
 
+  let cat = $derived(CATEGORIES.find((x) => x.key === category));
+
   $effect(() => {
     const c = CATEGORIES.find((x) => x.key === category);
     if (c && !c.expiry && dayExpires && !item?.day_expires) dayExpires = '';
@@ -89,8 +91,7 @@
         <input type="date" bind:value={dayStart} />
       </label>
       <label>
-        {@const c = CATEGORIES.find((x) => x.key === category)}
-        {c?.expiry ?? 'Fecha de vencimiento'}
+        {cat?.expiry ?? 'Fecha de vencimiento'}
         <input type="date" bind:value={dayExpires} />
       </label>
     </div>

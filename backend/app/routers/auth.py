@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel
 from sqlmodel import select
@@ -133,10 +133,10 @@ async def update_profile(
     return data
 
 
-@router.post("/profile/photo", response_model=MemberPublic)
+@router.post("/profile/photo")
 def upload_profile_photo(
     session: SessionDep, member: CurrentMember, file: UploadFile = File(...)
-) -> MemberPublic:
+) -> dict:
     """Set the member's profile photo (center-cropped square thumbnail)."""
     from pathlib import Path
 
@@ -178,8 +178,7 @@ def upload_profile_photo(
     session.refresh(member)
     if old and old != filename:
         (avatars_dir / old).unlink(missing_ok=True)
-    data = to_public(member)
-    return data
+    return to_public(member).model_dump()
 
 
 @router.delete("/profile/photo", response_model=MemberPublic)

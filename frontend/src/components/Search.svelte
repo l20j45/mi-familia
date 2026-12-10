@@ -5,11 +5,14 @@
 
   let q = $state('');
   let results = $state([]);
+  let papraReady = $state(false);
   let busy = $state(false);
   let inputEl = $state(null);
 
   $effect(() => {
     inputEl?.focus();
+    // Los resultados de Papra se mezclan solo si la integración está conectada.
+    api.get('/api/papra/status').then((s) => (papraReady = s.connected)).catch(() => {});
   });
 
   let debounce;
@@ -22,7 +25,20 @@
     busy = true;
     debounce = setTimeout(async () => {
       try {
-        results = await api.get(`/api/search?q=${encodeURIComponent(q.trim())}`);
+        const calls = [api.get(`/api/search?q=${encodeURIComponent(q.trim())}`)];
+        if (papraReady) calls.push(api.get(`/api/papra/search?q=${encodeURIComponent(q.trim())}`));
+        const [main, papra = []] = await Promise.all(calls);
+        results = [
+          ...main,
+          ...papra.map((d) => ({
+            view: '_papra',
+            type: 'papra',
+            icon: '🗂️',
+            label: d.name,
+            sub: 'Papra',
+            url: d.url,
+          })),
+        ];
       } catch { /* ignore */ } finally {
         busy = false;
       }
@@ -30,6 +46,11 @@
   }
 
   function open(r) {
+    if (r.view === '_papra') {
+      window.open(r.url, '_blank', 'noopener');
+      onclose();
+      return;
+    }
     onclose();
     goto(r.view);
   }
