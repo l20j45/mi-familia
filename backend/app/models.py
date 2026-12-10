@@ -236,5 +236,6 @@ class Setting(SQLModel, table=True):
     family_name: str = "Mi Familia"
     currency: str = "$"  # symbol used everywhere amounts are shown
     theme: str = "dark"  # "dark" | "light"
+    allow_registration: bool = False  # admin can open self-registration for members
 
 

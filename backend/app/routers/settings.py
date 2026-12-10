@@ -3,7 +3,9 @@ from pydantic import BaseModel
 from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
-from app.models import Setting
+from sqlmodel import select
+
+from app.models import Member, Setting
 from app.ws import manager
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -25,6 +27,7 @@ class SettingsPatch(BaseModel):
     family_name: str | None = None
     currency: str | None = None
     theme: str | None = None  # "dark" | "light"
+    allow_registration: bool | None = None
 
 
 def _serialize(s: Setting) -> dict:
@@ -32,12 +35,25 @@ def _serialize(s: Setting) -> dict:
         "family_name": s.family_name,
         "currency": s.currency,
         "theme": s.theme,
+        "allow_registration": bool(s.allow_registration),
     }
 
 
 @router.get("")
 def read_settings(session: SessionDep, _: CurrentMember) -> dict:
     return _serialize(get_or_create(session))
+
+
+@router.get("/public", include_in_schema=False)
+def public_settings(session: SessionDep) -> dict:
+    """Unauthenticated: the login screen needs to know if self-registration is open."""
+    s = get_or_create(session)
+    has_members = session.exec(select(Member)).first() is not None
+    return {
+        "family_name": s.family_name,
+        "has_members": has_members,
+        "allow_registration": bool(s.allow_registration),
+    }
 
 
 @router.patch("")
@@ -55,6 +71,8 @@ async def update_settings(
         if body.theme not in ("dark", "light"):
             raise HTTPException(status_code=422, detail="Tema inválido")
         setting.theme = body.theme
+    if body.allow_registration is not None:
+        setting.allow_registration = body.allow_registration
     session.add(setting)
     session.commit()
     session.refresh(setting)

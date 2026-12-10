@@ -74,20 +74,36 @@ def to_public(member: Member) -> MemberPublic:
 
 @router.post("/register", response_model=TokenResponse)
 def register(body: RegisterInput, session: SessionDep) -> TokenResponse:
-    """Only allowed while the family has no members: creates the admin account."""
+    """Without members: creates the admin account (family bootstrap). Otherwise
+    self-registration only if the admin enabled it in settings (regular member)."""
     existing = session.exec(select(Member)).first()
-    if existing is not None:
-        raise HTTPException(
-            status_code=403,
-            detail="La familia ya está creada. Pide al administrador que añada miembros.",
+    if existing is None:
+        member = Member(
+            name=body.name,
+            username=body.username.lower().strip(),
+            password_hash=hash_password(body.password),
+            color=PALETTE[0],
+            is_admin=True,
         )
-    member = Member(
-        name=body.name,
-        username=body.username.lower().strip(),
-        password_hash=hash_password(body.password),
-        color=PALETTE[0],
-        is_admin=True,
-    )
+    else:
+        from app.routers.settings import get_or_create
+
+        if not get_or_create(session).allow_registration:
+            raise HTTPException(
+                status_code=403,
+                detail="El registro está cerrado. Pide al administrador que añada miembros.",
+            )
+        username = body.username.lower().strip()
+        if session.exec(select(Member).where(Member.username == username)).first():
+            raise HTTPException(status_code=409, detail="Ese nombre de usuario ya existe")
+        count = len(session.exec(select(Member)).all())
+        member = Member(
+            name=body.name,
+            username=username,
+            password_hash=hash_password(body.password),
+            color=PALETTE[count % len(PALETTE)],
+            is_admin=False,
+        )
     session.add(member)
     session.commit()
     session.refresh(member)

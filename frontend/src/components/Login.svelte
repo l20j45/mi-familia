@@ -7,6 +7,18 @@
   let mode = $state('login'); // 'login' | 'register'
   let error = $state('');
   let busy = $state(false);
+  let publicInfo = $state({ has_members: true, allow_registration: false });
+
+  $effect(() => {
+    api
+      .get('/api/settings/public')
+      .then((s) => (publicInfo = s))
+      .catch(() => {});
+  });
+
+  const canRegister = $derived(
+    !publicInfo.has_members || publicInfo.allow_registration
+  );
 
   async function submit(e) {
     e.preventDefault();
@@ -14,11 +26,16 @@
     busy = true;
     try {
       if (mode === 'register') {
-        await api.post('/api/auth/register', {
+        const res = await api.post('/api/auth/register', {
           name: name.trim(),
           username: username.trim(),
           password,
         });
+        if (publicInfo.has_members) {
+          error = `¡Bienvenido/a, ${res.member.name}! Ya puedes iniciar sesión.`;
+          mode = 'login';
+          return;
+        }
       } else {
         await api.login(username.trim(), password);
       }
@@ -36,10 +53,12 @@
 
 <div class="login-wrap">
   <form class="card" onsubmit={submit}>
-    <h1>{mode === 'register' ? 'Crea tu familia' : 'Bienvenida de vuelta'}</h1>
+    <h1>{mode === 'register' ? 'Únete a la familia' : 'Bienvenida de vuelta'}</h1>
     <p class="hint">
       {mode === 'register'
-        ? 'El primer usuario que se registra crea la familia y será el administrador.'
+        ? publicInfo.has_members
+          ? 'Te registrarás como miembro de la familia (sin permisos de admin).'
+          : 'El primer usuario que se registra crea la familia y será el administrador.'
         : 'Entra con tu usuario de la familia.'}
     </p>
 
@@ -67,9 +86,13 @@
       {busy ? 'Un momento…' : mode === 'register' ? 'Crear familia' : 'Entrar'}
     </button>
 
-    <button type="button" class="ghost switch" onclick={() => (mode = mode === 'login' ? 'register' : 'login')}>
-      {mode === 'register' ? 'Ya tengo cuenta: iniciar sesión' : 'Primera vez: crear la familia'}
-    </button>
+    {#if !publicInfo.has_members || publicInfo.allow_registration}
+      <button type="button" class="ghost switch" onclick={() => (mode = mode === 'login' ? 'register' : 'login')}>
+        {mode === 'register' ? 'Ya tengo cuenta: iniciar sesión' : 'Primera vez: crear la familia'}
+      </button>
+    {:else}
+      <p class="hint">Registro cerrado — el administrador añade miembros desde la app.</p>
+    {/if}
   </form>
 </div>
 

@@ -49,6 +49,12 @@ def _migrate() -> None:
         message_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(message)")}
         if message_cols and "to_id" not in message_cols:
             conn.exec_driver_sql("ALTER TABLE message ADD COLUMN to_id INTEGER")
+        # setting.allow_registration (registro abierto a decisión del admin)
+        setting_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(setting)")}
+        if setting_cols and "allow_registration" not in setting_cols:
+            conn.exec_driver_sql(
+                "ALTER TABLE setting ADD COLUMN allow_registration BOOLEAN NOT NULL DEFAULT 0"
+            )
         conn.commit()
 
 

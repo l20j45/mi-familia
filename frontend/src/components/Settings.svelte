@@ -16,6 +16,7 @@
   let familyName = $state(settings.family_name);
   let currency = $state(settings.currency);
   let theme = $state(settings.theme);
+  let allowRegistration = $state(settings.allow_registration ?? false);
   let error = $state('');
   let saved = $state(false);
   let busy = $state(false);
@@ -26,6 +27,7 @@
     familyName = settings.family_name;
     currency = settings.currency;
     theme = settings.theme;
+    allowRegistration = settings.allow_registration ?? false;
   });
 
   async function save(e) {
@@ -37,6 +39,7 @@
         family_name: familyName,
         currency,
         theme,
+        allow_registration: allowRegistration,
       });
       saved = 'Ajustes guardados ✅';
       setTimeout(() => (saved = ''), 2500);
@@ -44,6 +47,21 @@
       error = err.message;
     } finally {
       busy = false;
+    }
+  }
+
+  async function toggleRegistration(e) {
+    allowRegistration = e.currentTarget.checked;
+    error = saved = '';
+    try {
+      await api.patch('/api/settings', { allow_registration: allowRegistration });
+      saved = allowRegistration
+        ? 'Registro abierto: cualquiera con la dirección puede crear una cuenta de miembro.'
+        : 'Registro cerrado 🔒';
+      setTimeout(() => (saved = ''), 3500);
+    } catch (err) {
+      error = err.message;
+      allowRegistration = !allowRegistration;
     }
   }
 
@@ -124,6 +142,21 @@
         <option value="light">☀️ Claro</option>
       </select>
     </label>
+
+    {#if session.member.is_admin}
+      <label class="reg-toggle">
+        <input
+          type="checkbox"
+          checked={allowRegistration}
+          onchange={toggleRegistration}
+        />
+        Permitir que personas nuevas se registren solas
+      </label>
+      <p class="hint">
+        Cerrado 🔒 (recomendado): los miembros los añades tú desde Familia.
+        Abierto: quien tenga la dirección puede crear una cuenta de miembro (sin admin).
+      </p>
+    {/if}
 
     {#if error}<p class="error">{error}</p>{/if}
     {#if saved}<p class="ok">{saved}</p>{/if}
