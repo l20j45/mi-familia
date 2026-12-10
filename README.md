@@ -119,9 +119,15 @@ confirmar). Funciona también con el dictado por voz del muro.
 - La pestaña **Documentos** está conectada a tu instancia de Papra
   (https://documentos.l20j45.us): listar, subir (múltiple), descargar y borrar,
   con búsqueda a texto completo y OCR de Papra
+- **Papra es el repositorio central**: todo lo subido desde la app lleva
+  automáticamente el tag **`family`** (más una etiqueta opcional que escribas
+  al subir); listar y buscar **solo alcanza documentos con tag `family`** —
+  lo que subas directo en Papra sin tag queda privado e invisible a la app
+- **Ingesta por carpeta**: `papra-data/ingestion/<org>/` en la Pi — suelta
+  ahí escaneos/archivos y Papra los procesa y les asigna `family` solo
+  (regla de etiquetado `ingesta → family`, sin condiciones)
 - La **API key de Papra vive solo en el backend** (`PAPRA_API_KEY` en `.env`
-  junto al compose, o variables de entorno en desarrollo); el frontend nunca la
-  ve — todo pasa por los proxies `/api/papra/*` del backend
+  junto al compose); el frontend nunca la ve — todo pasa por `/api/papra/*`
 - Variables: `PAPRA_URL`, `PAPRA_API_KEY`, `PAPRA_ORG_ID` (opcional; por defecto
   se usa la primera organización de la clave)
 

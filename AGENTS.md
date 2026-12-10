@@ -77,7 +77,12 @@ python backend/smoke_test_home.py                   # backend corriendo en :8000
    Papra (Pi, https://documentos.l20j45.us) vía proxy `/api/papra/*`. La
    `PAPRA_API_KEY` vive solo en el backend. Papra lista con
    `pageIndex`/`pageSize` (máx. 100), devuelve `{document: …}` al subir y
-   rechaza duplicados por nombre (HTTP 409 → devolver el existente).
+   rechaza duplicados por nombre (HTTP 409 → devolver el existente). Política
+   de tags: todo lo subido por la app lleva `family` (+ etiqueta opcional) y
+   TODO listado/búsqueda se filtra al tag `family`. El MIME se deduce por
+   extensión (`mimetypes`) — con `application/octet-stream` Papra no indexa
+   texto. Las reglas de etiquetado de Papra NO aceptan API keys (solo sesión);
+   la regla `ingesta → family` vive inserta en su SQLite.
 10. **Props de vistas**: las vistas que cubren la pantalla (p. ej. `Kiosk`)
     necesitan recibir explícitamente su callback de salida (`onexit`) — si se
     renderizan sin él, el botón de volver deja de funcionar.
