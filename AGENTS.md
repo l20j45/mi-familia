@@ -128,7 +128,7 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
 ## Despliegue (Raspberry Pi 192.168.50.149)
 
 ```bash
-docker compose up -d --build     # app en :8080, SQLite en volumen backend-data
+docker compose up -d --build     # app en :9040, SQLite en volumen backend-data
 ```
 
 - `.env` junto al compose: `SECRET_KEY`, `PAPRA_URL`, `PAPRA_API_KEY`, `PAPRA_ORG_ID`

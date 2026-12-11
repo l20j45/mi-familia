@@ -143,7 +143,7 @@ PAPRA_ORG_ID=org_...
 docker compose up -d --build
 ```
 
-- App en `http://192.168.50.149:8080`; API y WebSocket bajo la misma URL vía nginx
+- App en `http://192.168.50.149:9040`; API y WebSocket bajo la misma URL vía nginx
 - Los datos (SQLite) persisten en el volumen `backend-data`
 - **Actualizar desde el PC**: `.\scripts\deploy-pi.ps1` (empaqueta, copia y reconstruye)
 - **Backup diario**: `scripts/backup-app.sh` copia `app.db` con `sqlite3 .backup`
