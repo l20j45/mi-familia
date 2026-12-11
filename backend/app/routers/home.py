@@ -25,12 +25,12 @@ HOME_DIR = DATA_DIR / "media" / "home"
 HOME_DIR.mkdir(parents=True, exist_ok=True)
 
 CATEGORIES = {
-    "vehiculo": {"label": "Vehículos", "icon": "🚗", "expires": "vence el seguro"},
-    "electrodomestico": {"label": "Inventario", "icon": "🔌", "expires": "fin de garantía"},
-    "mueble": {"label": "Inventario", "icon": "🛋️", "expires": None},
-    "suscripcion": {"label": "Suscripciones", "icon": "💳", "expires": "próxima renovación"},
-    "poliza": {"label": "Pólizas", "icon": "🛡️", "expires": "vence la póliza"},
-    "mascota": {"label": "Mascotas", "icon": "🐾", "expires": None},
+    "vehiculo": {"label": "Vehículos", "icon": "car", "expires": "vence el seguro"},
+    "electrodomestico": {"label": "Inventario", "icon": "plug", "expires": "fin de garantía"},
+    "mueble": {"label": "Inventario", "icon": "house", "expires": None},
+    "suscripcion": {"label": "Suscripciones", "icon": "credit-card", "expires": "próxima renovación"},
+    "poliza": {"label": "Pólizas", "icon": "shield", "expires": "vence la póliza"},
+    "mascota": {"label": "Mascotas", "icon": "paw-print", "expires": None},
 }
 
 RECORD_KINDS = {

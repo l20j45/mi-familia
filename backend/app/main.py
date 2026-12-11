@@ -86,12 +86,12 @@ def pwa_manifest():
         "description": "Organizador familiar auto-alojado",
         "start_url": "/",
         "display": "standalone",
-        "background_color": "#0e1524",
-        "theme_color": "#0e1524",
+        "background_color": "#131417",
+        "theme_color": "#131417",
         "icons": [
-            {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
-            {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
-            {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+            {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"},
+            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
         ],
     }
     return Response(content=json.dumps(manifest), media_type="application/manifest+json")

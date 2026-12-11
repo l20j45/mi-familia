@@ -18,11 +18,11 @@ MAINT_DIR = DATA_DIR / "media" / "maintenance"
 MAINT_DIR.mkdir(parents=True, exist_ok=True)
 
 CATEGORIES = {
-    "casa": {"label": "Casa", "icon": "🏠"},
-    "coche": {"label": "Coche", "icon": "🚗"},
-    "jardin": {"label": "Jardín", "icon": "🌿"},
-    "clima": {"label": "Clima", "icon": "❄️"},
-    "otro": {"label": "Otro", "icon": "🔧"},
+    "casa": {"label": "Casa", "icon": "house"},
+    "coche": {"label": "Coche", "icon": "car"},
+    "jardin": {"label": "Jardín", "icon": "sprout"},
+    "clima": {"label": "Clima", "icon": "snowflake"},
+    "otro": {"label": "Otro", "icon": "wrench"},
 }
 
 

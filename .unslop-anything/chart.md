@@ -26,6 +26,8 @@ en casa, muchas veces con una mano y con prisa (cocina, salida al colegio).
   lucide 1.5)
 
 ## Accepted
+- default-lucide: lucide es el set elegido para toda la app (trazo 1.5); los
+  nombres genéricos son intencionales — 2026-12-11.
 - emoji-icon en campos de contenido (categorías/tipos de usuario): el emoji es
   el dato, no el chrome — decidido por el autor, 2026-12-11.
 - status-dot en miembros y calendario: el color identifica a la persona —

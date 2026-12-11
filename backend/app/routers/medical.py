@@ -25,11 +25,11 @@ router = APIRouter(prefix="/api/medical", tags=["medical"])
 APPOINTMENT_STATUS = ("scheduled", "done", "cancelled")
 ENTRY_KINDS = ("alergia", "condicion", "medicacion", "vacuna", "nota")
 KIND_LABELS = {
-    "alergia": "🚨 Alergias",
-    "condicion": "🩺 Condiciones",
-    "medicacion": "💊 Medicación",
-    "vacuna": "💉 Vacunas",
-    "nota": "📝 Notas",
+    "alergia": "Alergias",
+    "condicion": "Condiciones",
+    "medicacion": "Medicación",
+    "vacuna": "Vacunas",
+    "nota": "Notas",
 }
 
 
@@ -69,22 +69,22 @@ class MedicalEntryInput(BaseModel):
 
 
 VITAL_KINDS = {
-    "peso": {"label": "Peso", "unit": "kg", "icon": "⚖️"},
-    "talla": {"label": "Talla", "unit": "cm", "icon": "📏"},
-    "presion": {"label": "Presión", "unit": "mmHg", "icon": "🩸"},
-    "glucosa": {"label": "Glucosa", "unit": "mg/dL", "icon": "🍬"},
-    "temperatura": {"label": "Temperatura", "unit": "°C", "icon": "🌡️"},
-    "pulso": {"label": "Pulso", "unit": "lpm", "icon": "❤️"},
-    "saturacion": {"label": "Saturación", "unit": "%", "icon": "🫁"},
+    "peso": {"label": "Peso", "unit": "kg", "icon": "scale"},
+    "talla": {"label": "Talla", "unit": "cm", "icon": "ruler"},
+    "presion": {"label": "Presión", "unit": "mmHg", "icon": "heart-pulse"},
+    "glucosa": {"label": "Glucosa", "unit": "mg/dL", "icon": "droplet"},
+    "temperatura": {"label": "Temperatura", "unit": "°C", "icon": "thermometer"},
+    "pulso": {"label": "Pulso", "unit": "lpm", "icon": "heart-pulse"},
+    "saturacion": {"label": "Saturación", "unit": "%", "icon": "lungs"},
 }
 
 STUDY_KINDS = {
-    "analisis": {"label": "Análisis", "icon": "🧪"},
-    "radiografia": {"label": "Radiografía", "icon": "🩻"},
-    "ecografia": {"label": "Ecografía", "icon": "📡"},
-    "resonancia": {"label": "Resonancia", "icon": "🧲"},
-    "tomografia": {"label": "Tomografía", "icon": "🔄"},
-    "otro": {"label": "Otro", "icon": "📄"},
+    "analisis": {"label": "Análisis", "icon": "flask-conical"},
+    "radiografia": {"label": "Radiografía", "icon": "bone"},
+    "ecografia": {"label": "Ecografía", "icon": "scan"},
+    "resonancia": {"label": "Resonancia", "icon": "layers"},
+    "tomografia": {"label": "Tomografía", "icon": "layers"},
+    "otro": {"label": "Otro", "icon": "file"},
 }
 
 

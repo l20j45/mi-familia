@@ -1,904 +1,904 @@
 <script>
-  import {
-    LayoutDashboard, CalendarDays, ListChecks, UtensilsCrossed, MessageSquare,
-    Images, Wallet, HandCoins, Package, House, Wrench, Stethoscope, FolderOpen,
-    Contact, Users, Monitor, Settings as SettingsIcon, ChevronsLeft, ChevronsRight,
-    Car, Plug, CreditCard, ShieldCheck, PawPrint, BookOpen, ClipboardList,
-    ShoppingCart, ListTodo, Tag,
-  } from 'lucide-svelte';
-  import { api, session, settings, loadSettings, clearSession } from './lib/api.svelte.js';
-  import { connectWS, disconnectWS, on } from './lib/realtime.js';
-  import Calendar from './components/Calendar.svelte';
-  import Lists from './components/Lists.svelte';
-  import Members from './components/Members.svelte';
-  import Meals from './components/Meals.svelte';
-  import Chat from './components/Chat.svelte';
-  import Gallery from './components/Gallery.svelte';
-  import Budget from './components/Budget.svelte';
-  import Documents from './components/Documents.svelte';
-  import Contacts from './components/Contacts.svelte';
-  import Pantry from './components/Pantry.svelte';
-  import Debts from './components/Debts.svelte';
-  import Maintenance from './components/Maintenance.svelte';
-  import Salud from './components/Salud.svelte';
-  import Casa from './components/Casa.svelte';
-  import Settings from './components/Settings.svelte';
-  import Dashboard from './components/Dashboard.svelte';
-  import Kiosk from './components/Kiosk.svelte';
-  import Search from './components/Search.svelte';
-  import Login from './components/Login.svelte';
+ import {
+ LayoutDashboard, CalendarDays, ListChecks, UtensilsCrossed, MessageSquare,
+ Images, Wallet, HandCoins, Package, House, Wrench, Stethoscope, FolderOpen,
+ Contact, Users, Monitor, Settings as SettingsIcon, ChevronsLeft, ChevronsRight, Search as SearchIcon, LogOut,
+ Car, Plug, CreditCard, ShieldCheck, PawPrint, BookOpen, ClipboardList,
+ ShoppingCart, ListTodo, Tag,
+ } from 'lucide-svelte';
+ import { api, session, settings, loadSettings, clearSession } from './lib/api.svelte.js';
+ import { connectWS, disconnectWS, on } from './lib/realtime.js';
+ import Calendar from './components/Calendar.svelte';
+ import Lists from './components/Lists.svelte';
+ import Members from './components/Members.svelte';
+ import Meals from './components/Meals.svelte';
+ import Chat from './components/Chat.svelte';
+ import Gallery from './components/Gallery.svelte';
+ import Budget from './components/Budget.svelte';
+ import Documents from './components/Documents.svelte';
+ import Contacts from './components/Contacts.svelte';
+ import Pantry from './components/Pantry.svelte';
+ import Debts from './components/Debts.svelte';
+ import Maintenance from './components/Maintenance.svelte';
+ import Salud from './components/Salud.svelte';
+ import Casa from './components/Casa.svelte';
+ import Settings from './components/Settings.svelte';
+ import Dashboard from './components/Dashboard.svelte';
+ import Kiosk from './components/Kiosk.svelte';
+ import Search from './components/Search.svelte';
+ import Login from './components/Login.svelte';
 
-  let view = $state('dashboard');
-  let searchOpen = $state(false);
-  let casaCategory = $state(null); // {cat, n} when arriving from a Casa submenu
-  let listKind = $state(null); // 'shopping' | 'todo' from the Lists submenu
-  let saludTab = $state(null); // 'appointments' | 'records' from the Salud submenu
-  let mealSection = $state(null); // 'plan' | 'recetas' from the Comidas submenu
-  const storedRail = localStorage.getItem('fw_rail_collapsed') ?? (window.innerWidth < 760 ? '1' : '0');
-  let railCollapsed = $state(storedRail === '1');
+ let view = $state('dashboard');
+ let searchOpen = $state(false);
+ let casaCategory = $state(null); // {cat, n} when arriving from a Casa submenu
+ let listKind = $state(null); // 'shopping' | 'todo' from the Lists submenu
+ let saludTab = $state(null); // 'appointments' | 'records' from the Salud submenu
+ let mealSection = $state(null); // 'plan' | 'recetas' from the Comidas submenu
+ const storedRail = localStorage.getItem('fw_rail_collapsed') ?? (window.innerWidth < 760 ? '1': '0');
+ let railCollapsed = $state(storedRail === '1');
 
-  function toggleRail() {
-    railCollapsed = !railCollapsed;
-    localStorage.setItem('fw_rail_collapsed', railCollapsed ? '1' : '0');
-  }
+ function toggleRail() {
+ railCollapsed = !railCollapsed;
+ localStorage.setItem('fw_rail_collapsed', railCollapsed ? '1': '0');
+ }
 
-  // ---- Menu structure: groups instead of scroll ----
-  const MENU_ICONS = {
-    dashboard: LayoutDashboard, calendar: CalendarDays, lists: ListChecks,
-    meals: UtensilsCrossed, chat: MessageSquare, gallery: Images, budget: Wallet,
-    debts: HandCoins, pantry: Package, casa: House, maintenance: Wrench,
-    salud: Stethoscope, documents: FolderOpen, contacts: Contact, family: Users,
-    kiosk: Monitor, settings: SettingsIcon,
-  };
-  const MENU_LABELS = {
-    dashboard: 'Inicio', calendar: 'Calendario', lists: 'Listas', meals: 'Comidas',
-    chat: 'Chat', gallery: 'Fotos', budget: 'Gastos', debts: 'Deudas',
-    pantry: 'Despensa', casa: 'Casa', maintenance: 'Mantenim.', salud: 'Salud', documents: 'Documentos',
-    contacts: 'Contactos', family: 'Familia', kiosk: 'Cocina', settings: 'Ajustes',
-  };
-  const MENU_GROUPS = [
-    { label: 'Día a día', items: ['calendar', 'lists', 'meals', 'chat', 'gallery'] },
-    { label: 'Finanzas', items: ['budget', 'debts'] },
-    { label: 'Hogar', items: ['pantry', 'casa', 'maintenance', 'salud'] },
-    { label: 'Más', items: ['documents', 'contacts', 'family', 'kiosk'] },
-  ];
-  const CASA_SUBS = [
-    { cat: 'vehiculo', icon: Car, label: 'Vehículos' },
-    { cat: 'electrodomestico', icon: Plug, label: 'Inventario' },
-    { cat: 'suscripcion', icon: CreditCard, label: 'Suscripciones' },
-    { cat: 'poliza', icon: ShieldCheck, label: 'Pólizas' },
-    { cat: 'mascota', icon: PawPrint, label: 'Mascotas' },
-  ];
-  const MEALS_SUBS = [
-    { section: 'plan', icon: CalendarDays, label: 'Plan semanal' },
-    { section: 'recetas', icon: BookOpen, label: 'Recetario' },
-  ];
-  const SALUD_SUBS = [
-    { tab: 'appointments', icon: CalendarDays, label: 'Citas médicas' },
-    { tab: 'records', icon: ClipboardList, label: 'Expediente' },
-  ];
+ // ---- Menu structure: groups instead of scroll ----
+ const MENU_ICONS = {
+ dashboard: LayoutDashboard, calendar: CalendarDays, lists: ListChecks,
+ meals: UtensilsCrossed, chat: MessageSquare, gallery: Images, budget: Wallet,
+ debts: HandCoins, pantry: Package, casa: House, maintenance: Wrench,
+ salud: Stethoscope, documents: FolderOpen, contacts: Contact, family: Users,
+ kiosk: Monitor, settings: SettingsIcon,
+ };
+ const MENU_LABELS = {
+ dashboard: 'Inicio', calendar: 'Calendario', lists: 'Listas', meals: 'Comidas',
+ chat: 'Chat', gallery: 'Fotos', budget: 'Gastos', debts: 'Deudas',
+ pantry: 'Despensa', casa: 'Casa', maintenance: 'Mantenim.', salud: 'Salud', documents: 'Documentos',
+ contacts: 'Contactos', family: 'Familia', kiosk: 'Cocina', settings: 'Ajustes',
+ };
+ const MENU_GROUPS = [
+ { label: 'Día a día', items: ['calendar', 'lists', 'meals', 'chat', 'gallery'] },
+ { label: 'Finanzas', items: ['budget', 'debts'] },
+ { label: 'Hogar', items: ['pantry', 'casa', 'maintenance', 'salud'] },
+ { label: 'Más', items: ['documents', 'contacts', 'family', 'kiosk'] },
+ ];
+ const CASA_SUBS = [
+ { cat: 'vehiculo', icon: Car, label: 'Vehículos' },
+ { cat: 'electrodomestico', icon: Plug, label: 'Inventario' },
+ { cat: 'suscripcion', icon: CreditCard, label: 'Suscripciones' },
+ { cat: 'poliza', icon: ShieldCheck, label: 'Pólizas' },
+ { cat: 'mascota', icon: PawPrint, label: 'Mascotas' },
+ ];
+ const MEALS_SUBS = [
+ { section: 'plan', icon: CalendarDays, label: 'Plan semanal' },
+ { section: 'recetas', icon: BookOpen, label: 'Recetario' },
+ ];
+ const SALUD_SUBS = [
+ { tab: 'appointments', icon: CalendarDays, label: 'Citas médicas' },
+ { tab: 'records', icon: ClipboardList, label: 'Expediente' },
+ ];
 
-  // Categorías de listas dinámicas: Compras/Tareas + las que el usuario cree
-  let listKindSubs = $derived.by(() => {
-    const kinds = [];
-    for (const k of ['shopping', 'todo']) {
-      if (lists.some((l) => l.kind === k)) kinds.push(k);
-      else kinds.push(k);
-    }
-    for (const l of lists) {
-      if (!kinds.includes(l.kind)) kinds.push(l.kind);
-    }
-    const LABELS = {
-      shopping: { icon: ShoppingCart, label: 'Compras' },
-      todo: { icon: ListTodo, label: 'Tareas' },
-    };
-    return kinds.map((k) => ({
-      kind: k,
-      icon: LABELS[k]?.icon ?? Tag,
-      label: LABELS[k]?.label ?? k.charAt(0).toUpperCase() + k.slice(1),
-    }));
-  });
+ // Categorías de listas dinámicas: Compras/Tareas + las que el usuario cree
+ let listKindSubs = $derived.by(() => {
+ const kinds = [];
+ for (const k of ['shopping', 'todo']) {
+ if (lists.some((l) => l.kind === k)) kinds.push(k);
+ else kinds.push(k);
+ }
+ for (const l of lists) {
+ if (!kinds.includes(l.kind)) kinds.push(l.kind);
+ }
+ const LABELS = {
+ shopping: { icon: ShoppingCart, label: 'Compras' },
+ todo: { icon: ListTodo, label: 'Tareas' },
+ };
+ return kinds.map((k) => ({
+ kind: k,
+ icon: LABELS[k]?.icon ?? Tag,
+ label: LABELS[k]?.label ?? k.charAt(0).toUpperCase() + k.slice(1),
+ }));
+ });
 
-  function subsFor(key) {
-    if (key === 'casa') return CASA_SUBS;
-    if (key === 'lists') return listKindSubs;
-    if (key === 'meals') return MEALS_SUBS;
-    if (key === 'salud') return SALUD_SUBS;
-    return null;
-  }
+ function subsFor(key) {
+ if (key === 'casa') return CASA_SUBS;
+ if (key === 'lists') return listKindSubs;
+ if (key === 'meals') return MEALS_SUBS;
+ if (key === 'salud') return SALUD_SUBS;
+ return null;
+ }
 
-  function subActive(key, sub) {
-    if (key === 'casa') return view === 'casa' && casaCategory?.cat === sub.cat;
-    if (key === 'lists') return view === 'lists' && listKind === sub.kind;
-    if (key === 'meals') return view === 'meals' && mealSection === sub.section;
-    if (key === 'salud') return view === 'salud' && saludTab === sub.tab;
-    return false;
-  }
+ function subActive(key, sub) {
+ if (key === 'casa') return view === 'casa' && casaCategory?.cat === sub.cat;
+ if (key === 'lists') return view === 'lists' && listKind === sub.kind;
+ if (key === 'meals') return view === 'meals' && mealSection === sub.section;
+ if (key === 'salud') return view === 'salud' && saludTab === sub.tab;
+ return false;
+ }
 
-  function mainActive(key) {
-    if (view !== key) return false;
-    const subs = subsFor(key);
-    return !subs || !subs.some((s) => subActive(key, s));
-  }
+ function mainActive(key) {
+ if (view !== key) return false;
+ const subs = subsFor(key);
+ return !subs || !subs.some((s) => subActive(key, s));
+ }
 
-  function mainLabel(key) {
-    return key === 'casa' ? 'Casa — todo' : MENU_LABELS[key];
-  }
-  let openGroups = $state(JSON.parse(localStorage.getItem('fw_groups') ?? 'null') ?? {
-    'Día a día': true, Finanzas: true, Hogar: true, Más: true,
-  });
+ function mainLabel(key) {
+ return key === 'casa' ? 'Casa — todo': MENU_LABELS[key];
+ }
+ let openGroups = $state(JSON.parse(localStorage.getItem('fw_groups') ?? 'null') ?? {
+ 'Día a día': true, Finanzas: true, Hogar: true, Más: true,
+ });
 
-  function toggleGroup(label) {
-    openGroups = { ...openGroups, [label]: !openGroups[label] };
-    localStorage.setItem('fw_groups', JSON.stringify(openGroups));
-  }
+ function toggleGroup(label) {
+ openGroups = {...openGroups, [label]: !openGroups[label] };
+ localStorage.setItem('fw_groups', JSON.stringify(openGroups));
+ }
 
-  // per-parent submenu collapse (Listas, Casa, Salud, Comidas…)
-  let openSubs = $state(JSON.parse(localStorage.getItem('fw_subs') ?? 'null') ?? {
-    casa: true, lists: true, meals: true, salud: true,
-  });
+ // per-parent submenu collapse (Listas, Casa, Salud, Comidas…)
+ let openSubs = $state(JSON.parse(localStorage.getItem('fw_subs') ?? 'null') ?? {
+ casa: true, lists: true, meals: true, salud: true,
+ });
 
-  function toggleSub(key) {
-    openSubs = { ...openSubs, [key]: !openSubs[key] };
-    localStorage.setItem('fw_subs', JSON.stringify(openSubs));
-  }
+ function toggleSub(key) {
+ openSubs = {...openSubs, [key]: !openSubs[key] };
+ localStorage.setItem('fw_subs', JSON.stringify(openSubs));
+ }
 
-  function ensureSubOpen(key) {
-    if (!openSubs[key]) {
-      openSubs = { ...openSubs, [key]: true };
-      localStorage.setItem('fw_subs', JSON.stringify(openSubs));
-    }
-  }
-  let members = $state([]);
+ function ensureSubOpen(key) {
+ if (!openSubs[key]) {
+ openSubs = {...openSubs, [key]: true };
+ localStorage.setItem('fw_subs', JSON.stringify(openSubs));
+ }
+ }
+ let members = $state([]);
 
-  // Share Target de Android: al abrir la app tras compartir algo, aterrizar en Contactos.
-  let sharedContact = $state(null);
-  $effect(() => {
-    if (!session.member || !('caches' in window)) return;
-    caches
-      .open('share-inbox')
-      .then(async (cache) => {
-        const hit = await cache.match('/share-inbox.json');
-        if (!hit) return;
-        const data = await hit.json();
-        await cache.delete('/share-inbox.json');
-        if (data.vcard || data.text || data.url || data.title) {
-          sharedContact = data;
-          switchView('contacts');
-        }
-      })
-      .catch(() => {});
-  });
+ // Share Target de Android: al abrir la app tras compartir algo, aterrizar en Contactos.
+ let sharedContact = $state(null);
+ $effect(() => {
+ if (!session.member || !('caches' in window)) return;
+ caches
+.open('share-inbox')
+.then(async (cache) => {
+ const hit = await cache.match('/share-inbox.json');
+ if (!hit) return;
+ const data = await hit.json();
+ await cache.delete('/share-inbox.json');
+ if (data.vcard || data.text || data.url || data.title) {
+ sharedContact = data;
+ switchView('contacts');
+ }
+ })
+.catch(() => {});
+ });
 
-  // Central realtime cache: children read from here.
-  let events = $state([]);
-  let lists = $state([]);
+ // Central realtime cache: children read from here.
+ let events = $state([]);
+ let lists = $state([]);
 
-  $effect(() => {
-    if (session.token) {
-      connectWS();
-      loadMembers();
-      loadEvents();
-      loadSettings();
-      // PWA: register the service worker for install + offline + push.
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('/sw.js').catch(() => {});
-      }
-    }
-    return () => disconnectWS();
-  });
+ $effect(() => {
+ if (session.token) {
+ connectWS();
+ loadMembers();
+ loadEvents();
+ loadSettings();
+ // PWA: register the service worker for install + offline + push.
+ if ('serviceWorker' in navigator) {
+ navigator.serviceWorker.register('/sw.js').catch(() => {});
+ }
+ }
+ return () => disconnectWS();
+ });
 
-  // Apply the configured theme to the document.
-  $effect(() => {
-    document.documentElement.dataset.theme = settings.theme;
-  });
+ // Apply the configured theme to the document.
+ $effect(() => {
+ document.documentElement.dataset.theme = settings.theme;
+ });
 
-  // Browser tab shows the family name.
-  $effect(() => {
-    if (session.member) document.title = settings.family_name;
-  });
+ // Browser tab shows the family name.
+ $effect(() => {
+ if (session.member) document.title = settings.family_name;
+ });
 
-  // Global search shortcut: Ctrl/Cmd + K
-  $effect(() => {
-    const onKey = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        if (session.member) searchOpen = !searchOpen;
-      }
-      if (e.key === 'Escape') searchOpen = false;
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
+ // Global search shortcut: Ctrl/Cmd + K
+ $effect(() => {
+ const onKey = (e) => {
+ if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+ e.preventDefault();
+ if (session.member) searchOpen = !searchOpen;
+ }
+ if (e.key === 'Escape') searchOpen = false;
+ };
+ window.addEventListener('keydown', onKey);
+ return () => window.removeEventListener('keydown', onKey);
+ });
 
-  async function loadEvents() {
-    // Wide window around today; the calendar filters client-side.
-    const now = new Date();
-    const from = new Date(now.getFullYear(), now.getMonth() - 6, 1);
-    const to = new Date(now.getFullYear(), now.getMonth() + 12, 1);
-    try {
-      events = await api.get(
-        `/api/events?start=${from.toISOString().slice(0, 10)}&end=${to.toISOString().slice(0, 10)}`
-      );
-    } catch {
-      /* handled by 401 redirect */
-    }
-  }
+ async function loadEvents() {
+ // Wide window around today; the calendar filters client-side.
+ const now = new Date();
+ const from = new Date(now.getFullYear(), now.getMonth() - 6, 1);
+ const to = new Date(now.getFullYear(), now.getMonth() + 12, 1);
+ try {
+ events = await api.get(
+ `/api/events?start=${from.toISOString().slice(0, 10)}&end=${to.toISOString().slice(0, 10)}`
+);
+ } catch {
+ /* handled by 401 redirect */
+ }
+ }
 
-  on('event.created', loadEvents);
-  on('event.updated', loadEvents);
-  on('event.deleted', loadEvents);
-  on('members.updated', loadMembers);
-  on('settings.updated', (e) => {
-    settings.family_name = e.payload.family_name;
-    settings.currency = e.payload.currency;
-    settings.theme = e.payload.theme;
-    settings.allow_registration = e.payload.allow_registration ?? false;
-  });
-  on('list.created', (e) => {
-    if (!lists.some((l) => l.id === e.payload.id)) lists = [...lists, e.payload];
-  });  on('list.deleted', (e) => {
-    lists = lists.filter((l) => l.id !== e.payload.id);
-  });
-  on('item.created', (e) => {
-    // dedupe: Lists ya agrega el ítem localmente al crearlo
-    lists = lists.map((l) =>
-      l.id === e.payload.list_id
-        ? { ...l, items: l.items.some((x) => x.id === e.payload.id) ? l.items : [...l.items, e.payload] }
-        : l
-    );
-  });
-  on('item.updated', (e) => {
-    lists = lists.map((l) =>
-      l.id === e.payload.list_id
-        ? { ...l, items: l.items.map((i) => (i.id === e.payload.id ? e.payload : i)) }
-        : l
-    );
-  });
-  on('item.deleted', (e) => {
-    lists = lists.map((l) =>
-      l.id === e.payload.list_id
-        ? { ...l, items: l.items.filter((i) => i.id !== e.payload.id) }
-        : l
-    );
-  });
+ on('event.created', loadEvents);
+ on('event.updated', loadEvents);
+ on('event.deleted', loadEvents);
+ on('members.updated', loadMembers);
+ on('settings.updated', (e) => {
+ settings.family_name = e.payload.family_name;
+ settings.currency = e.payload.currency;
+ settings.theme = e.payload.theme;
+ settings.allow_registration = e.payload.allow_registration ?? false;
+ });
+ on('list.created', (e) => {
+ if (!lists.some((l) => l.id === e.payload.id)) lists = [...lists, e.payload];
+ }); on('list.deleted', (e) => {
+ lists = lists.filter((l) => l.id !== e.payload.id);
+ });
+ on('item.created', (e) => {
+ // dedupe: Lists ya agrega el ítem localmente al crearlo
+ lists = lists.map((l) =>
+ l.id === e.payload.list_id
+ ? {...l, items: l.items.some((x) => x.id === e.payload.id) ? l.items: [...l.items, e.payload] }
+: l
+);
+ });
+ on('item.updated', (e) => {
+ lists = lists.map((l) =>
+ l.id === e.payload.list_id
+ ? {...l, items: l.items.map((i) => (i.id === e.payload.id ? e.payload: i)) }
+: l
+);
+ });
+ on('item.deleted', (e) => {
+ lists = lists.map((l) =>
+ l.id === e.payload.list_id
+ ? {...l, items: l.items.filter((i) => i.id !== e.payload.id) }
+: l
+);
+ });
 
-  async function loadMembers() {
-    try {
-      members = await api.get('/api/auth/members');
-    } catch {
-      /* handled by 401 redirect */
-    }
-  }
+ async function loadMembers() {
+ try {
+ members = await api.get('/api/auth/members');
+ } catch {
+ /* handled by 401 redirect */
+ }
+ }
 
-  async function loadLists() {
-    try {
-      lists = await api.get('/api/lists');
-    } catch {
-      /* handled by 401 redirect */
-    }
-  }
+ async function loadLists() {
+ try {
+ lists = await api.get('/api/lists');
+ } catch {
+ /* handled by 401 redirect */
+ }
+ }
 
-  function switchView(v, opts = null) {
-    view = v;
-    if (v === 'casa') {
-      casaCategory = opts?.cat
-        ? { cat: opts.cat, n: (casaCategory?.n ?? 0) + 1 }
-        : null;
-    }
-    if (v === 'lists') listKind = opts?.kind ?? null;
-    if (v === 'salud') saludTab = opts?.tab ?? null;
-    if (v === 'meals') mealSection = opts?.section ?? null;
-    if (opts && subsFor(v)) ensureSubOpen(v);
-    if (v === 'lists' && lists.length === 0) loadLists();
-    // auto-open the group that contains the active section
-    for (const g of MENU_GROUPS) {
-      if (g.items.includes(v) && !openGroups[g.label]) {
-        openGroups = { ...openGroups, [g.label]: true };
-        localStorage.setItem('fw_groups', JSON.stringify(openGroups));
-      }
-    }
-  }
+ function switchView(v, opts = null) {
+ view = v;
+ if (v === 'casa') {
+ casaCategory = opts?.cat
+ ? { cat: opts.cat, n: (casaCategory?.n ?? 0) + 1 }
+: null;
+ }
+ if (v === 'lists') listKind = opts?.kind ?? null;
+ if (v === 'salud') saludTab = opts?.tab ?? null;
+ if (v === 'meals') mealSection = opts?.section ?? null;
+ if (opts && subsFor(v)) ensureSubOpen(v);
+ if (v === 'lists' && lists.length === 0) loadLists();
+ // auto-open the group that contains the active section
+ for (const g of MENU_GROUPS) {
+ if (g.items.includes(v) && !openGroups[g.label]) {
+ openGroups = {...openGroups, [g.label]: true };
+ localStorage.setItem('fw_groups', JSON.stringify(openGroups));
+ }
+ }
+ }
 </script>
 
 {#snippet navItem(key)}
-  {@const Icon = MENU_ICONS[key]}
-  <button
-    class:active={view === key}
-    onclick={() => switchView(key)}
-    title={MENU_LABELS[key]}
-  >
-    <span class="ic"><Icon size={18} strokeWidth={1.5} /></span><span class="label">{MENU_LABELS[key]}</span>
-  </button>
+ {@const Icon = MENU_ICONS[key]}
+ <button
+ class:active={view === key}
+ onclick={() => switchView(key)}
+ title={MENU_LABELS[key]}
+ >
+ <span class="ic"><Icon size={18} strokeWidth={1.5} /></span><span class="label">{MENU_LABELS[key]}</span>
+ </button>
 {/snippet}
 
 {#if !session.member}
-  <Login />
+ <Login />
 {:else}
-  <div class="layout" class:collapsed={railCollapsed}>
-    <aside class="rail">
-      <div
-        class="logo-row"
-        title={railCollapsed ? 'Desplegar menú' : 'Plegar menú'}
-        role="button"
-        tabindex="0"
-        onclick={toggleRail}
-        onkeydown={(e) => e.key === 'Enter' && toggleRail()}
-      >
-        <span class="logo"><House size={20} strokeWidth={1.5} /></span>
-        <span class="family-name">{settings.family_name}</span>
-        <span class="chev">
-          {#if railCollapsed}<ChevronsRight size={16} strokeWidth={1.5} />{:else}<ChevronsLeft size={16} strokeWidth={1.5} />{/if}
-        </span>
-      </div>
-      <nav>
-        {@render navItem('dashboard')}
+ <div class="layout" class:collapsed={railCollapsed}>
+ <aside class="rail">
+ <div
+ class="logo-row"
+ title={railCollapsed ? 'Desplegar menú': 'Plegar menú'}
+ role="button"
+ tabindex="0"
+ onclick={toggleRail}
+ onkeydown={(e) => e.key === 'Enter' && toggleRail()}
+ >
+ <span class="logo"><House size={20} strokeWidth={1.5} /></span>
+ <span class="family-name">{settings.family_name}</span>
+ <span class="chev">
+ {#if railCollapsed}<ChevronsRight size={16} strokeWidth={1.5} />{:else}<ChevronsLeft size={16} strokeWidth={1.5} />{/if}
+ </span>
+ </div>
+ <nav>
+ {@render navItem('dashboard')}
 
-        {#if railCollapsed}
-          {#each MENU_GROUPS.flatMap((g) => g.items) as key (key)}
-            {@render navItem(key)}
-          {/each}
-        {:else}
-          {#each MENU_GROUPS as group (group.label)}
-            <button
-              class="group-head"
-              class:open={openGroups[group.label]}
-              class:has-active={group.items.includes(view)}
-              onclick={() => toggleGroup(group.label)}
-            >
-              <span>{group.label}</span>
-              <span class="chev">{openGroups[group.label] ? '▾' : '▸'}</span>
-            </button>
-            {#if openGroups[group.label]}
-              <div class="group-items">
-                {#each group.items as key (key)}
-                  {#if subsFor(key)}
-                    {@const Icon = MENU_ICONS[key]}
-                    <div class="item-row">
-                      <button
-                        class:active={mainActive(key)}
-                        onclick={() => switchView(key)}
-                        title={MENU_LABELS[key]}
-                      >
-                        <span class="ic"><Icon size={18} strokeWidth={1.5} /></span><span class="label">{mainLabel(key)}</span>
-                      </button>
-                      <button
-                        class="sub-toggle"
-                        class:open={openSubs[key]}
-                        onclick={() => toggleSub(key)}
-                        title={openSubs[key] ? 'Ocultar submenú' : 'Mostrar submenú'}
-                      >
-                        {openSubs[key] ? '▾' : '▸'}
-                      </button>
-                    </div>
-                    {#if openSubs[key]}
-                      <div class="subitems">
-                        {#each subsFor(key) as sub (sub.label)}
-                          {@const SubIcon = sub.icon}
-                          <button
-                            class:active={subActive(key, sub)}
-                            onclick={() => switchView(key, sub)}
-                            title={sub.label}
-                          >
-                            <span class="ic"><SubIcon size={15} strokeWidth={1.5} /></span><span class="label">{sub.label}</span>
-                          </button>
-                        {/each}
-                      </div>
-                    {/if}
-                  {:else}
-                    {@render navItem(key)}
-                  {/if}
-                {/each}
-              </div>
-            {/if}
-          {/each}
-        {/if}
+ {#if railCollapsed}
+ {#each MENU_GROUPS.flatMap((g) => g.items) as key (key)}
+ {@render navItem(key)}
+ {/each}
+ {:else}
+ {#each MENU_GROUPS as group (group.label)}
+ <button
+ class="group-head"
+ class:open={openGroups[group.label]}
+ class:has-active={group.items.includes(view)}
+ onclick={() => toggleGroup(group.label)}
+ >
+ <span>{group.label}</span>
+ <span class="chev">{openGroups[group.label] ? '▾': '▸'}</span>
+ </button>
+ {#if openGroups[group.label]}
+ <div class="group-items">
+ {#each group.items as key (key)}
+ {#if subsFor(key)}
+ {@const Icon = MENU_ICONS[key]}
+ <div class="item-row">
+ <button
+ class:active={mainActive(key)}
+ onclick={() => switchView(key)}
+ title={MENU_LABELS[key]}
+ >
+ <span class="ic"><Icon size={18} strokeWidth={1.5} /></span><span class="label">{mainLabel(key)}</span>
+ </button>
+ <button
+ class="sub-toggle"
+ class:open={openSubs[key]}
+ onclick={() => toggleSub(key)}
+ title={openSubs[key] ? 'Ocultar submenú': 'Mostrar submenú'}
+ >
+ {openSubs[key] ? '▾': '▸'}
+ </button>
+ </div>
+ {#if openSubs[key]}
+ <div class="subitems">
+ {#each subsFor(key) as sub (sub.label)}
+ {@const SubIcon = sub.icon}
+ <button
+ class:active={subActive(key, sub)}
+ onclick={() => switchView(key, sub)}
+ title={sub.label}
+ >
+ <span class="ic"><SubIcon size={15} strokeWidth={1.5} /></span><span class="label">{sub.label}</span>
+ </button>
+ {/each}
+ </div>
+ {/if}
+ {:else}
+ {@render navItem(key)}
+ {/if}
+ {/each}
+ </div>
+ {/if}
+ {/each}
+ {/if}
 
-        {@render navItem('settings')}
-      </nav>
-      <div class="rail-user">
-        <button class="search-btn" onclick={() => (searchOpen = true)} title="Buscar (Ctrl+K)">
-          <span class="ic">🔍</span><span class="label">Buscar</span>
-        </button>
-        <div class="user-row">
-          <button
-            class="avatar"
-            style={session.member.avatar ? '' : `background:${session.member.color}`}
-            title="Mi perfil — clic para editar"
-            onclick={() => switchView('family')}
-          >
-            {#if session.member.avatar}
-              <img src={session.member.avatar} alt={session.member.name} />
-            {:else}
-              {session.member.name.slice(0, 1).toUpperCase()}
-            {/if}
-          </button>
-          <span class="who">
-            <span class="uname">{session.member.name}{session.member.last_name ? ` ${session.member.last_name}` : ''}</span>
-            <button class="ghost" onclick={clearSession} title="Cerrar sesión">Cerrar sesión</button>
-          </span>
-          <button class="ghost logout-icon" onclick={clearSession} title="Cerrar sesión">⎋</button>
-        </div>
-      </div>
-    </aside>
+ {@render navItem('settings')}
+ </nav>
+ <div class="rail-user">
+ <button class="search-btn" onclick={() => (searchOpen = true)} title="Buscar (Ctrl+K)">
+ <span class="ic"><SearchIcon size={18} strokeWidth={1.5} /></span><span class="label">Buscar</span>
+ </button>
+ <div class="user-row">
+ <button
+ class="avatar"
+ style={session.member.avatar ? '': `background:${session.member.color}`}
+ title="Mi perfil — clic para editar"
+ onclick={() => switchView('family')}
+ >
+ {#if session.member.avatar}
+ <img src={session.member.avatar} alt={session.member.name} />
+ {:else}
+ {session.member.name.slice(0, 1).toUpperCase()}
+ {/if}
+ </button>
+ <span class="who">
+ <span class="uname">{session.member.name}{session.member.last_name ? ` ${session.member.last_name}`: ''}</span>
+ <button class="ghost" onclick={clearSession} title="Cerrar sesión">Cerrar sesión</button>
+ </span>
+ <button class="ghost logout-icon" onclick={clearSession} title="Cerrar sesión"><LogOut size={15} strokeWidth={1.5} /></button>
+ </div>
+ </div>
+ </aside>
 
-    <main>
-      <div class="page">
-      {#if view === 'dashboard'}
-        <Dashboard {events} {members} {lists} goto={switchView} />
-      {:else if view === 'calendar'}
-        <Calendar {events} {members} />
-      {:else if view === 'lists'}
-        <Lists {lists} {members} kind={listKind} />
-      {:else if view === 'meals'}
-        <Meals section={mealSection} />
-      {:else if view === 'chat'}
-        <Chat {members} />
-      {:else if view === 'gallery'}
-        <Gallery />
-      {:else if view === 'budget'}
-        <Budget {members} />
-      {:else if view === 'documents'}
-        <Documents />
-      {:else if view === 'contacts'}
-        <Contacts shared={sharedContact} />
-      {:else if view === 'pantry'}
-        <Pantry />
-      {:else if view === 'casa'}
-        <Casa {members} category={casaCategory} />
-      {:else if view === 'debts'}
-        <Debts />
-      {:else if view === 'maintenance'}
-        <Maintenance />
-      {:else if view === 'salud'}
-        <Salud {members} initialTab={saludTab} />
-      {:else if view === 'kiosk'}
-        <Kiosk onexit={() => switchView('dashboard')} />
-      {:else if view === 'settings'}
-        <Settings />
-      {:else}
-        <Members
-          {members}
-          onadded={(m) => (members = [...members, m])}
-          onremoved={(id) => (members = members.filter((m) => m.id !== id))}
-        />
-      {/if}
-      </div>
-    </main>
-  </div>
+ <main>
+ <div class="page">
+ {#if view === 'dashboard'}
+ <Dashboard {events} {members} {lists} goto={switchView} />
+ {:else if view === 'calendar'}
+ <Calendar {events} {members} />
+ {:else if view === 'lists'}
+ <Lists {lists} {members} kind={listKind} />
+ {:else if view === 'meals'}
+ <Meals section={mealSection} />
+ {:else if view === 'chat'}
+ <Chat {members} />
+ {:else if view === 'gallery'}
+ <Gallery />
+ {:else if view === 'budget'}
+ <Budget {members} />
+ {:else if view === 'documents'}
+ <Documents />
+ {:else if view === 'contacts'}
+ <Contacts shared={sharedContact} />
+ {:else if view === 'pantry'}
+ <Pantry />
+ {:else if view === 'casa'}
+ <Casa {members} category={casaCategory} />
+ {:else if view === 'debts'}
+ <Debts />
+ {:else if view === 'maintenance'}
+ <Maintenance />
+ {:else if view === 'salud'}
+ <Salud {members} initialTab={saludTab} />
+ {:else if view === 'kiosk'}
+ <Kiosk onexit={() => switchView('dashboard')} />
+ {:else if view === 'settings'}
+ <Settings />
+ {:else}
+ <Members
+ {members}
+ onadded={(m) => (members = [...members, m])}
+ onremoved={(id) => (members = members.filter((m) => m.id !== id))}
+ />
+ {/if}
+ </div>
+ </main>
+ </div>
 
-  {#if searchOpen}
-    <Search onclose={() => (searchOpen = false)} goto={switchView} />
-  {/if}
+ {#if searchOpen}
+ <Search onclose={() => (searchOpen = false)} goto={switchView} />
+ {/if}
 {/if}
 
 <style>
-  .layout {
-    min-height: 100dvh;
-  }
+.layout {
+ min-height: 100dvh;
+ }
 
-  .rail {
-    position: fixed;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    width: 312px;
-    background: var(--surface);
-    border-right: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    padding: 0.9rem 0.85rem;
-    gap: 0.3rem;
-    z-index: 30;
-  }
+.rail {
+ position: fixed;
+ top: 0;
+ left: 0;
+ bottom: 0;
+ width: 312px;
+ background: var(--surface);
+ border-right: 1px solid var(--border);
+ display: flex;
+ flex-direction: column;
+ padding: 0.9rem 0.85rem;
+ gap: 0.3rem;
+ z-index: 30;
+ }
 
-  .logo-row {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    padding: 0.25rem 0.35rem;
-    margin-bottom: 0.5rem;
-    min-width: 0;
-    cursor: pointer;
-    border-radius: 10px;
-  }
+.logo-row {
+ display: flex;
+ align-items: center;
+ gap: 0.55rem;
+ padding: 0.25rem 0.35rem;
+ margin-bottom: 0.5rem;
+ min-width: 0;
+ cursor: pointer;
+ border-radius: 10px;
+ }
 
-  .logo-row:hover {
-    background: var(--surface-2);
-  }
+.logo-row:hover {
+ background: var(--surface-2);
+ }
 
-  .logo {
-    width: 36px;
-    height: 36px;
-    min-width: 36px;
-    border-radius: 10px;
-    background: var(--primary-soft);
-    border: 1px solid var(--border);
-    color: var(--primary);
-    display: grid;
-    place-items: center;
-  }
+.logo {
+ width: 36px;
+ height: 36px;
+ min-width: 36px;
+ border-radius: 10px;
+ background: var(--primary-soft);
+ border: 1px solid var(--border);
+ color: var(--primary);
+ display: grid;
+ place-items: center;
+ }
 
-  .family-name {
-    font-weight: 600;
-    font-size: 1rem;
-    flex: 1;
-    line-height: 1.2;
-    word-break: break-word;
-    white-space: normal;
-  }
+.family-name {
+ font-weight: 600;
+ font-size: 1rem;
+ flex: 1;
+ line-height: 1.2;
+ word-break: break-word;
+ white-space: normal;
+ }
 
-  .chev {
-    color: var(--muted);
-    font-size: 0.95rem;
-    flex-shrink: 0;
-  }
+.chev {
+ color: var(--muted);
+ font-size: 0.95rem;
+ flex-shrink: 0;
+ }
 
-  nav {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-    flex: 1;
-    /* all groups open by default; the scrollbar only appears on short screens */
-    overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
-  }
+ nav {
+ display: flex;
+ flex-direction: column;
+ gap: 0.1rem;
+ flex: 1;
+ /* all groups open by default; the scrollbar only appears on short screens */
+ overflow-y: auto;
+ scrollbar-width: thin;
+ scrollbar-color: var(--border) transparent;
+ }
 
-  nav::-webkit-scrollbar {
-    width: 4px;
-  }
+ nav::-webkit-scrollbar {
+ width: 4px;
+ }
 
-  nav::-webkit-scrollbar-thumb {
-    background: var(--border);
-    border-radius: 999px;
-  }
+ nav::-webkit-scrollbar-thumb {
+ background: var(--border);
+ border-radius: 999px;
+ }
 
-  nav > button,
-  .group-items button {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    border: none;
-    background: transparent;
-    border-radius: var(--radius-sm);
-    padding: 7px 8px;
-    font-size: 0.92rem;
-    color: var(--muted);
-    text-align: left;
-    transition: background 0.12s, color 0.12s;
-    min-width: 0;
-    position: relative;
-  }
+ nav > button,
+.group-items button {
+ display: flex;
+ align-items: center;
+ gap: 10px;
+ border: none;
+ background: transparent;
+ border-radius: var(--radius-sm);
+ padding: 6px 8px;
+ font-size: 0.92rem;
+ color: var(--muted);
+ text-align: left;
+ transition: background 0.12s, color 0.12s;
+ min-width: 0;
+ position: relative;
+ }
 
-  .group-items button {
-    padding-left: 12px;
-    font-size: 0.92rem;
-  }
+.group-items button {
+ padding-left: 10px;
+ font-size: 0.92rem;
+ }
 
-  nav > button:hover,
-  .group-items button:hover {
-    background: var(--surface-2);
-    color: var(--text);
-  }
+ nav > button:hover,
+.group-items button:hover {
+ background: var(--surface-2);
+ color: var(--text);
+ }
 
-  nav > button.active,
-  .group-items button.active {
-    background: var(--primary-soft);
-    color: var(--text);
-    font-weight: 500;
-  }
+ nav > button.active,
+.group-items button.active {
+ background: var(--primary-soft);
+ color: var(--text);
+ font-weight: 500;
+ }
 
-  /* firma: subrayado fino bajo la sección activa */
-  nav > button.active::after,
-  .group-items button.active::after {
-    content: '';
-    position: absolute;
-    left: 34px;
-    right: 10px;
-    bottom: 3px;
-    height: 1px;
-    background: var(--primary);
-    opacity: 0.55;
-  }
+ /* firma: subrayado fino bajo la sección activa */
+ nav > button.active::after,
+.group-items button.active::after {
+ content: '';
+ position: absolute;
+ left: 34px;
+ right: 10px;
+ bottom: 3px;
+ height: 1px;
+ background: var(--primary);
+ opacity: 0.55;
+ }
 
-  .group-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    border: none;
-    background: transparent;
-    color: var(--muted);
-    font-size: 0.72rem;
-    font-weight: 500;
-    letter-spacing: 0;
-    padding: 12px 8px 4px;
-    text-align: left;
-    border-radius: var(--radius-sm);
-  }
+.group-head {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ border: none;
+ background: transparent;
+ color: var(--muted);
+ font-size: 0.72rem;
+ font-weight: 500;
+ letter-spacing: 0;
+ padding: 8px 8px 3px;
+ text-align: left;
+ border-radius: var(--radius-sm);
+ }
 
-  .group-head:hover {
-    color: var(--text);
-    background: var(--surface-2);
-  }
+.group-head:hover {
+ color: var(--text);
+ background: var(--surface-2);
+ }
 
-  .group-head.has-active {
-    color: var(--text);
-  }
+.group-head.has-active {
+ color: var(--text);
+ }
 
-  .group-items {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-  }
+.group-items {
+ display: flex;
+ flex-direction: column;
+ gap: 0.1rem;
+ }
 
-  .item-row {
-    display: flex;
-    align-items: center;
-    gap: 0.2rem;
-    min-width: 0;
-  }
+.item-row {
+ display: flex;
+ align-items: center;
+ gap: 0.2rem;
+ min-width: 0;
+ }
 
-  .item-row > button:first-child {
-    flex: 1;
-    min-width: 0;
-  }
+.item-row > button:first-child {
+ flex: 1;
+ min-width: 0;
+ }
 
-  .sub-toggle {
-    border: none;
-    background: transparent;
-    color: var(--muted);
-    font-size: 0.75rem;
-    padding: 0.3rem 0.25rem;
-    border-radius: 6px;
-    flex-shrink: 0;
-  }
+.sub-toggle {
+ border: none;
+ background: transparent;
+ color: var(--muted);
+ font-size: 0.75rem;
+ padding: 0.3rem 0.25rem;
+ border-radius: 6px;
+ flex-shrink: 0;
+ }
 
-  .sub-toggle:hover {
-    color: var(--text);
-    background: var(--surface-2);
-  }
+.sub-toggle:hover {
+ color: var(--text);
+ background: var(--surface-2);
+ }
 
-  .sub-toggle.open {
-    color: var(--primary);
-  }
+.sub-toggle.open {
+ color: var(--primary);
+ }
 
-  .subitems {
-    display: flex;
-    flex-direction: column;
-    gap: 0.1rem;
-  }
+.subitems {
+ display: flex;
+ flex-direction: column;
+ gap: 0.1rem;
+ }
 
-  .subitems button {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    border: none;
-    background: transparent;
-    border-radius: var(--radius-sm);
-    padding: 5px 8px 5px 34px;
-    font-size: 0.85rem;
-    color: var(--muted);
-    text-align: left;
-    min-width: 0;
-  }
+.subitems button {
+ display: flex;
+ align-items: center;
+ gap: 8px;
+ border: none;
+ background: transparent;
+ border-radius: var(--radius-sm);
+ padding: 3px 8px 3px 34px;
+ font-size: 0.85rem;
+ color: var(--muted);
+ text-align: left;
+ min-width: 0;
+ }
 
-  .subitems button .ic {
-    display: inline-flex;
-    color: var(--muted);
-  }
+.subitems button.ic {
+ display: inline-flex;
+ color: var(--muted);
+ }
 
-  .subitems button:hover {
-    background: var(--surface-2);
-    color: var(--text);
-  }
+.subitems button:hover {
+ background: var(--surface-2);
+ color: var(--text);
+ }
 
-  .subitems button.active {
-    background: var(--primary-soft);
-    color: var(--text);
-    font-weight: 500;
-  }
+.subitems button.active {
+ background: var(--primary-soft);
+ color: var(--text);
+ font-weight: 500;
+ }
 
-  .subitems button.active .ic {
-    color: var(--primary);
-  }
+.subitems button.active.ic {
+ color: var(--primary);
+ }
 
-  nav button .ic {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 20px;
-    flex-shrink: 0;
-    color: inherit;
-  }
+ nav button.ic {
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ width: 20px;
+ flex-shrink: 0;
+ color: inherit;
+ }
 
-  nav button .label {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
+ nav button.label {
+ white-space: nowrap;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ }
 
-  .search-btn {
-    display: flex;
-    align-items: center;
-    gap: 0.7rem;
-    border: none;
-    background: transparent;
-    color: var(--muted);
-    border-radius: 10px;
-    padding: 0.6rem 0.65rem;
-    font-size: 1rem;
-    width: 100%;
-    text-align: left;
-  }
+.search-btn {
+ display: flex;
+ align-items: center;
+ gap: 0.7rem;
+ border: none;
+ background: transparent;
+ color: var(--muted);
+ border-radius: 10px;
+ padding: 0.6rem 0.65rem;
+ font-size: 1rem;
+ width: 100%;
+ text-align: left;
+ }
 
-  .search-btn:hover {
-    background: var(--surface-2);
-    color: var(--text);
-  }
+.search-btn:hover {
+ background: var(--surface-2);
+ color: var(--text);
+ }
 
-  .collapsed .search-btn {
-    justify-content: center;
-    padding: 0.55rem 0;
-  }
+.collapsed.search-btn {
+ justify-content: center;
+ padding: 0.55rem 0;
+ }
 
-  .collapsed .search-btn .label {
-    display: none;
-  }
+.collapsed.search-btn.label {
+ display: none;
+ }
 
-  .rail-user {
-    display: flex;
-    flex-direction: column;
-    border-top: 1px solid var(--border);
-    margin-top: 0.5rem;
-    padding: 0.85rem 0.1rem 0.2rem;
-    min-width: 0;
-  }
+.rail-user {
+ display: flex;
+ flex-direction: column;
+ border-top: 1px solid var(--border);
+ margin-top: 0.5rem;
+ padding: 0.85rem 0.1rem 0.2rem;
+ min-width: 0;
+ }
 
-  .user-row {
-    display: flex;
-    align-items: center;
-    gap: 0.7rem;
-    padding: 0 0.3rem;
-    min-width: 0;
-  }
+.user-row {
+ display: flex;
+ align-items: center;
+ gap: 0.7rem;
+ padding: 0 0.3rem;
+ min-width: 0;
+ }
 
-  .avatar {
-    width: 38px;
-    height: 38px;
-    min-width: 38px;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    color: #fff;
-    font-weight: 700;
-    font-size: 1rem;
-    border: none;
-    padding: 0;
-    cursor: pointer;
-    overflow: hidden;
-  }
+.avatar {
+ width: 38px;
+ height: 38px;
+ min-width: 38px;
+ border-radius: 50%;
+ display: grid;
+ place-items: center;
+ color: #fff;
+ font-weight: 700;
+ font-size: 1rem;
+ border: none;
+ padding: 0;
+ cursor: pointer;
+ overflow: hidden;
+ }
 
-  .avatar:hover {
-    box-shadow: 0 0 0 3px rgb(79 106 245 / 0.4);
-  }
+.avatar:hover {
+ box-shadow: 0 0 0 3px rgb(79 106 245 / 0.4);
+ }
 
-  .avatar img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    border-radius: 50%;
-    display: block;
-  }
+.avatar img {
+ width: 100%;
+ height: 100%;
+ object-fit: cover;
+ border-radius: 50%;
+ display: block;
+ }
 
-  .who {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-width: 0;
-  }
+.who {
+ display: flex;
+ flex-direction: column;
+ flex: 1;
+ min-width: 0;
+ }
 
-  .uname {
-    font-size: 0.95rem;
-    font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
+.uname {
+ font-size: 0.95rem;
+ font-weight: 600;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+ }
 
-  .rail-user .ghost {
-    border: none;
-    background: transparent;
-    color: var(--muted);
-    font-size: 0.75rem;
-    padding: 0;
-    text-align: left;
-    white-space: nowrap;
-  }
+.rail-user.ghost {
+ border: none;
+ background: transparent;
+ color: var(--muted);
+ font-size: 0.75rem;
+ padding: 0;
+ text-align: left;
+ white-space: nowrap;
+ }
 
-  .rail-user .ghost:hover {
-    color: var(--danger);
-    background: transparent;
-  }
+.rail-user.ghost:hover {
+ color: var(--danger);
+ background: transparent;
+ }
 
-  .logout-icon {
-    display: none;
-    border: none;
-    background: transparent;
-    color: var(--muted);
-    font-size: 1rem;
-    padding: 0.2rem;
-  }
+.logout-icon {
+ display: none;
+ border: none;
+ background: transparent;
+ color: var(--muted);
+ font-size: 1rem;
+ padding: 0.2rem;
+ }
 
-  .logout-icon:hover {
-    color: var(--danger);
-    background: transparent;
-  }
+.logout-icon:hover {
+ color: var(--danger);
+ background: transparent;
+ }
 
-  .collapsed .logout-icon {
-    display: block;
-  }
+.collapsed.logout-icon {
+ display: block;
+ }
 
-  main {
-    margin-left: 312px;
-    padding: 1.5rem 2rem 3rem;
-    min-height: 100dvh;
-  }
+ main {
+ margin-left: 312px;
+ padding: 1.5rem 2rem 3rem;
+ min-height: 100dvh;
+ }
 
-  /* Collapsed rail: icons only */
-  .collapsed .rail {
-    width: 76px;
-    padding: 0.9rem 0.5rem;
-  }
+ /* Collapsed rail: icons only */
+.collapsed.rail {
+ width: 76px;
+ padding: 0.9rem 0.5rem;
+ }
 
-  .collapsed .family-name,
-  .collapsed nav button .label,
-  .collapsed .chev,
-  .collapsed .who {
-    display: none;
-  }
+.collapsed.family-name,
+.collapsed nav button.label,
+.collapsed.chev,
+.collapsed.who {
+ display: none;
+ }
 
-  .collapsed .logo-row {
-    justify-content: center;
-    padding: 0;
-  }
+.collapsed.logo-row {
+ justify-content: center;
+ padding: 0;
+ }
 
-  .collapsed nav button {
-    justify-content: center;
-    padding: 7px 0;
-  }
+.collapsed nav button {
+ justify-content: center;
+ padding: 7px 0;
+ }
 
-  /* en modo colapsado la firma no cabe: se marca con el fondo del activo */
-  .collapsed nav > button.active::after,
-  .collapsed .group-items button.active::after {
-    display: none;
-  }
+ /* en modo colapsado la firma no cabe: se marca con el fondo del activo */
+.collapsed nav > button.active::after,
+.collapsed.group-items button.active::after {
+ display: none;
+ }
 
-  .collapsed .rail-user {
-    flex-direction: column;
-    gap: 0.3rem;
-    padding: 0.7rem 0 0;
-  }
+.collapsed.rail-user {
+ flex-direction: column;
+ gap: 0.3rem;
+ padding: 0.7rem 0 0;
+ }
 
-  .collapsed main {
-    margin-left: 76px;
-  }
+.collapsed main {
+ margin-left: 76px;
+ }
 
-  .page {
-    max-width: 1180px;
-    margin: 0 auto;
-  }
+.page {
+ max-width: 1180px;
+ margin: 0 auto;
+ }
 
-  /* Mobile: the rail stays on the left; collapse works the same as desktop */
-  @media (max-width: 900px) {
-    .rail {
-      width: 276px;
-      padding: 0.7rem 0.6rem;
-    }
+ /* Mobile: the rail stays on the left; collapse works the same as desktop */
+ @media (max-width: 900px) {
+.rail {
+ width: 276px;
+ padding: 0.7rem 0.6rem;
+ }
 
-    main {
-      margin-left: 276px;
-      padding: 1rem 0.9rem 3rem;
-    }
-  }
+ main {
+ margin-left: 276px;
+ padding: 1rem 0.9rem 3rem;
+ }
+ }
 </style>

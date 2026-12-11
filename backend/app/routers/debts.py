@@ -12,10 +12,10 @@ from app.ws import manager
 router = APIRouter(prefix="/api/debts", tags=["debts"])
 
 KINDS = {
-    "familiar": "👨‍👩‍👧 Familiar",
-    "prestamo": "🏦 Préstamo",
-    "tarjeta": "💳 Tarjeta",
-    "servicio": "🧾 Servicio",
+    "familiar": "Familiar",
+    "prestamo": "Préstamo",
+    "tarjeta": "Tarjeta",
+    "servicio": "Servicio",
 }
 
 
