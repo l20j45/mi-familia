@@ -73,10 +73,10 @@
           <span class="title">{ev.title}</span>
         </div>
       {:else}
-        <p class="empty">Día tranquilo 🌤️</p>
+        <p class="empty">Día tranquilo</p>
       {/each}
       {#if birthdays.length}
-        <div class="bd">🎉 ¡Hoy cumple años {birthdays.map((b) => b.name).join(', ')}!</div>
+        <div class="bd">Hoy cumple años {birthdays.map((b) => b.name).join(', ')}</div>
       {/if}
     </section>
 
@@ -100,7 +100,7 @@
           <span class="title">{item.text}</span>
         </button>
       {:else}
-        <p class="empty">Nada pendiente ✨</p>
+        <p class="empty">Nada pendiente</p>
       {/each}
     </section>
   </div>

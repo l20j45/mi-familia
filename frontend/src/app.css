@@ -1,36 +1,49 @@
+/* Design tokens — dirección: sereno, ordenado, cálido en el detalle.
+   Mundo: el corcho y la cocina de casa. Neutros grafito ligeramente cálidos,
+   un solo acento (azul tinta) para la acción primaria y la selección. */
+
 :root[data-theme='light'] {
-  --bg: #f4f6fb;
+  --bg: #f7f6f3;
   --surface: #ffffff;
-  --surface-2: #eef1f8;
-  --border: #e4e9f2;
-  --text: #1e293b;
-  --muted: #64748b;
-  --shadow: 0 1px 2px rgb(15 23 42 / 0.05), 0 4px 12px rgb(15 23 42 / 0.05);
+  --surface-2: #f1f0ec;
+  --border: #e3e1db;
+  --border-strong: #d3d0c8;
+  --text: #1b1c1e;
+  --muted: #6f7175;
+  --primary: #3355d1;
+  --primary-hover: #2a46b3;
+  --primary-soft: rgb(51 85 209 / 0.10);
+  --danger: #b42318;
+  --ok: #18794e;
+  --warn: #a15c07;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --shadow: 0 1px 2px rgb(20 20 18 / 0.05), 0 2px 8px rgb(20 20 18 / 0.05);
 }
 
-:root[data-theme='light'] body {
-  background:
-    radial-gradient(1200px 500px at 80% -10%, rgb(99 102 241 / 0.08), transparent 60%),
-    var(--bg);
+:root,
+:root[data-theme='dark'] {
+  --bg: #131417;
+  --surface: #1a1b1f;
+  --surface-2: #22242a;
+  --border: #2b2d34;
+  --border-strong: #3a3d45;
+  --text: #e9e8e4;
+  --muted: #9b9c9f;
+  --primary: #6b8afd;
+  --primary-hover: #8aa2ff;
+  --primary-soft: rgb(107 138 253 / 0.14);
+  --danger: #f97066;
+  --ok: #3ccf91;
+  --warn: #e8a33d;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
 }
 
 :root[data-theme='light'] input[type='date'],
 :root[data-theme='light'] input[type='time'] {
   color-scheme: light;
-}
-
-:root {
-  --bg: #0e1524;
-  --surface: #172136;
-  --surface-2: #1e2a44;
-  --border: #263349;
-  --text: #e6ecf7;
-  --muted: #8fa2c0;
-  --primary: #4f6af5;
-  --primary-hover: #3d55d8;
-  --danger: #f87171;
-  --radius: 14px;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 16px rgb(0 0 0 / 0.25);
 }
 
 * {
@@ -39,12 +52,42 @@
 
 body {
   margin: 0;
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  background:
-    radial-gradient(1000px 460px at 85% -10%, rgb(79 106 245 / 0.10), transparent 60%),
-    var(--bg);
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg);
   color: var(--text);
+  font-size: 15px;
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Cifras alineadas: importes, fechas y contadores no bailan */
+strong,
+.amount,
+.count,
+.stat strong,
+.big,
+table {
+  font-variant-numeric: tabular-nums;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  letter-spacing: -0.01em;
+  font-weight: 500;
+}
+
+h1 {
+  font-size: 1.35rem;
+}
+
+h2 {
+  font-size: 1.05rem;
+}
+
+h3 {
+  font-size: 0.95rem;
 }
 
 input,
@@ -57,25 +100,27 @@ button {
 
 input[type='text'],
 input[type='password'],
+input[type='number'],
 input[type='date'],
 input[type='time'],
 input[type='datetime-local'],
 select,
 textarea {
   width: 100%;
-  padding: 0.55rem 0.75rem;
+  padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
   color: var(--text);
   outline: none;
-  transition: border-color 0.15s;
+  transition: border-color 0.12s ease;
 }
 
-input:focus,
-select:focus,
-textarea:focus {
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
   border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
 }
 
 input::placeholder,
@@ -83,41 +128,45 @@ textarea::placeholder {
   color: var(--muted);
 }
 
-/* Dark-friendly date/time picker indicator */
 input[type='date'],
 input[type='time'] {
   color-scheme: dark;
 }
 
+:root[data-theme='light'] input[type='date'],
+:root[data-theme='light'] input[type='time'] {
+  color-scheme: light;
+}
+
 button {
   cursor: pointer;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
-  padding: 0.5rem 0.9rem;
-  transition: background 0.15s;
+  padding: 7px 12px;
+  transition: background 0.12s ease, border-color 0.12s ease;
 }
 
 button:hover {
   background: var(--surface-2);
+  border-color: var(--border-strong);
 }
 
 button.primary {
   background: var(--primary);
   border-color: var(--primary);
+  color: #0e1116;
+  font-weight: 500;
+}
+
+:root[data-theme='light'] button.primary {
   color: #fff;
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgb(79 70 229 / 0.3);
-  transition: background 0.15s, transform 0.1s;
 }
 
 button.primary:hover {
   background: var(--primary-hover);
-}
-
-button.primary:active {
-  transform: scale(0.98);
+  border-color: var(--primary-hover);
 }
 
 button.ghost {
@@ -125,11 +174,60 @@ button.ghost {
   background: transparent;
 }
 
+button.ghost:hover {
+  background: var(--surface-2);
+}
+
 button.danger {
   color: var(--danger);
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .error {
   color: var(--danger);
   font-size: 0.9rem;
 }
+
+/* Superficies: borde hairline, sin sombras en dark */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* Scrollbars discretas */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 8px;
+  border: 3px solid var(--bg);
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+

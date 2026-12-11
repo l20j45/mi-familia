@@ -2,6 +2,7 @@
   import { api, session } from '../lib/api.svelte.js';
   import { on } from '../lib/realtime.js';
   import { createRecorder } from '../lib/voice.js';
+  import { Mic, Square, Loader2 } from 'lucide-svelte';
 
   let messages = $state([]);
   let text = $state('');
@@ -136,7 +137,7 @@
 
   <div class="messages" bind:this={listEl}>
     {#if messages.length === 0}
-      <p class="empty">Aún no hay mensajes. ¡Saluda a tu familia! 👋</p>
+      <p class="empty">Aún no hay mensajes.</p>
     {/if}
     {#each messages as msg (msg.id)}
       <div class="msg" class:mine={msg.member_id === session.member.id}>
@@ -178,7 +179,7 @@
       disabled={transcribing}
       title={recording ? 'Parar y transcribir' : 'Dictar por voz'}
     >
-      {#if transcribing}⏳{:else if recording}⏹{:else}🎤{/if}
+      {#if transcribing}<Loader2 size={16} strokeWidth={1.5} class="spin" />{:else if recording}<Square size={14} strokeWidth={1.5} />{:else}<Mic size={16} strokeWidth={1.5} />{/if}
     </button>
     <button class="primary" type="submit" disabled={busy}>Enviar</button>
   </form>
@@ -186,9 +187,9 @@
   {#if recording || transcribing}
     <p class="voice-status">
       {#if recording}
-        🎙️ Escuchando… pulsa ⏹ cuando termines de hablar y lo transcribiré aquí para que lo revises
+        Escuchando… pulsa el botón de parar cuando termines de hablar y lo transcribiré aquí para que lo revises
       {:else}
-        ⏳ Transcribiendo tu voz… (la primera vez se descarga el modelo de Whisper, puede tardar unos minutos)
+        Transcribiendo tu voz… (la primera vez se descarga el modelo de Whisper, puede tardar unos minutos)
       {/if}
     </p>
   {/if}

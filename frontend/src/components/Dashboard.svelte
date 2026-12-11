@@ -3,6 +3,7 @@
   import { on } from '../lib/realtime.js';
   import { createRecorder } from '../lib/voice.js';
   import { parseIntent, executeIntent } from '../lib/assistant.js';
+  import { Mic, Square, Loader2 } from 'lucide-svelte';
 
   let { events, members, lists, goto } = $props();
 
@@ -326,8 +327,7 @@
   <div class="feed-col">
     <div class="hero">
       <h1>
-        {new Date().getHours() < 14 ? 'Buenos días' : new Date().getHours() < 21 ? 'Buenas tardes' : 'Buenas noches'},
-        {session.member.name.split(' ')[0]} 👋
+        {new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}
       </h1>
     </div>
 
@@ -336,7 +336,7 @@
       <span class="avatar" style={`background:${session.member.color}`}>
         {initials(session.member.name)}
       </span>
-      <input type="text" placeholder="¿En qué estás pensando?" bind:value={draft} maxlength="2000" />
+      <input type="text" placeholder="Escribe un mensaje" bind:value={draft} maxlength="2000" />
       <button
         type="button"
         class="mic"
@@ -345,7 +345,7 @@
         disabled={transcribing}
         title={recording ? 'Parar y transcribir' : 'Dictar por voz'}
       >
-        {#if transcribing}⏳{:else if recording}⏹{:else}🎤{/if}
+        {#if transcribing}<Loader2 size={16} strokeWidth={1.5} class="spin" />{:else if recording}<Square size={14} strokeWidth={1.5} />{:else}<Mic size={16} strokeWidth={1.5} />{/if}
       </button>
       <button class="primary" type="submit" disabled={posting || !draft.trim()}>Publicar</button>
     </form>
@@ -370,9 +370,9 @@
     {#if recording || transcribing}
       <p class="voice-status">
         {#if recording}
-          🎙️ Escuchando… pulsa ⏹ cuando termines de hablar y lo transcribiré aquí para que lo revises
+          Escuchando… pulsa el botón de parar cuando termines de hablar y lo transcribiré aquí para que lo revises
         {:else}
-          ⏳ Transcribiendo tu voz… (la primera vez se descarga el modelo de Whisper, puede tardar unos minutos)
+          Transcribiendo tu voz… (la primera vez se descarga el modelo de Whisper, puede tardar unos minutos)
         {/if}
       </p>
     {/if}
@@ -380,7 +380,7 @@
     <!-- Feed -->
     {#if feed.length === 0}
       <div class="card center">
-        <p>Tu familia aún no ha publicado nada. ¡Estrena el muro! 🎉</p>
+        <p>Tu familia aún no ha publicado nada.</p>
       </div>
     {/if}
 
@@ -449,7 +449,7 @@
     <div class="side-tools">
       <span></span>
       <button class="link" onclick={() => (widgetCfgOpen = !widgetCfgOpen)} title="Configurar widgets">
-        ⚙️ Widgets
+        Widgets
       </button>
     </div>
 
@@ -525,18 +525,18 @@
           </div>
         </div>
       {:else}
-        <p class="empty">Nada programado 🌤️</p>
+        <p class="empty">Sin eventos</p>
       {/each}
     </section>
   {:else if id === 'birthdays'}
     {#if birthdays.length}
       <section class="card">
-        <header><h2>Cumpleaños 🎂</h2></header>
+        <header><h2>Cumpleaños</h2></header>
         {#each birthdays as x (x.m.id)}
           <div class="row">
             <span class="dot" style={`background:${x.m.color}`}></span>
             <span class="text">{x.m.name}</span>
-            <span class="badge">{x.b.days === 0 ? '¡Hoy!' : x.b.days === 1 ? 'Mañana' : `${x.b.days}d`}</span>
+            <span class="badge">{x.b.days === 0 ? 'Hoy' : x.b.days === 1 ? 'Mañana' : `${x.b.days}d`}</span>
           </div>
         {/each}
       </section>
@@ -553,7 +553,7 @@
           <span class="text">{item.text}</span>
         </div>
       {:else}
-        <p class="empty">Nada pendiente ✨</p>
+        <p class="empty">Nada pendiente</p>
       {/each}
       {#if shopping.length > 5}
         <p class="more">…y {shopping.length - 5} más</p>
@@ -563,7 +563,7 @@
     {#if monthTotal !== null}
       <section class="card">
         <header>
-          <h2>Gasto del mes 💰</h2>
+          <h2>Gasto del mes</h2>
           <button class="link" onclick={() => goto('budget')}>Detalles →</button>
         </header>
         <p class="big">{money(monthTotal)}</p>
@@ -572,7 +572,7 @@
   {:else if id === 'todos'}
     <section class="card">
       <header>
-        <h2>Tareas pendientes ✅</h2>
+        <h2>Tareas pendientes</h2>
         <button class="link" onclick={() => goto('lists', { kind: 'todo' })}>Ver →</button>
       </header>
       {#each todos.slice(0, 5) as item (item.id)}
@@ -581,7 +581,7 @@
           <span class="text">{item.text}</span>
         </div>
       {:else}
-        <p class="empty">Todo hecho ✨</p>
+        <p class="empty">Todo hecho</p>
       {/each}
       {#if todos.length > 5}
         <p class="more">…y {todos.length - 5} más</p>
@@ -590,7 +590,7 @@
   {:else if id === 'appointments'}
     <section class="card">
       <header>
-        <h2>Próximas citas 🩺</h2>
+        <h2>Próximas citas</h2>
         <button class="link" onclick={() => goto('salud', { tab: 'appointments' })}>Salud →</button>
       </header>
       {#each appointmentsUpcoming as a (a.id)}
@@ -600,13 +600,13 @@
           <small class="muted">{a.at.slice(5, 10).replace('-', '/')}{a.at.length > 10 ? ` ${a.at.slice(11, 16)}` : ''}</small>
         </div>
       {:else}
-        <p class="empty">Sin citas programadas 🌤️</p>
+        <p class="empty">Sin citas programadas</p>
       {/each}
     </section>
   {:else if id === 'menu'}
     <section class="card">
       <header>
-        <h2>Menú de hoy 🍽️</h2>
+        <h2>Menú de hoy</h2>
         <button class="link" onclick={() => goto('meals', { section: 'plan' })}>Plan →</button>
       </header>
       {#each menuToday as entry (entry.id)}
@@ -621,7 +621,7 @@
     {#if pantrySoon.length}
       <section class="card">
         <header>
-          <h2>Despensa 🥫</h2>
+          <h2>Despensa</h2>
           <button class="link" onclick={() => goto('pantry')}>Ver →</button>
         </header>
         {#each pantrySoon as item (item.id)}
@@ -640,7 +640,7 @@
     {#if debtBalances.length}
       <section class="card">
         <header>
-          <h2>Deudas 💸</h2>
+          <h2>Deudas</h2>
           <button class="link" onclick={() => goto('debts')}>Detalles →</button>
         </header>
         {#each debtBalances as b (b.member_id)}
@@ -658,7 +658,7 @@
     {#if recentPhotos.length}
       <section class="card">
         <header>
-          <h2>Últimas fotos 📸</h2>
+          <h2>Últimas fotos</h2>
           <button class="link" onclick={() => goto('gallery')}>Galería →</button>
         </header>
         <div class="photo-strip">
@@ -980,10 +980,10 @@
 
   .side h2 {
     margin: 0;
-    font-size: 0.8rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--muted);
+    font-size: 0.86rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--text);
   }
 
   .link {

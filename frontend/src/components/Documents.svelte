@@ -123,7 +123,7 @@
 
 <div class="docs">
   <div class="toolbar">
-    <h2>📁 Documentos</h2>
+    <h2>Documentos</h2>
     {#if status?.connected}
       <span class="badge">🗂️ Papra{status.organization ? ` · ${status.organization}` : ''}</span>
     {/if}

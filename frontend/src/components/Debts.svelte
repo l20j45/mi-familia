@@ -53,7 +53,7 @@
 {:else}
   <div class="debts">
     <div class="toolbar">
-      <h2>💸 Deudas</h2>
+      <h2>Deudas</h2>
       <span class="spacer"></span>
       <button class="primary" onclick={() => (editing = {})}>+ Deuda</button>
     </div>

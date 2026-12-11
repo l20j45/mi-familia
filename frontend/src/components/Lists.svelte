@@ -300,7 +300,7 @@
             <button class="ghost" onclick={() => removeItem(item)}>✕</button>
           </div>
         {:else}
-          <p class="empty">Nada pendiente ✨</p>
+          <p class="empty">Nada pendiente</p>
         {/each}
 
         {#if doneItems.length}

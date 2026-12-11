@@ -160,7 +160,7 @@
     </header>
 
     {#if recipes.length === 0}
-      <p class="empty">Aún no hay recetas. ¡Añade la primera!</p>
+      <p class="empty">Aún no hay recetas.</p>
     {:else}
       <div class="recipes">
         {#each recipes as r (r.id)}

@@ -33,7 +33,7 @@
         });
         if (publicInfo.has_members) {
           // Miembro nuevo: registro exitoso, redirigir a login.
-          error = `¡Bienvenido/a, ${res.member.name}! Ya puedes iniciar sesión.`;
+          error = `Bienvenido/a, ${res.member.name}. Ya puedes iniciar sesión.`;
           mode = 'login';
           return;
         }

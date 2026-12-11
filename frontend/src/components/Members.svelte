@@ -202,7 +202,7 @@
           <strong>{b.member.name}</strong>
           <span class="when">
             {b.next.date.getDate()}/{b.next.date.getMonth() + 1}
-            — {b.next.days === 0 ? '¡hoy!' : `en ${b.next.days} día${b.next.days === 1 ? '' : 's'}`}
+            - {b.next.days === 0 ? 'hoy' : `en ${b.next.days} día${b.next.days === 1 ? '' : 's'}`}
             (cumple {b.next.turning})
           </span>
         </div>

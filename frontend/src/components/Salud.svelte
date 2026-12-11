@@ -191,7 +191,7 @@
             <span class="when">{fmtWhen(a.at)}</span>
           </button>
         {:else}
-          <p class="empty">Sin citas programadas 🌤️</p>
+      <p class="empty">Sin citas programadas</p>
         {/each}
       </section>
 

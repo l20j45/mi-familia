@@ -79,7 +79,7 @@
 {:else}
   <div class="maint">
     <div class="toolbar">
-      <h2>🔧 Mantenimiento</h2>
+      <h2>Mantenimiento</h2>
       <span class="spacer"></span>
       <button class="primary" onclick={() => (editing = {})}>+ Tarea</button>
     </div>

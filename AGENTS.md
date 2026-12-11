@@ -154,6 +154,25 @@ Without the server, run `graphicle context "<question>"` in a terminal.
 - **human-commit** — commit por cada iteración terminada: verificar build,
   revisar `git status`, mensaje en español con asunto imperativo, sin rastro de
   IA, push y confirmación.
+- **unslop** — rediseño de UI para que deje de parecer generada por IA: auditoría
+  de señales, dirección y pases de espaciado, color, iconos, copy, tipografía y
+  layout. Skill de Damir Sokolovsky (@heydamir), CC BY 4.0,
+  https://github.com/heydamir/unslop. Instalada en
+  `~/.config/opencode/skills/unslop/`.
+
+## Dirección visual del proyecto
+
+- **Carácter**: sereno, ordenado, cálido en el detalle. Mundo: el corcho y la
+  cocina de casa → neutros grafito ligeramente cálidos.
+- **Un solo acento** (azul tinta) para acción primaria y selección; el color
+  rico se reserva a los datos (calendario, gráficas, avatares de miembros).
+- **Iconos**: `lucide-svelte` con trazo 1.5 en navegación, títulos y controles.
+  Los emojis solo se usan como contenido de datos del usuario (categorías de
+  Casa, tipos de estudio, tipos de deuda), nunca en la navegación ni en títulos.
+- **Copy**: sentence case, sin exclamaciones ni emojis decorativos, títulos de
+  contexto (la fecha en el muro) en vez de saludos.
+- **Superficies**: hairlines de 1px; en oscuro la profundidad viene del escalón
+  de superficie, no de sombras ni glows.
 
 Las skills viven en `~/.config/opencode/skills/<id>/SKILL.md`; en el repo se
 guardan copias en `docs/skills/` como respaldo.

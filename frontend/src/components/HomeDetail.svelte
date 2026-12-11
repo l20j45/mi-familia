@@ -103,7 +103,7 @@
         <small class="muted">🔧 Último servicio: {fmtDate(item.last_service_at)}{item.last_service_note ? ` — ${item.last_service_note}` : ''}</small>
       {/if}
       {#if item.day_expires}
-        <small class="muted">🛡️ Vence el {fmtDate(item.day_expires)}{item.expires_soon ? ' — ¡en menos de 30 días!' : item.expired ? ' — ¡VENCIDO!' : ''}</small>
+        <small class="muted">🛡️ Vence el {fmtDate(item.day_expires)}{item.expires_soon ? ' — en menos de 30 días' : item.expired ? ' — vencido' : ''}</small>
       {/if}
       {#if item.detail}<small class="muted">📝 {item.detail}</small>{/if}
     </div>

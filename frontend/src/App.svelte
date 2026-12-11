@@ -1,4 +1,11 @@
 <script>
+  import {
+    LayoutDashboard, CalendarDays, ListChecks, UtensilsCrossed, MessageSquare,
+    Images, Wallet, HandCoins, Package, House, Wrench, Stethoscope, FolderOpen,
+    Contact, Users, Monitor, Settings as SettingsIcon, ChevronsLeft, ChevronsRight,
+    Car, Plug, CreditCard, ShieldCheck, PawPrint, BookOpen, ClipboardList,
+    ShoppingCart, ListTodo, Tag,
+  } from 'lucide-svelte';
   import { api, session, settings, loadSettings, clearSession } from './lib/api.svelte.js';
   import { connectWS, disconnectWS, on } from './lib/realtime.js';
   import Calendar from './components/Calendar.svelte';
@@ -37,9 +44,11 @@
 
   // ---- Menu structure: groups instead of scroll ----
   const MENU_ICONS = {
-    dashboard: '📰', calendar: '📅', lists: '🛒', meals: '🍽️', chat: '💬',
-    gallery: '📸', budget: '💰', debts: '💸', pantry: '🥫', casa: '🏠', maintenance: '🔧', salud: '🩺',
-    documents: '📁', contacts: '☎️', family: '👨‍👩‍👧', kiosk: '🖥️', settings: '⚙️',
+    dashboard: LayoutDashboard, calendar: CalendarDays, lists: ListChecks,
+    meals: UtensilsCrossed, chat: MessageSquare, gallery: Images, budget: Wallet,
+    debts: HandCoins, pantry: Package, casa: House, maintenance: Wrench,
+    salud: Stethoscope, documents: FolderOpen, contacts: Contact, family: Users,
+    kiosk: Monitor, settings: SettingsIcon,
   };
   const MENU_LABELS = {
     dashboard: 'Inicio', calendar: 'Calendario', lists: 'Listas', meals: 'Comidas',
@@ -54,19 +63,19 @@
     { label: 'Más', items: ['documents', 'contacts', 'family', 'kiosk'] },
   ];
   const CASA_SUBS = [
-    { cat: 'vehiculo', icon: '🚗', label: 'Vehículos' },
-    { cat: 'electrodomestico', icon: '🔌', label: 'Inventario' },
-    { cat: 'suscripcion', icon: '💳', label: 'Suscripciones' },
-    { cat: 'poliza', icon: '🛡️', label: 'Pólizas' },
-    { cat: 'mascota', icon: '🐾', label: 'Mascotas' },
+    { cat: 'vehiculo', icon: Car, label: 'Vehículos' },
+    { cat: 'electrodomestico', icon: Plug, label: 'Inventario' },
+    { cat: 'suscripcion', icon: CreditCard, label: 'Suscripciones' },
+    { cat: 'poliza', icon: ShieldCheck, label: 'Pólizas' },
+    { cat: 'mascota', icon: PawPrint, label: 'Mascotas' },
   ];
   const MEALS_SUBS = [
-    { section: 'plan', icon: '🗓️', label: 'Plan semanal' },
-    { section: 'recetas', icon: '📖', label: 'Recetario' },
+    { section: 'plan', icon: CalendarDays, label: 'Plan semanal' },
+    { section: 'recetas', icon: BookOpen, label: 'Recetario' },
   ];
   const SALUD_SUBS = [
-    { tab: 'appointments', icon: '📅', label: 'Citas médicas' },
-    { tab: 'records', icon: '📋', label: 'Expediente' },
+    { tab: 'appointments', icon: CalendarDays, label: 'Citas médicas' },
+    { tab: 'records', icon: ClipboardList, label: 'Expediente' },
   ];
 
   // Categorías de listas dinámicas: Compras/Tareas + las que el usuario cree
@@ -79,11 +88,14 @@
     for (const l of lists) {
       if (!kinds.includes(l.kind)) kinds.push(l.kind);
     }
-    const LABELS = { shopping: '🛒 Compras', todo: '✅ Tareas' };
+    const LABELS = {
+      shopping: { icon: ShoppingCart, label: 'Compras' },
+      todo: { icon: ListTodo, label: 'Tareas' },
+    };
     return kinds.map((k) => ({
       kind: k,
-      icon: LABELS[k] ? LABELS[k].split(' ')[0] : '🏷️',
-      label: LABELS[k] ? LABELS[k].split(' ')[1] : k.charAt(0).toUpperCase() + k.slice(1),
+      icon: LABELS[k]?.icon ?? Tag,
+      label: LABELS[k]?.label ?? k.charAt(0).toUpperCase() + k.slice(1),
     }));
   });
 
@@ -290,12 +302,13 @@
 </script>
 
 {#snippet navItem(key)}
+  {@const Icon = MENU_ICONS[key]}
   <button
     class:active={view === key}
     onclick={() => switchView(key)}
     title={MENU_LABELS[key]}
   >
-    <span class="ic">{MENU_ICONS[key]}</span><span class="label">{MENU_LABELS[key]}</span>
+    <span class="ic"><Icon size={18} strokeWidth={1.5} /></span><span class="label">{MENU_LABELS[key]}</span>
   </button>
 {/snippet}
 
@@ -312,9 +325,11 @@
         onclick={toggleRail}
         onkeydown={(e) => e.key === 'Enter' && toggleRail()}
       >
-        <span class="logo">🏡</span>
+        <span class="logo"><House size={20} strokeWidth={1.5} /></span>
         <span class="family-name">{settings.family_name}</span>
-        <span class="chev">{railCollapsed ? '»' : '«'}</span>
+        <span class="chev">
+          {#if railCollapsed}<ChevronsRight size={16} strokeWidth={1.5} />{:else}<ChevronsLeft size={16} strokeWidth={1.5} />{/if}
+        </span>
       </div>
       <nav>
         {@render navItem('dashboard')}
@@ -338,13 +353,14 @@
               <div class="group-items">
                 {#each group.items as key (key)}
                   {#if subsFor(key)}
+                    {@const Icon = MENU_ICONS[key]}
                     <div class="item-row">
                       <button
                         class:active={mainActive(key)}
                         onclick={() => switchView(key)}
                         title={MENU_LABELS[key]}
                       >
-                        <span class="ic">{MENU_ICONS[key]}</span><span class="label">{mainLabel(key)}</span>
+                        <span class="ic"><Icon size={18} strokeWidth={1.5} /></span><span class="label">{mainLabel(key)}</span>
                       </button>
                       <button
                         class="sub-toggle"
@@ -358,12 +374,13 @@
                     {#if openSubs[key]}
                       <div class="subitems">
                         {#each subsFor(key) as sub (sub.label)}
+                          {@const SubIcon = sub.icon}
                           <button
                             class:active={subActive(key, sub)}
                             onclick={() => switchView(key, sub)}
                             title={sub.label}
                           >
-                            <span class="ic">{sub.icon}</span><span class="label">{sub.label}</span>
+                            <span class="ic"><SubIcon size={15} strokeWidth={1.5} /></span><span class="label">{sub.label}</span>
                           </button>
                         {/each}
                       </div>
@@ -491,20 +508,20 @@
   }
 
   .logo {
-    width: 42px;
-    height: 42px;
-    min-width: 42px;
-    border-radius: 12px;
-    background: linear-gradient(135deg, #4f6af5, #8b5cf6);
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    border-radius: 10px;
+    background: var(--primary-soft);
+    border: 1px solid var(--border);
+    color: var(--primary);
     display: grid;
     place-items: center;
-    font-size: 1.25rem;
-    box-shadow: var(--shadow);
   }
 
   .family-name {
-    font-weight: 700;
-    font-size: 1.05rem;
+    font-weight: 600;
+    font-size: 1rem;
     flex: 1;
     line-height: 1.2;
     word-break: break-word;
@@ -541,21 +558,22 @@
   .group-items button {
     display: flex;
     align-items: center;
-    gap: 0.7rem;
+    gap: 10px;
     border: none;
     background: transparent;
-    border-radius: 10px;
-    padding: 0.6rem 0.65rem;
-    font-size: 1rem;
+    border-radius: var(--radius-sm);
+    padding: 7px 8px;
+    font-size: 0.92rem;
     color: var(--muted);
     text-align: left;
-    transition: background 0.15s, color 0.15s;
+    transition: background 0.12s, color 0.12s;
     min-width: 0;
+    position: relative;
   }
 
   .group-items button {
-    padding-left: 1rem;
-    font-size: 0.97rem;
+    padding-left: 12px;
+    font-size: 0.92rem;
   }
 
   nav > button:hover,
@@ -566,10 +584,22 @@
 
   nav > button.active,
   .group-items button.active {
+    background: var(--primary-soft);
+    color: var(--text);
+    font-weight: 500;
+  }
+
+  /* firma: subrayado fino bajo la sección activa */
+  nav > button.active::after,
+  .group-items button.active::after {
+    content: '';
+    position: absolute;
+    left: 34px;
+    right: 10px;
+    bottom: 3px;
+    height: 1px;
     background: var(--primary);
-    color: #fff;
-    font-weight: 600;
-    box-shadow: 0 4px 12px rgb(79 106 245 / 0.4);
+    opacity: 0.55;
   }
 
   .group-head {
@@ -579,13 +609,12 @@
     border: none;
     background: transparent;
     color: var(--muted);
-    font-size: 0.74rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    padding: 0.6rem 0.65rem 0.3rem;
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    padding: 12px 8px 4px;
     text-align: left;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
   }
 
   .group-head:hover {
@@ -643,11 +672,11 @@
   .subitems button {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: 8px;
     border: none;
     background: transparent;
-    border-radius: 8px;
-    padding: 0.35rem 0.55rem 0.35rem 2rem;
+    border-radius: var(--radius-sm);
+    padding: 5px 8px 5px 34px;
     font-size: 0.85rem;
     color: var(--muted);
     text-align: left;
@@ -655,7 +684,8 @@
   }
 
   .subitems button .ic {
-    font-size: 0.95rem;
+    display: inline-flex;
+    color: var(--muted);
   }
 
   .subitems button:hover {
@@ -664,15 +694,22 @@
   }
 
   .subitems button.active {
-    background: rgb(79 106 245 / 0.22);
+    background: var(--primary-soft);
     color: var(--text);
-    font-weight: 600;
+    font-weight: 500;
+  }
+
+  .subitems button.active .ic {
+    color: var(--primary);
   }
 
   nav button .ic {
-    font-size: 1.25rem;
-    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
     flex-shrink: 0;
+    color: inherit;
   }
 
   nav button .label {
@@ -828,7 +865,13 @@
 
   .collapsed nav button {
     justify-content: center;
-    padding: 0.6rem 0;
+    padding: 7px 0;
+  }
+
+  /* en modo colapsado la firma no cabe: se marca con el fondo del activo */
+  .collapsed nav > button.active::after,
+  .collapsed .group-items button.active::after {
+    display: none;
   }
 
   .collapsed .rail-user {
