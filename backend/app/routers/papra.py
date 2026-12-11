@@ -104,7 +104,9 @@ async def _attach_tag(client: httpx.AsyncClient, org: str, doc_id: str, tag_id: 
         f"/api/organizations/{org}/documents/{doc_id}/tags",
         json={"tagId": tag_id},
     )
-    if resp.status_code not in (200, 201, 204):
+    # 409 = el documento ya tiene ese tag (p. ej. lo puso una regla de Papra):
+    # etiquetar es idempotente, no un error.
+    if resp.status_code not in (200, 201, 204, 409):
         raise _papra_error(resp, "etiquetar documento")
 
 
@@ -121,6 +123,90 @@ def _shape(doc: dict) -> dict:
         "created_at": doc.get("createdAt"),
         "tags": [t.get("name", "") for t in doc.get("tags") or []],
     }
+
+
+async def upload_bytes(
+    filename: str | None,
+    data: bytes,
+    content_type: str | None = None,
+    extra_tags: list[str] | None = None,
+) -> dict:
+    """Sube un archivo a Papra con el tag `family` + etiquetas extra.
+
+    Reutilizable por otros módulos (p. ej. estudios médicos). Deduce el MIME por
+    extensión para que Papra extraiga texto (OCR). Devuelve el documento con sus
+    tags. Lanza 409 si ya existe un documento con ese nombre.
+    """
+    guessed, _ = mimetypes.guess_type(filename or "")
+    ctype = (
+        content_type
+        if content_type not in (None, "application/octet-stream")
+        else guessed
+    )
+    async with await _client() as client:
+        org = await _org_id(client)
+
+        async def _post(name: str) -> httpx.Response:
+            return await client.post(
+                f"/api/organizations/{org}/documents",
+                files={"file": (name, data, ctype or "application/octet-stream")},
+            )
+
+        base = filename or "documento"
+        resp = await _post(base)
+        if resp.status_code == 409:
+            # Papra no admite dos documentos con el mismo nombre: renombrar
+            # automáticamente en vez de hacer fallar la subida (habitual en
+            # estudios y fotos con nombres genéricos).
+            from datetime import datetime as _dt
+
+            stem, dot, ext = base.rpartition(".")
+            if not dot:
+                stem, ext = base, ""
+            stamp = _dt.now().strftime("%Y%m%d-%H%M%S")
+            base = f"{stem}-{stamp}{('.' + ext) if ext else ''}"
+            resp = await _post(base)
+        if resp.status_code == 409:
+            raise HTTPException(
+                status_code=409,
+                detail="Ya existe un documento con ese nombre en Papra",
+            )
+        if resp.status_code not in (200, 201):
+            raise _papra_error(resp, "subir documento")
+        doc = resp.json().get("document") or {}
+        doc_id = doc.get("id")
+        if not doc_id:
+            raise HTTPException(status_code=502, detail="Papra no devolvió el documento creado")
+
+        family_id = await _tag_id(client, org, FAMILY_TAG)
+        await _attach_tag(client, org, doc_id, family_id)
+        tags = [FAMILY_TAG]
+        for raw in extra_tags or []:
+            name = (raw or "").strip()
+            if not name or name.lower() == FAMILY_TAG:
+                continue
+            if name.lower() in [t.lower() for t in tags]:
+                continue
+            tid = await _tag_id(client, org, name)
+            await _attach_tag(client, org, doc_id, tid)
+            tags.append(name)
+
+        return {
+            "id": doc_id,
+            "name": doc.get("originalName") or doc.get("name"),
+            "size": doc.get("originalSize", 0),
+            "created_at": doc.get("createdAt"),
+            "tags": tags,
+        }
+
+
+async def delete_bytes(doc_id: str) -> None:
+    """Elimina un documento de Papra (y su papelera)."""
+    async with await _client() as client:
+        org = await _org_id(client)
+        resp = await client.delete(f"/api/organizations/{org}/documents/{doc_id}")
+        if resp.status_code not in (200, 204):
+            raise _papra_error(resp, "eliminar documento")
 
 
 @router.get("/status")
@@ -170,51 +256,8 @@ async def upload_document(
     member: CurrentMember, file: UploadFile = File(...), tag: str = Form("")
 ) -> dict:
     data = await file.read()
-    # Papra solo extrae/indexa texto de tipos MIME conocidos: deducir del
-    # nombre en lugar de aceptar un application/octet-stream genérico.
-    guessed, _ = mimetypes.guess_type(file.filename or "")
-    content_type = file.content_type if file.content_type not in (None, "application/octet-stream") else guessed
-    async with await _client() as client:
-        org = await _org_id(client)
-        resp = await client.post(
-            f"/api/organizations/{org}/documents",
-            files={
-                "file": (
-                    file.filename or "documento",
-                    data,
-                    content_type or "application/octet-stream",
-                )
-            },
-        )
-        if resp.status_code == 409:
-            raise HTTPException(
-                status_code=409,
-                detail="Ya existe un documento con ese nombre en Papra",
-            )
-        if resp.status_code not in (200, 201):
-            raise _papra_error(resp, "subir documento")
-        doc = resp.json().get("document") or {}
-        doc_id = doc.get("id")
-        if not doc_id:
-            raise HTTPException(status_code=502, detail="Papra no devolvió el documento creado")
-
-        # Política: todo lo subido por la app lleva el tag `family` (+ tag opcional).
-        family_id = await _tag_id(client, org, FAMILY_TAG)
-        await _attach_tag(client, org, doc_id, family_id)
-        extra = tag.strip()
-        tags = [FAMILY_TAG]
-        if extra and extra.lower() != FAMILY_TAG:
-            tid = await _tag_id(client, org, extra)
-            await _attach_tag(client, org, doc_id, tid)
-            tags.append(extra)
-
-        return {
-            "id": doc_id,
-            "name": doc.get("originalName") or doc.get("name"),
-            "size": doc.get("originalSize", 0),
-            "created_at": doc.get("createdAt"),
-            "tags": tags,
-        }
+    extra = [tag] if tag.strip() else []
+    return await upload_bytes(file.filename, data, file.content_type, extra)
 
 
 @router.get("/documents/{doc_id}/file")
@@ -235,12 +278,8 @@ async def download_document(doc_id: str, member: CurrentMember):
 
 @router.delete("/documents/{doc_id}")
 async def delete_document(doc_id: str, member: CurrentMember) -> dict:
-    async with await _client() as client:
-        org = await _org_id(client)
-        resp = await client.delete(f"/api/organizations/{org}/documents/{doc_id}")
-        if resp.status_code not in (200, 204):
-            raise _papra_error(resp, "eliminar documento")
-        return {"ok": True}
+    await delete_bytes(doc_id)
+    return {"ok": True}
 
 
 @router.get("/search")

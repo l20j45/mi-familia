@@ -222,7 +222,8 @@
                 {#if m.conditions}<span class="chip">🩺 {m.conditions}</span>{/if}
                 {#if m.active_meds}<span class="chip blue">💊 {m.active_meds}</span>{/if}
                 {#if m.vaccines}<span class="chip">💉 {m.vaccines}</span>{/if}
-                {#if !m.allergies && !m.conditions && !m.active_meds && !m.vaccines}
+                {#if m.studies}<span class="chip">🔬 {m.studies}</span>{/if}
+                {#if !m.allergies && !m.conditions && !m.active_meds && !m.vaccines && !m.studies}
                   <span class="muted">Sin datos todavía</span>
                 {/if}
               </div>

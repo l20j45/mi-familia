@@ -1,0 +1,175 @@
+<script>
+  import { api } from '../lib/api.svelte.js';
+
+  let { memberId, onclose } = $props();
+
+  const KINDS = [
+    { key: 'analisis', label: '🧪 Análisis de laboratorio' },
+    { key: 'radiografia', label: '🩻 Radiografía' },
+    { key: 'ecografia', label: '📡 Ecografía' },
+    { key: 'resonancia', label: '🧲 Resonancia' },
+    { key: 'tomografia', label: '🔄 Tomografía' },
+    { key: 'otro', label: '📄 Otro' },
+  ];
+
+  let kind = $state('analisis');
+  let title = $state('');
+  let day = $state(new Date().toISOString().slice(0, 10));
+  let provider = $state('');
+  let notes = $state('');
+  let file = $state(null);
+  let fileInput = $state(null);
+  let error = $state('');
+  let busy = $state(false);
+
+  function pick(e) {
+    file = e.currentTarget.files?.[0] ?? null;
+    if (file && !title) title = file.name.replace(/\.[^.]+$/, '');
+  }
+
+  async function save(e) {
+    e.preventDefault();
+    error = '';
+    if (!file) {
+      error = 'Elige el archivo del estudio (PDF o foto).';
+      return;
+    }
+    busy = true;
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      form.append('member_id', String(memberId));
+      form.append('kind', kind);
+      form.append('title', title.trim());
+      form.append('day', day || '');
+      form.append('provider', provider.trim());
+      form.append('notes', notes.trim());
+      await api.postForm('/api/medical/studies', form);
+      onclose();
+    } catch (err) {
+      error = err.message;
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+  <form class="modal" onsubmit={save}>
+    <h3>🔬 Nuevo estudio</h3>
+    <p class="hint">Se guarda en Papra con OCR, así que luego puedes buscarlo por su contenido.</p>
+
+    <label>
+      Tipo de estudio
+      <select bind:value={kind}>
+        {#each KINDS as k (k.key)}<option value={k.key}>{k.label}</option>{/each}
+      </select>
+    </label>
+
+    <button type="button" class="pick" onclick={() => fileInput.click()}>
+      {file ? `📎 ${file.name}` : '📷 Elegir archivo o escanear'}
+    </button>
+    <input
+      type="file"
+      accept="application/pdf,image/*"
+      hidden
+      bind:this={fileInput}
+      onchange={pick}
+    />
+
+    <input type="text" placeholder="Título (Ej. Biometría hemática)" bind:value={title} />
+
+    <div class="row">
+      <label>
+        Fecha del estudio
+        <input type="date" bind:value={day} />
+      </label>
+      <label>
+        Laboratorio / clínica
+        <input type="text" placeholder="Opcional" bind:value={provider} />
+      </label>
+    </div>
+
+    <textarea rows="2" placeholder="Notas o resultados destacados…" bind:value={notes}></textarea>
+
+    {#if error}<p class="error">{error}</p>{/if}
+
+    <div class="actions">
+      <span class="spacer"></span>
+      <button type="button" onclick={onclose}>Cancelar</button>
+      <button type="submit" class="primary" disabled={busy}>{busy ? 'Subiendo…' : 'Guardar estudio'}</button>
+    </div>
+  </form>
+</div>
+
+<style>
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgb(0 0 0 / 0.5);
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    z-index: 60;
+  }
+
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 1.25rem;
+    width: min(480px, 100%);
+    max-height: 90dvh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  h3 {
+    margin: 0;
+  }
+
+  .hint {
+    margin: -0.4rem 0 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+
+  .pick {
+    border: 1px dashed var(--border);
+    border-radius: 12px;
+    padding: 0.9rem;
+    background: var(--surface-2);
+    cursor: pointer;
+    font-size: 0.9rem;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.6rem;
+  }
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.85rem;
+  }
+
+  .error {
+    color: #ef4444;
+    font-size: 0.88rem;
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .spacer {
+    flex: 1;
+  }
+</style>

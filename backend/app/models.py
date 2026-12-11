@@ -22,7 +22,8 @@ class Member(SQLModel, table=True):
 
 
 def full_name(member: "Member") -> str:
-    return f"{member.name} {member.last_name}".strip()
+    # last_name puede ser None en miembros antiguos: no debe imprimirse "None"
+    return f"{member.name or ''} {member.last_name or ''}".strip()
 
 
 class PushSubscription(SQLModel, table=True):
@@ -146,6 +147,26 @@ class MedicalVital(SQLModel, table=True):
     value2: Optional[float] = None  # presión diastólica
     day: date = Field(default_factory=date.today)
     notes: str = ""
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class MedicalStudy(SQLModel, table=True):
+    """Medical study (análisis, radiografía, ecografía…) scanned into Papra.
+
+    The file lives in Papra (OCR + full-text); this row keeps the metadata and
+    links it to the member so the app can list and download it.
+    """
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    member_id: int = Field(foreign_key="member.id", index=True)
+    kind: str = "analisis"  # analisis | radiografia | ecografia | resonancia | tomografia | otro
+    title: str
+    day: Optional[date] = None
+    provider: str = ""  # laboratorio / clínica
+    notes: str = ""
+    papra_id: str = ""  # id del documento en Papra
+    filename: str = ""  # nombre original del archivo
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
 

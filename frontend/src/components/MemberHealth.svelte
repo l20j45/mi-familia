@@ -1,6 +1,7 @@
 <script>
-  import { api, money } from '../lib/api.svelte.js';
+  import { api, session } from '../lib/api.svelte.js';
   import MedicalEntryModal from './MedicalEntryModal.svelte';
+  import MedicalStudyModal from './MedicalStudyModal.svelte';
 
   let { member, members = [], onclose } = $props();
 
@@ -14,17 +15,21 @@
 
   let entries = $state([]);
   let vitals = $state([]);
+  let studies = $state([]);
   let editing = $state(null);
+  let studying = $state(false);
   let error = $state('');
 
   async function load() {
     try {
-      const [r, v] = await Promise.all([
+      const [r, v, s] = await Promise.all([
         api.get(`/api/medical/records?member_id=${member.member_id}`),
         api.get(`/api/medical/vitals?member_id=${member.member_id}`),
+        api.get(`/api/medical/studies?member_id=${member.member_id}`),
       ]);
       entries = r;
       vitals = v;
+      studies = s;
     } catch { /* 401 handled globally */ }
   }
 
@@ -96,6 +101,35 @@
       error = err.message;
     }
   }
+
+  async function downloadStudy(s) {
+    if (!s.papra_id) return;
+    try {
+      const res = await fetch(`/api/papra/documents/${s.papra_id}/file`, {
+        headers: { Authorization: `Bearer ${session.token}` },
+      });
+      if (!res.ok) throw new Error('No se pudo descargar el estudio');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = s.filename || `${s.title}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      error = err.message;
+    }
+  }
+
+  async function delStudy(s) {
+    if (!confirm(`¿Eliminar el estudio "${s.title}"? También se borra de Papra.`)) return;
+    try {
+      await api.del(`/api/medical/studies/${s.id}`);
+      load();
+    } catch (err) {
+      error = err.message;
+    }
+  }
 </script>
 
 <div class="detail">
@@ -124,6 +158,7 @@
     <span class="chip">🩺 {member.conditions} condición{member.conditions === 1 ? '' : 'es'}</span>
     <span class="chip blue">💊 {member.active_meds} medicación activa</span>
     <span class="chip">💉 {member.vaccines} vacuna{member.vaccines === 1 ? '' : 's'}</span>
+    {#if member.studies}<span class="chip">🔬 {member.studies} estudio{member.studies === 1 ? '' : 's'}</span>{/if}
   </div>
 
   {#if member.next_appointment}
@@ -195,6 +230,29 @@
     </section>
   {/each}
 
+  <section class="card list">
+    <header class="sec-head">
+      <h3>🔬 Estudios</h3>
+      <button class="ghost" onclick={() => (studying = true)}>+</button>
+    </header>
+    {#each studies as s (s.id)}
+      <div class="entry">
+        <div class="entry-main">
+          <strong>{s.icon} {s.title}</strong>
+          <small class="muted">{s.kind_label}{s.provider ? ` · ${s.provider}` : ''}</small>
+          {#if s.notes}<small class="muted">{s.notes}</small>{/if}
+        </div>
+        <small class="muted">{fmtDate(s.day)}</small>
+        {#if s.papra_id}
+          <button class="ghost" onclick={() => downloadStudy(s)} title="Descargar">⬇️</button>
+        {/if}
+        <button class="ghost danger" onclick={() => delStudy(s)} title="Eliminar">✕</button>
+      </div>
+    {:else}
+      <p class="empty">Sin estudios. Sube aquí análisis, radiografías o ecografías.</p>
+    {/each}
+  </section>
+
   {#if vitals.length}
     <section class="card list">
       <h3>📈 Mediciones recientes</h3>
@@ -219,6 +277,16 @@
     members={members}
     onclose={() => {
       editing = null;
+      load();
+    }}
+  />
+{/if}
+
+{#if studying}
+  <MedicalStudyModal
+    memberId={member.member_id}
+    onclose={() => {
+      studying = false;
       load();
     }}
   />

@@ -1,12 +1,22 @@
-"""Medical module: appointments + per-member medical record (expediente)."""
+"""Medical module: appointments + per-member medical record (expediente),
+vital signs and scanned studies (stored in Papra)."""
+import unicodedata
 from datetime import date, datetime
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, field_validator
 from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
-from app.models import Appointment, Member, MedicalEntry, MedicalVital, full_name
+from app.models import (
+    Appointment,
+    Member,
+    MedicalEntry,
+    MedicalStudy,
+    MedicalVital,
+    full_name,
+)
+from app.routers import papra as papra_proxy
 from app.routers import push as push_utils
 from app.ws import manager
 
@@ -66,6 +76,15 @@ VITAL_KINDS = {
     "temperatura": {"label": "Temperatura", "unit": "°C", "icon": "🌡️"},
     "pulso": {"label": "Pulso", "unit": "lpm", "icon": "❤️"},
     "saturacion": {"label": "Saturación", "unit": "%", "icon": "🫁"},
+}
+
+STUDY_KINDS = {
+    "analisis": {"label": "Análisis", "icon": "🧪"},
+    "radiografia": {"label": "Radiografía", "icon": "🩻"},
+    "ecografia": {"label": "Ecografía", "icon": "📡"},
+    "resonancia": {"label": "Resonancia", "icon": "🧲"},
+    "tomografia": {"label": "Tomografía", "icon": "🔄"},
+    "otro": {"label": "Otro", "icon": "📄"},
 }
 
 
@@ -136,6 +155,36 @@ def _serialize_vital(v: MedicalVital) -> dict:
         "value2": v.value2,
         "day": v.day.isoformat(),
         "notes": v.notes,
+    }
+
+
+def _slug(text: str) -> str:
+    norm = unicodedata.normalize("NFKD", text)
+    plain = "".join(c for c in norm if not unicodedata.combining(c)).lower()
+    out = []
+    for ch in plain:
+        out.append(ch if ch.isalnum() else "-")
+    return "-".join(part for part in "".join(out).split("-") if part)
+
+
+def _serialize_study(s: MedicalStudy, session: SessionDep) -> dict:
+    member = session.get(Member, s.member_id)
+    meta = STUDY_KINDS.get(s.kind, STUDY_KINDS["otro"])
+    return {
+        "id": s.id,
+        "member_id": s.member_id,
+        "member_name": full_name(member) if member else "?",
+        "member_color": member.color if member else "#64748b",
+        "kind": s.kind,
+        "kind_label": meta["label"],
+        "icon": meta["icon"],
+        "title": s.title,
+        "day": s.day.isoformat() if s.day else None,
+        "provider": s.provider,
+        "notes": s.notes,
+        "filename": s.filename,
+        "papra_id": s.papra_id,
+        "url": f"/api/papra/documents/{s.papra_id}/file" if s.papra_id else "",
     }
 
 
@@ -341,7 +390,7 @@ async def delete_vital(vital_id: int, session: SessionDep, _: CurrentMember) -> 
 @router.get("/overview")
 def overview(session: SessionDep, _: CurrentMember) -> dict:
     """Resumen del expediente por miembro: entradas, medicación activa,
-    próxima cita y última medición de cada signo vital."""
+    próxima cita, estudios y última medición de cada signo vital."""
     members = session.exec(select(Member).order_by(Member.name)).all()
     today = date.today()
     out = []
@@ -370,6 +419,11 @@ def overview(session: SessionDep, _: CurrentMember) -> dict:
             e for e in entries
             if e.kind == "medicacion" and (e.end_date is None or e.end_date >= today)
         ]
+        studies = session.exec(
+            select(MedicalStudy)
+            .where(MedicalStudy.member_id == m.id)
+            .order_by(MedicalStudy.day.desc().nullslast(), MedicalStudy.id.desc())
+        ).all()
         out.append({
             "member_id": m.id,
             "name": full_name(m),
@@ -382,5 +436,94 @@ def overview(session: SessionDep, _: CurrentMember) -> dict:
             "vaccines": len([e for e in entries if e.kind == "vacuna"]),
             "next_appointment": _serialize_appt(next_appt, session) if next_appt else None,
             "latest_vitals": latest_vitals,
+            "studies": len(studies),
+            "last_study": _serialize_study(studies[0], session) if studies else None,
         })
-    return {"members": out, "vital_kinds": VITAL_KINDS}
+    return {"members": out, "vital_kinds": VITAL_KINDS, "study_kinds": STUDY_KINDS}
+
+
+# ---------- Estudios (escaneados a Papra) ----------
+@router.get("/studies")
+def list_studies(
+    session: SessionDep, _: CurrentMember, member_id: int
+) -> list[dict]:
+    rows = session.exec(
+        select(MedicalStudy)
+        .where(MedicalStudy.member_id == member_id)
+        .order_by(MedicalStudy.day.desc().nullslast(), MedicalStudy.id.desc())
+    ).all()
+    return [_serialize_study(s, session) for s in rows]
+
+
+@router.post("/studies")
+async def upload_study(
+    session: SessionDep,
+    member: CurrentMember,
+    file: UploadFile = File(...),
+    member_id: int = Form(...),
+    kind: str = Form("analisis"),
+    title: str = Form(""),
+    day: str = Form(""),
+    provider: str = Form(""),
+    notes: str = Form(""),
+) -> dict:
+    """Sube el estudio a Papra (tags: family, estudio, salud-<miembro>) y guarda
+    los metadatos para listarlo en el expediente."""
+    if kind not in STUDY_KINDS:
+        raise HTTPException(status_code=422, detail="Tipo de estudio inválido")
+    patient = session.get(Member, member_id)
+    if patient is None:
+        raise HTTPException(status_code=404, detail="Miembro no encontrado")
+
+    study_day = None
+    if day.strip():
+        try:
+            study_day = date.fromisoformat(day.strip())
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Fecha inválida")
+
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=422, detail="El archivo está vacío")
+    member_tag = f"salud-{_slug(full_name(patient))}"
+    uploaded = await papra_proxy.upload_bytes(
+        file.filename,
+        data,
+        file.content_type,
+        extra_tags=["estudio", member_tag],
+    )
+
+    study = MedicalStudy(
+        member_id=member_id,
+        kind=kind,
+        title=title.strip() or (file.filename or "Estudio"),
+        day=study_day or date.today(),
+        provider=provider.strip(),
+        notes=notes.strip(),
+        papra_id=uploaded["id"],
+        filename=file.filename or "",
+        created_by=member.id,
+    )
+    session.add(study)
+    session.commit()
+    session.refresh(study)
+    data_out = _serialize_study(study, session)
+    await manager.broadcast("medical.study", data_out)
+    return data_out
+
+
+@router.delete("/studies/{study_id}")
+async def delete_study(study_id: int, session: SessionDep, _: CurrentMember) -> dict:
+    study = session.get(MedicalStudy, study_id)
+    if study is None:
+        raise HTTPException(status_code=404, detail="Estudio no encontrado")
+    if study.papra_id:
+        try:
+            await papra_proxy.delete_bytes(study.papra_id)
+        except HTTPException:
+            # si Papra ya no lo tiene, igual quitamos el registro local
+            pass
+    session.delete(study)
+    session.commit()
+    await manager.broadcast("medical.study", {"id": study_id, "deleted": True})
+    return {"ok": True}
