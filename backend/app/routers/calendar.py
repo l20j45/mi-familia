@@ -28,6 +28,11 @@ def calendar_ics(token: str = Query("")) -> Response:
     start = datetime.combine(today - timedelta(days=60), time.min)
     end = datetime.combine(today + timedelta(days=370), time.max)
 
+    with next(get_session()) as session:
+        rows = session.exec(select(Event)).all()
+        s = session.exec(select(Setting)).first()
+        family_name = s.family_name if s else "Mi Familia"
+
     lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
@@ -37,9 +42,6 @@ def calendar_ics(token: str = Query("")) -> Response:
         "X-WR-TIMEZONE:local",
     ]
     with next(get_session()) as session:
-        rows = session.exec(select(Event)).all()
-        s = session.exec(select(Setting)).first()
-        family_name = s.family_name if s else "Mi Familia"
         for event in rows:
             for occ in _expand(event, start, end, session):
                 dt_start = datetime.fromisoformat(occ["start"])

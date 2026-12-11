@@ -1,5 +1,9 @@
 from contextlib import asynccontextmanager
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
 from fastapi import FastAPI, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -8,7 +12,7 @@ from app.database import DATA_DIR, get_session, init_db
 from app.deps import ws_current_member
 from app.routers import (
     activity, auth, budget, calendar, chat, contacts, debts, documents,
-    events, gallery, home, lists, maintenance, medical, pantry, plan, papra,
+    events, finance, gallery, home, lists, maintenance, medical, pantry, plan, papra,
     push, recipes, search, settings, transcribe,
 )
 from app.ws import manager
@@ -38,6 +42,7 @@ app.include_router(plan.router)
 app.include_router(chat.router)
 app.include_router(gallery.router)
 app.include_router(budget.router)
+app.include_router(finance.router)
 app.include_router(contacts.router)
 app.include_router(documents.router)
 app.include_router(activity.router)

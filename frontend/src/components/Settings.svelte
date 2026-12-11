@@ -247,10 +247,4 @@
   h3 {
     margin: 0 0 0.25rem;
   }
-
-  .ok {
-    color: #4ade80;
-    font-size: 0.9rem;
-    margin: 0;
-  }
 </style>

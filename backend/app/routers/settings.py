@@ -1,10 +1,8 @@
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
-from sqlmodel import select
-
 from app.models import Member, Setting
 from app.ws import manager
 

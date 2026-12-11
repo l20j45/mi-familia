@@ -44,7 +44,7 @@ def _get_model():
 @router.post("")
 def transcribe(
     file: UploadFile = File(...),
-    _: CurrentMember = None,
+    _: CurrentMember = ...,
     language: str = "es",
 ) -> dict:
     ext = Path(file.filename or "").suffix.lower()

@@ -54,8 +54,9 @@ def list_expenses(
     by_member: dict[str, float] = {}
     for e in rows:
         if e.member_id:
-            name = session.get(Member, e.member_id).name
-            by_member[name] = round(by_member.get(name, 0) + e.amount, 2)
+            m = session.get(Member, e.member_id)
+            if m:
+                by_member[m.name] = round(by_member.get(m.name, 0) + e.amount, 2)
 
     return {
         "expenses": [_serialize(e, session) for e in rows],

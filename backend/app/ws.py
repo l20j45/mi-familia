@@ -18,7 +18,7 @@ class ConnectionManager:
     async def broadcast(self, type_: str, payload: dict) -> None:
         message = {"type": type_, "payload": payload}
         dead = []
-        for ws in self.active:
+        for ws in list(self.active):
             try:
                 await ws.send_json(message)
             except Exception:

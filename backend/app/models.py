@@ -231,6 +231,26 @@ class Expense(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class Income(SQLModel, table=True):
+    """Family income: salaries, extras, refunds…"""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    title: str
+    amount: float
+    day: date = Field(index=True)
+    member_id: Optional[int] = Field(default=None, foreign_key="member.id")
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class BudgetLimit(SQLModel, table=True):
+    """Monthly spending limit per category (presupuesto)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    category: str = Field(unique=True)
+    monthly_amount: float
+
+
 class Contact(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     name: str

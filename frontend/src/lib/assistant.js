@@ -98,7 +98,7 @@ function parseWhen(text, base = new Date()) {
   else if (/todos los (lunes|martes|miércoles|miercoles|jueves|viernes|sábados|sabados|domingos)/.test(t)) recurrence = 'weekly';
 
   // who: "para <nombre>" — resolved later against the member list
-  const pm = raw.match(/para\s+([a-záéíóúñ]{3,})\s*$/i);
+  const pm = text.match(/para\s+([a-záéíóúñ]{3,})\s*$/i);
   const forName = pm ? pm[1].toLowerCase() : null;
 
   return { date, time, matched, recurrence, forName };

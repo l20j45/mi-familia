@@ -1,5 +1,5 @@
 <script>
-  import { api } from '../lib/api.svelte.js';
+  import { api, saveSession } from '../lib/api.svelte.js';
 
   let name = $state('');
   let username = $state('');
@@ -32,10 +32,14 @@
           password,
         });
         if (publicInfo.has_members) {
+          // Miembro nuevo: registro exitoso, redirigir a login.
           error = `¡Bienvenido/a, ${res.member.name}! Ya puedes iniciar sesión.`;
           mode = 'login';
           return;
         }
+        // Primer usuario (admin): el token ya está aquí, entrar directamente.
+        saveSession(res.access_token, res.member);
+        return;
       } else {
         await api.login(username.trim(), password);
       }
