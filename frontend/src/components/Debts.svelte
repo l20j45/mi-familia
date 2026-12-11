@@ -1,22 +1,27 @@
 <script>
-  import { api, session, settings, money } from '../lib/api.svelte.js';
+  import { api, money } from '../lib/api.svelte.js';
   import { on } from '../lib/realtime.js';
+  import DebtModal from './DebtModal.svelte';
+  import DebtDetail from './DebtDetail.svelte';
 
   let { members = [] } = $props();
 
-  let data = $state({ debts: [], balances: [] });
-  let showSettled = $state(false);
+  let debts = $state([]);
+  let balances = $state([]);
+  let summary = $state({ pending_total: 0, overdue: 0, due_soon: 0, settled: 0 });
+  let filter = $state('pending'); // pending | settled | all
+  let editing = $state(null); // deuda o {}
+  let detail = $state(null);
   let error = $state('');
-
-  // form
-  let lenderId = $state('');
-  let debtorId = $state('');
-  let amount = $state('');
-  let description = $state('');
 
   async function load() {
     try {
-      data = await api.get('/api/debts');
+      const res = await api.get('/api/debts');
+      debts = res.debts;
+      balances = res.balances;
+      summary = res.summary;
+      // refrescar el detalle abierto con los datos nuevos
+      if (detail) detail = debts.find((d) => d.id === detail.id) ?? null;
     } catch { /* 401 handled globally */ }
   }
 
@@ -28,134 +33,124 @@
     return off;
   });
 
-  async function add(e) {
-    e.preventDefault();
-    error = '';
-    const value = parseFloat(amount.replace(',', '.'));
-    if (!lenderId || !debtorId || !value || value <= 0) {
-      error = 'Elige quién pagó, quién debe y un importe válido.';
-      return;
-    }
-    if (lenderId === debtorId) {
-      error = 'No pueden ser la misma persona.';
-      return;
-    }
-    try {
-      await api.post('/api/debts', {
-        lender_id: Number(lenderId),
-        debtor_id: Number(debtorId),
-        amount: value,
-        description: description.trim(),
-      });
-      lenderId = debtorId = amount = description = '';
-    } catch (err) {
-      error = err.message;
-    }
+  function fmtDate(iso) {
+    return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}` : '';
   }
 
-  async function settle(debt) {
-    try {
-      await api.post(`/api/debts/${debt.id}/settle`);
-    } catch (err) {
-      error = err.message;
-    }
-  }
-
-  async function remove(debt) {
-    try {
-      await api.del(`/api/debts/${debt.id}`);
-    } catch (err) {
-      error = err.message;
-    }
-  }
-
-  const visible = $derived(
-    showSettled ? data.debts : data.debts.filter((d) => !d.settled)
-  );
+  const visible = $derived.by(() => {
+    if (filter === 'pending') return debts.filter((d) => !d.settled);
+    if (filter === 'settled') return debts.filter((d) => d.settled);
+    return debts;
+  });
 </script>
 
-<div class="wrap">
-  <div class="toolbar">
-    <h2>💸 Deudas rápidas</h2>
-    <span class="spacer"></span>
-    <button class:active={showSettled} onclick={() => (showSettled = !showSettled)}>
-      {showSettled ? 'Ver pendientes' : 'Ver liquidadas'}
-    </button>
-  </div>
+{#if detail}
+  <DebtDetail
+    debt={detail}
+    onclose={() => (detail = null)}
+    onedit={(d) => (editing = d)}
+  />
+{:else}
+  <div class="debts">
+    <div class="toolbar">
+      <h2>💸 Deudas</h2>
+      <span class="spacer"></span>
+      <button class="primary" onclick={() => (editing = {})}>+ Deuda</button>
+    </div>
 
-  {#if data.balances.length}
-    <div class="balances">
-      {#each data.balances as b (b.member_id)}
-        <div class="balance" style={`border-color:${b.color}`}>
-          <strong>{b.name}</strong>
-          <span class:pos={b.amount > 0} class:neg={b.amount < 0}>
-            {b.amount > 0 ? 'le deben ' : 'debe '}{money(Math.abs(b.amount))}
-          </span>
-        </div>
+    <div class="summary">
+      <div class="card stat">
+        <span class="label">Pendiente total</span>
+        <strong>{money(summary.pending_total)}</strong>
+      </div>
+      <div class="card stat">
+        <span class="label">Vencidas</span>
+        <strong class:bad={summary.overdue > 0}>{summary.overdue}</strong>
+      </div>
+      <div class="card stat">
+        <span class="label">Vencen esta semana</span>
+        <strong class:amber={summary.due_soon > 0}>{summary.due_soon}</strong>
+      </div>
+      <div class="card stat">
+        <span class="label">Liquidadas</span>
+        <strong>{summary.settled}</strong>
+      </div>
+    </div>
+
+    {#if balances.length}
+      <div class="card balances">
+        <h3>⚖️ Balance por miembro</h3>
+        {#each balances as b (b.member_id)}
+          <div class="row">
+            <span class="dot" style={`background:${b.color}`}></span>
+            <span class="txt">{b.name}</span>
+            <small class="muted" style={b.amount > 0 ? 'color:#22c55e' : 'color:#ef4444'}>
+              {money(Math.abs(b.amount))} {b.amount > 0 ? 'a favor' : 'en deuda'}
+            </small>
+          </div>
+        {/each}
+      </div>
+    {/if}
+
+    <div class="chips">
+      <button class:active={filter === 'pending'} onclick={() => (filter = 'pending')}>Pendientes</button>
+      <button class:active={filter === 'settled'} onclick={() => (filter = 'settled')}>Liquidadas</button>
+      <button class:active={filter === 'all'} onclick={() => (filter = 'all')}>Todas</button>
+    </div>
+
+    {#if error}<p class="error">{error}</p>{/if}
+
+    <div class="grid">
+      {#each visible as d (d.id)}
+        <button class="card debt" onclick={() => (detail = d)}>
+          <div class="head">
+            <span class="dot" style={`background:${d.debtor_color}`}></span>
+            <strong>{d.debtor_name}</strong>
+            <span class="muted">→</span>
+            <span class="dot" style={`background:${d.lender_color}`}></span>
+            <strong>{d.lender_name}</strong>
+            <span class="spacer"></span>
+            {#if d.settled}<span class="chip green">✅</span>{/if}
+          </div>
+          <div class="amount">
+            <strong class:struck={d.settled}>{money(d.remaining)}</strong>
+            <small class="muted">de {money(d.amount)}</small>
+          </div>
+          <div class="progress"><div class="fill" style={`width:${d.pct}%`}></div></div>
+          <div class="meta">
+            <span class="chip">{d.kind_label}</span>
+            {#if d.description}<span class="desc">{d.description}</span>{/if}
+            {#if d.due_date}
+              <span class="chip" class:red={d.overdue} class:amber={d.due_soon}>
+                {d.overdue ? '⚠️' : '📅'} {fmtDate(d.due_date)}
+              </span>
+            {/if}
+            {#if (d.payments ?? []).length}
+              <span class="muted">· {d.payments.length} abono{d.payments.length === 1 ? '' : 's'}</span>
+            {/if}
+          </div>
+        </button>
+      {:else}
+        <p class="empty">
+          {filter === 'pending'
+            ? 'Sin deudas pendientes — todos a mano 🎉'
+            : 'Nada por aquí.'}
+        </p>
       {/each}
     </div>
-  {/if}
-
-  <form class="card add" onsubmit={add}>
-    <label>
-      Pagó
-      <select bind:value={lenderId}>
-        <option value="">—</option>
-        {#each members as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
-      </select>
-    </label>
-    <span class="arrow">→ debe a →</span>
-    <label>
-      Debe
-      <select bind:value={debtorId}>
-        <option value="">—</option>
-        {#each members as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
-      </select>
-    </label>
-    <label>
-      Importe
-      <input type="text" inputmode="decimal" placeholder="0,00" bind:value={amount} />
-    </label>
-    <label class="wide">
-      Concepto
-      <input type="text" placeholder="Cena del sábado" bind:value={description} />
-    </label>
-    <button class="primary" type="submit">+ Añadir</button>
-  </form>
-
-  {#if error}<p class="error">{error}</p>{/if}
-
-  <div class="list card">
-    {#each visible as debt (debt.id)}
-      <div class="row" class:settled={debt.settled}>
-        <span class="dot" style={`background:${debt.lender_color}`} title={debt.lender_name}></span>
-        <span class="arrow-mini">→</span>
-        <span class="dot" style={`background:${debt.debtor_color}`} title={debt.debtor_name}></span>
-        <span class="text">
-          <strong>{debt.debtor_name}</strong> debe {money(debt.amount)} a <strong>{debt.lender_name}</strong>
-          {#if debt.description}<small> · {debt.description}</small>{/if}
-        </span>
-        {#if !debt.settled}
-          <button class="ghost ok-btn" onclick={() => settle(debt)} title="Marcar como pagada">✔️</button>
-        {:else}
-          <span class="badge">liquidad</span>
-        {/if}
-        <button class="ghost danger" onclick={() => remove(debt)}>🗑️</button>
-      </div>
-    {:else}
-      <p class="empty">
-        {showSettled ? 'No hay deudas liquidadas.' : 'Sin deudas pendientes — todos a mano 🎉'}
-      </p>
-    {/each}
   </div>
-</div>
+{/if}
+
+{#if editing}
+  <DebtModal debt={editing} {members} onclose={() => (editing = null)} />
+{/if}
 
 <style>
-  .wrap {
+  .debts {
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
-    max-width: 760px;
+    max-width: 900px;
   }
 
   .toolbar {
@@ -172,106 +167,175 @@
     flex: 1;
   }
 
-  .toolbar button.active {
-    background: var(--primary);
-    border-color: var(--primary);
-    color: #fff;
-  }
-
-  .balances {
-    display: flex;
+  .summary {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
     gap: 0.6rem;
-    flex-wrap: wrap;
   }
-
-  .balance {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-left-width: 5px;
-    border-radius: 12px;
-    padding: 0.5rem 0.9rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.1rem;
-    font-size: 0.9rem;
-  }
-
-  .pos { color: #4ade80; }
-  .neg { color: #f87171; }
 
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 14px;
-    padding: 0.9rem 1rem;
+    padding: 0.8rem 0.9rem;
   }
 
-  .add {
-    display: flex;
-    align-items: end;
-    gap: 0.6rem;
-    flex-wrap: wrap;
-  }
-
-  .add label {
+  .stat {
     display: flex;
     flex-direction: column;
-    gap: 0.3rem;
-    font-size: 0.8rem;
+    gap: 0.15rem;
   }
 
-  .add .wide { flex: 1; min-width: 140px; }
-
-  .arrow {
+  .stat .label {
+    font-size: 0.75rem;
     color: var(--muted);
-    font-size: 0.8rem;
-    padding-bottom: 0.55rem;
-    white-space: nowrap;
   }
 
-  .list {
-    display: flex;
-    flex-direction: column;
+  .stat strong {
+    font-size: 1.2rem;
   }
 
-  .row {
+  .bad { color: #ef4444; }
+  .amber { color: #facc15; }
+
+  .balances h3 {
+    margin: 0 0 0.4rem;
+    font-size: 0.95rem;
+  }
+
+  .balances .row {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    padding: 0.45rem 0.25rem;
-    border-bottom: 1px solid var(--border);
+    padding: 0.2rem 0;
+    font-size: 0.88rem;
   }
 
-  .row:last-child { border-bottom: none; }
-
-  .row.settled { opacity: 0.55; }
+  .balances .txt {
+    flex: 1;
+  }
 
   .dot {
-    width: 12px;
-    height: 12px;
+    width: 0.65rem;
+    height: 0.65rem;
     border-radius: 50%;
     flex-shrink: 0;
   }
 
-  .arrow-mini { color: var(--muted); }
+  .chips {
+    display: flex;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+  }
 
-  .text { flex: 1; min-width: 0; }
+  .chips button.active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+  }
 
-  .text small { color: var(--muted); }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 0.6rem;
+  }
 
-  .ok-btn { color: #4ade80; }
+  .debt {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    text-align: left;
+    cursor: pointer;
+  }
 
-  .badge {
-    font-size: 0.72rem;
-    background: var(--surface-2);
+  .debt:hover {
+    border-color: var(--primary);
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.9rem;
+    flex-wrap: wrap;
+  }
+
+  .amount {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+  }
+
+  .amount strong {
+    font-size: 1.25rem;
+  }
+
+  .struck {
+    text-decoration: line-through;
     color: var(--muted);
-    padding: 0.15rem 0.5rem;
+  }
+
+  .progress {
+    background: var(--surface-2);
     border-radius: 999px;
+    height: 0.45rem;
+    overflow: hidden;
+  }
+
+  .fill {
+    height: 100%;
+    background: var(--primary);
+    border-radius: 999px;
+  }
+
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+  }
+
+  .chip {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    border-radius: 999px;
+    padding: 0 0.45rem;
+    font-size: 0.72rem;
+  }
+
+  .chip.red { background: rgb(239 68 68 / 0.15); border-color: #ef4444; color: #ef4444; }
+  .chip.amber { background: rgb(250 204 21 / 0.15); border-color: #facc15; color: #facc15; }
+  .chip.green { background: rgb(34 197 94 / 0.15); border-color: #22c55e; color: #22c55e; }
+
+  .desc {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 10rem;
+  }
+
+  .muted {
+    color: var(--muted);
+    font-size: 0.78rem;
   }
 
   .empty {
     color: var(--muted);
+    font-size: 0.9rem;
+    grid-column: 1 / -1;
     text-align: center;
-    margin: 0.5rem 0;
+    margin: 1.5rem 0;
+  }
+
+  .error {
+    color: #ef4444;
+    font-size: 0.88rem;
+  }
+
+  @media (max-width: 720px) {
+    .summary {
+      grid-template-columns: repeat(2, 1fr);
+    }
   }
 </style>

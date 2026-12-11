@@ -47,15 +47,31 @@ class PantryItem(SQLModel, table=True):
 
 
 class Debt(SQLModel, table=True):
-    """Quick IOUs between members: lender paid, debtor owes."""
+    """IOUs between members: lender paid, debtor owes. Supports partial
+    payments, due dates and a kind (family, loan, card, service)."""
 
     id: Optional[int] = Field(default=None, primary_key=True)
     lender_id: int = Field(foreign_key="member.id")
     debtor_id: int = Field(foreign_key="member.id")
     amount: float
     description: str = ""
+    kind: str = "familiar"  # familiar | prestamo | tarjeta | servicio
+    notes: str = ""
+    due_date: Optional[date] = None
     settled: bool = False
     day: date = Field(default_factory=date.today)
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class DebtPayment(SQLModel, table=True):
+    """Partial payment (abono) against a debt."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    debt_id: int = Field(index=True, foreign_key="debt.id")
+    amount: float
+    day: date = Field(default_factory=date.today)
+    notes: str = ""
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
 

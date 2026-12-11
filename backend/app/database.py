@@ -71,6 +71,16 @@ def _migrate() -> None:
             }.items():
                 if col not in home_cols:
                     conn.exec_driver_sql(f"ALTER TABLE homeitem ADD COLUMN {col} {sqltype}")
+        # deuda: tipo, notas y vencimiento (instalaciones existentes)
+        debt_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(debt)")}
+        if debt_cols:
+            for col, sqltype in {
+                "kind": "VARCHAR DEFAULT 'familiar'",
+                "notes": "VARCHAR DEFAULT ''",
+                "due_date": "DATE",
+            }.items():
+                if col not in debt_cols:
+                    conn.exec_driver_sql(f"ALTER TABLE debt ADD COLUMN {col} {sqltype}")
         conn.commit()
 
 
