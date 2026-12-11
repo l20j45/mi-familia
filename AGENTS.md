@@ -48,6 +48,10 @@ docker-compose.yml
 ## Comandos
 
 ```bash
+# Windows (doble clic)
+dev.bat            # arranca API (8000) + web (5173) y abre el navegador
+stop.bat           # para ambos (mata el arbol de uvicorn/vite)
+
 # Backend (Windows; backend/.env carga PAPRA_* y SECRET_KEY)
 cd backend &amp;&amp; uvicorn app.main:app --reload --env-file .env
 

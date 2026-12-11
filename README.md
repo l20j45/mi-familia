@@ -108,6 +108,10 @@ AGENTS.md         guía para agentes IA que trabajen en el repo
 
 ## Desarrollo local
 
+**Windows, lo rápido:** doble clic en `dev.bat` — prepara el entorno si falta,
+libera los puertos 8000/5173, arranca API y web en dos ventanas y abre el
+navegador. Para parar: `stop.bat`.
+
 ```bash
 # Terminal 1 — backend (backend/.env con SECRET_KEY, PAPRA_URL, PAPRA_API_KEY)
 cd backend
