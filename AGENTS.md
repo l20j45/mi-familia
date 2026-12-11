@@ -108,7 +108,7 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   dinámicas + conversión a tarea/calendario, chat familiar + privado, galería,
   finanzas (gastos, ingresos, límites por categoría, balance, anual), deudas con
   abonos parciales, despensa, salud (citas, expediente con dosis/pauta/fin,
-  signos vitales con gráficas), casa con mini-perfiles por categoría
+  signos vitales con gráficas, estudios escaneados a Papra), casa con mini-perfiles por categoría
   (vehículos/inventario/suscripciones/pólizas/mascotas), mantenimiento con
   historial y costes, contactos, documentos en Papra, buscador global (incluye
   Papra FTS), muro con widgets configurables, asistente de voz, PWA Android

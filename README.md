@@ -40,8 +40,10 @@ desde Android (PWA instalable con Share Target) y desde el navegador.
 ### Fase 5 — Vida familiar
 - **Muro de actividad** (dashboard) estilo red social, con barra lateral de widgets
 - **Salud 🩺**: citas médicas, **expediente por persona** (alergias, condiciones,
-  medicación con dosis/pauta/fin y vacunas) y **signos vitales** (peso, talla,
-  presión, glucosa, temperatura, pulso, saturación) con gráficas y mini-perfil
+  medicación con dosis/pauta/fin y vacunas), **signos vitales** (peso, talla,
+  presión, glucosa, temperatura, pulso, saturación) con gráficas y mini-perfil, y
+  **estudios** (análisis, radiografías, ecografías…) escaneados a Papra con OCR,
+  etiquetados por miembro (`family` + `estudio` + `salud-<miembro>`)
 - **Perfil de usuario** con foto recortada
 
 ### Fase 6 — CRM del hogar
