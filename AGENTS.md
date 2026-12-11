@@ -52,10 +52,11 @@ docker-compose.yml
 cd backend &amp;&amp; uvicorn app.main:app --reload --env-file .env
 
 # Frontend
-cd frontend &amp;&amp; npm run dev        # http://localhost:5173 → proxy /api → 8000
+cd frontend &amp;&amp; pnpm dev        # http://localhost:5173 → proxy /api → 8000
 
 # Verificación rápida
-cd frontend &amp;&amp; npm run build       # debe compilar sin errores
+cd frontend &amp;&amp; pnpm build       # debe compilar sin errores
+cd frontend &amp;&amp; pnpm check       # svelte-check: 0 errores (detecta nombres no declarados)
 python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script)
 ```
 

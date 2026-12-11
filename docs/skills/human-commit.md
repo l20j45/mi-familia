@@ -19,7 +19,8 @@ por archivo, no un commit gigante al final del día.
 
 1. **Verificar antes de commitear** (lo que aplique al proyecto):
    ```bash
-   cd frontend && npm run build
+   cd frontend && pnpm build
+   cd frontend && pnpm check   # svelte-check: 0 errores (detecta nombres no declarados)
    cd backend && .venv/Scripts/python -c "from app.main import app; print(len(app.routes))"
    ```
    Si hay tests o smoke tests, correrlos. Build roto = no hay commit.

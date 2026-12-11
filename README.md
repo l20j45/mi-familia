@@ -108,8 +108,8 @@ uvicorn app.main:app --reload            # http://localhost:8000
 
 # Terminal 2 — frontend
 cd frontend
-npm install
-npm run dev                              # http://localhost:5173 (proxyea /api al 8000)
+pnpm install
+pnpm dev                              # http://localhost:5173 (proxyea /api al 8000)
 ```
 
 Abre http://localhost:5173, registra el primer usuario (será el admin) y añade miembros.

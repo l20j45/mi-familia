@@ -82,7 +82,7 @@
     if (next < new Date(today.getFullYear(), today.getMonth(), today.getDate())) {
       next = new Date(today.getFullYear() + 1, m - 1, d);
     }
-    const days = Math.round((next - new Date(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000);
+    const days = Math.round((next.getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86400000);
     return { date: next, days, turning: next.getFullYear() - Number(member.birthday.slice(0, 4)) };
   }
 

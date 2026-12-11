@@ -67,7 +67,7 @@
     if (!item.day_expires) return null;
     const label = EXPIRY_LABELS[item.category];
     if (!label) return null;
-    const days = Math.round((new Date(item.day_expires) - new Date()) / 86400000);
+    const days = Math.round((new Date(item.day_expires).getTime() - Date.now()) / 86400000);
     if (days < 0) return { cls: 'red', text: `${label}: ¡vencido!` };
     if (days <= 30) return { cls: 'amber', text: `${label}: en ${days} día${days === 1 ? '' : 's'}` };
     return { cls: '', text: `${label}: ${fmtDate(item.day_expires)}` };

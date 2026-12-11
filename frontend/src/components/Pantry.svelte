@@ -40,7 +40,7 @@
 
   function expiryState(item) {
     if (!item.expires) return null;
-    const days = Math.round((new Date(item.expires) - new Date()) / 86400000);
+    const days = Math.round((new Date(item.expires).getTime() - Date.now()) / 86400000);
     if (days < 0) return { cls: 'expired', label: '¡Caducado!' };
     if (days <= 3) return { cls: 'soon', label: days === 0 ? '¡Hoy!' : `${days}d` };
     return null;

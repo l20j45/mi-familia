@@ -186,7 +186,7 @@
     }
     return {
       days: Math.round(
-        (next - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000
+        (next.getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86400000
       ),
     };
   }

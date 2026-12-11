@@ -18,7 +18,7 @@
   let theme = $state(settings.theme);
   let allowRegistration = $state(settings.allow_registration ?? false);
   let error = $state('');
-  let saved = $state(false);
+  let saved = $state('');
   let busy = $state(false);
   let pushState = $state(Notification.permission);
   let pushBusy = $state(false);
