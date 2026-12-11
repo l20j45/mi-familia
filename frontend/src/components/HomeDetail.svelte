@@ -116,12 +116,12 @@
   </nav>
 
   <form class="card add" onsubmit={add}>
-    <input type="text" placeholder={tab === 'servicio' ? 'Cambio de aceite, llantas…' : tab === 'multa' ? 'Multa y folio…' : tab === 'vacuna' ? 'Rabia, sextuple…' : 'Descripción…'} bind:value={rTitle} required />
+    <input aria-label="Descripción del registro" type="text" placeholder={tab === 'servicio' ? 'Cambio de aceite, llantas…' : tab === 'multa' ? 'Multa y folio…' : tab === 'vacuna' ? 'Rabia, sextuple…' : 'Descripción…'} bind:value={rTitle} required />
     <div class="row">
       <input type="date" bind:value={rDay} />
-      <input type="text" inputmode="decimal" placeholder="Costo (opcional)" bind:value={rAmount} />
+      <input type="text" inputmode="decimal" placeholder="Costo (opcional)" aria-label="Costo (opcional)" bind:value={rAmount} />
     </div>
-    <input type="text" placeholder="Notas (taller, médico, lote…)" bind:value={rNotes} />
+    <input type="text" placeholder="Notas (taller, médico, lote…)" aria-label="Notas (taller, médico, lote…)" bind:value={rNotes} />
     <button class="primary" type="submit" disabled={busy}>+ Agregar a {kindLabel[tab]}</button>
   </form>
 

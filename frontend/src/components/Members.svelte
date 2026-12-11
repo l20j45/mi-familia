@@ -154,7 +154,7 @@
         </label>
         <label>
           Apellidos
-          <input type="text" bind:value={myLastName} placeholder="Opcional" />
+          <input type="text" bind:value={myLastName} placeholder="Opcional" aria-label="Opcional" />
         </label>
       </div>
       <div class="profile-actions">
@@ -214,8 +214,8 @@
     <form class="add card" onsubmit={addMember}>
       <h3>Añadir miembro</h3>
       <div class="fields">
-        <label>Nombre <input type="text" bind:value={name} required placeholder="Ej. Marta" /></label>
-        <label>Usuario <input type="text" bind:value={username} required placeholder="martita" /></label>
+        <label>Nombre <input type="text" bind:value={name} required placeholder="Ej. Marta" aria-label="Ej. Marta" /></label>
+        <label>Usuario <input type="text" bind:value={username} required placeholder="martita" aria-label="martita" /></label>
         <label>Contraseña <input type="password" bind:value={password} required minlength="4" /></label>
       </div>
       {#if error}<p class="error">{error}</p>{/if}
@@ -306,9 +306,8 @@
   }
 
   .admin-badge {
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    font-size: 0.72rem;
+    letter-spacing: 0;
     background: var(--bg);
     color: var(--muted);
     padding: 0.2rem 0.5rem;

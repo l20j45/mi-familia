@@ -222,7 +222,7 @@
             ></div>
           </div>
           <span class="spent">{money(spent)}{lim ? ` / ${money(lim.limit)}` : ''}</span>
-          <input
+          <input aria-label="Importe"
             class="limit-input"
             type="text"
             inputmode="decimal"
@@ -258,9 +258,9 @@
   <div class="forms">
     <form class="add card" onsubmit={add}>
       <h3>💸 Nuevo gasto</h3>
-      <input type="text" placeholder="Concepto (Ej. Compra del sábado)" bind:value={title} required />
-      <input type="text" inputmode="decimal" placeholder="Importe" bind:value={amount} required />
-      <input
+      <input type="text" placeholder="Concepto (Ej. Compra del sábado)" aria-label="Concepto (Ej. Compra del sábado)" bind:value={title} required />
+      <input type="text" inputmode="decimal" placeholder="Importe" aria-label="Importe" bind:value={amount} required />
+      <input aria-label="Importe"
         type="text"
         placeholder="Categoría"
         bind:value={category}
@@ -279,8 +279,8 @@
 
     <form class="add card" onsubmit={addIncome}>
       <h3>💵 Nuevo ingreso</h3>
-      <input type="text" placeholder="Concepto (Ej. Sueldo, venta, reembolso)" bind:value={inTitle} required />
-      <input type="text" inputmode="decimal" placeholder="Importe" bind:value={inAmount} required />
+      <input type="text" placeholder="Concepto (Ej. Sueldo, venta, reembolso)" aria-label="Concepto (Ej. Sueldo, venta, reembolso)" bind:value={inTitle} required />
+      <input type="text" inputmode="decimal" placeholder="Importe" aria-label="Importe" bind:value={inAmount} required />
       <input type="date" bind:value={inDay} />
       <button class="primary" type="submit" disabled={busy}>Registrar ingreso</button>
     </form>

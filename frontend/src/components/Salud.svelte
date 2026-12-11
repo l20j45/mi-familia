@@ -255,7 +255,7 @@
 
       <form class="card add" onsubmit={addVital}>
         <div class="row">
-          <input
+          <input aria-label="Valor de la medición"
             type="text"
             inputmode="decimal"
             placeholder={vitalKindMeta.two ? 'Sistólica' : `Valor (${vitalKindMeta.unit})`}
@@ -263,11 +263,11 @@
             required
           />
           {#if vitalKindMeta.two}
-            <input type="text" inputmode="decimal" placeholder="Diastólica" bind:value={vitalValue2} />
+            <input type="text" inputmode="decimal" placeholder="Diastólica" aria-label="Diastólica" bind:value={vitalValue2} />
           {/if}
           <input type="date" bind:value={vitalDay} />
         </div>
-        <input type="text" placeholder="Nota (opcional)" bind:value={vitalNotes} />
+        <input type="text" placeholder="Nota (opcional)" aria-label="Nota (opcional)" bind:value={vitalNotes} />
         <button class="primary" type="submit" disabled={busy}>Registrar medición</button>
       </form>
 

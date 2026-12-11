@@ -129,8 +129,8 @@
     {/if}
     <span class="spacer"></span>
     {#if uploading}<span class="muted">Subiendo…</span>{/if}
-    <input type="text" class="search" placeholder="Buscar…" bind:value={query} />
-    <input type="text" class="tag-input" placeholder="Etiqueta" bind:value={uploadTag} list="tag-list" />
+    <input type="text" class="search" placeholder="Buscar…" aria-label="Buscar…" bind:value={query} />
+    <input type="text" class="tag-input" placeholder="Etiqueta" aria-label="Etiqueta" bind:value={uploadTag} list="tag-list" />
     <datalist id="tag-list">
       {#each allTags as t}<option value={t} />{/each}
     </datalist>

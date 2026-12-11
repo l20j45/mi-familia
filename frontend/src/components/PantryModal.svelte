@@ -39,11 +39,12 @@
   }
 </script>
 
-<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+<!-- unslop-anything-ignore clickable-div -->
+<div class="overlay" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
   <form class="modal" onsubmit={save}>
     <h3>{item?.id ? 'Editar producto' : 'Nuevo producto'}</h3>
 
-    <input type="text" placeholder="Nombre (Ej. Guisantes congelados)" bind:value={name} required />
+    <input type="text" placeholder="Nombre (Ej. Guisantes congelados)" aria-label="Nombre (Ej. Guisantes congelados)" bind:value={name} required />
 
     <div class="row">
       <label>
@@ -54,7 +55,7 @@
       </label>
       <label>
         Cantidad
-        <input type="text" placeholder="2 bolsas" bind:value={quantity} />
+        <input type="text" placeholder="2 bolsas" aria-label="2 bolsas" bind:value={quantity} />
       </label>
     </div>
 

@@ -116,7 +116,7 @@
 </script>
 
 <div class="wrap">
-  <h2>⚙️ Ajustes</h2>
+  <h2>Ajustes</h2>
 
   <form class="card" onsubmit={save}>
     <label>
@@ -169,7 +169,7 @@
   </form>
 
   <form class="card" onsubmit={(e) => { e.preventDefault(); copyIcs(); }}>
-    <h3>📅 Calendario en tu móvil</h3>
+    <h3>Calendario en tu móvil</h3>
     <p class="hint">
       Suscribe este enlace en Google Calendar / Apple Calendar / Outlook y tu
       calendario familiar aparecerá en el móvil, con eventos y repeticiones.
@@ -179,7 +179,7 @@
   </form>
 
   <div class="card">
-    <h3>🔔 Notificaciones push</h3>
+    <h3>Notificaciones push</h3>
     <p class="hint">
       Avisos en este dispositivo cuando alguien publique en el muro, añada
       eventos, suba fotos o registre gastos.

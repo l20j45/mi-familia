@@ -39,16 +39,17 @@
   }
 </script>
 
-<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+<!-- unslop-anything-ignore clickable-div -->
+<div class="overlay" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
   <form class="modal" onsubmit={save}>
     <h3>{contact?.id ? 'Editar contacto' : 'Nuevo contacto'}</h3>
 
-    <input type="text" placeholder="Nombre" bind:value={name} required />
-    <input type="text" placeholder="Relación (abuela, canguro, pediatra…)" bind:value={relation} />
-    <input type="tel" placeholder="Teléfono" bind:value={phone} />
-    <input type="email" placeholder="Email" bind:value={email} />
-    <input type="text" placeholder="Dirección" bind:value={address} />
-    <textarea rows="2" placeholder="Notas" bind:value={notes}></textarea>
+    <input type="text" placeholder="Nombre" aria-label="Nombre" bind:value={name} required />
+    <input type="text" placeholder="Relación (abuela, canguro, pediatra…)" aria-label="Relación (abuela, canguro, pediatra…)" bind:value={relation} />
+    <input type="tel" placeholder="Teléfono" aria-label="Teléfono" bind:value={phone} />
+    <input type="email" placeholder="Email" aria-label="Email" bind:value={email} />
+    <input type="text" placeholder="Dirección" aria-label="Dirección" bind:value={address} />
+    <textarea rows="2" placeholder="Notas" aria-label="Notas" bind:value={notes}></textarea>
 
     {#if error}<p class="error">{error}</p>{/if}
 

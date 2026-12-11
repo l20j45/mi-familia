@@ -69,7 +69,7 @@
     {#if mode === 'register'}
       <label>
         Nombre
-        <input type="text" bind:value={name} placeholder="Ej. Marta" required />
+        <input type="text" bind:value={name} placeholder="Ej. Marta" aria-label="Ej. Marta" required />
       </label>
     {/if}
 

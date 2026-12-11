@@ -56,9 +56,10 @@
   }
 </script>
 
-<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+<!-- unslop-anything-ignore clickable-div -->
+<div class="overlay" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
   <div class="panel">
-    <input
+    <input aria-label="Buscar"
       bind:this={inputEl}
       bind:value={q}
       oninput={oninput}

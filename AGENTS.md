@@ -154,11 +154,14 @@ Without the server, run `graphicle context "<question>"` in a terminal.
 - **human-commit** — commit por cada iteración terminada: verificar build,
   revisar `git status`, mensaje en español con asunto imperativo, sin rastro de
   IA, push y confirmación.
-- **unslop** — rediseño de UI para que deje de parecer generada por IA: auditoría
-  de señales, dirección y pases de espaciado, color, iconos, copy, tipografía y
-  layout. Skill de Damir Sokolovsky (@heydamir), CC BY 4.0,
-  https://github.com/heydamir/unslop. Instalada en
-  `~/.config/opencode/skills/unslop/`.
+- **unslop-anything** — detector determinista (45 reglas, sin modelo) y revisión
+  de UI: botones movidos, features de IA en medio, números que mienten, emojis
+  como iconos, divs clicables, foco eliminado. Skill de Erkam Yaman, MIT,
+  https://github.com/erkamyaman/unslop-anything. Instalada en
+  `~/.config/opencode/skills/unslop-anything/`.
+  - Escanear: `node ~/.config/opencode/skills/unslop-anything/scripts/detect.js frontend/src`
+  - Decisiones aceptadas (emojis de contenido, puntos de miembro, overlays) en
+    `.unslop-anything/chart.md`.
 
 ## Dirección visual del proyecto
 

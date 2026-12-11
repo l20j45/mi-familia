@@ -48,11 +48,12 @@
   }
 </script>
 
-<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+<!-- unslop-anything-ignore clickable-div -->
+<div class="overlay" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
   <form class="modal" onsubmit={save}>
     <h3>{recipe?.id ? 'Editar receta' : 'Nueva receta'}</h3>
 
-    <input type="text" placeholder="Título (Ej. Pasta boloñesa)" bind:value={title} required />
+    <input type="text" placeholder="Título (Ej. Pasta boloñesa)" aria-label="Título (Ej. Pasta boloñesa)" bind:value={title} required />
 
     <label>
       Ingredientes (uno por línea)
@@ -61,7 +62,7 @@
 
     <label>
       Preparación
-      <textarea rows="4" placeholder="Pasos de la receta…" bind:value={steps}></textarea>
+      <textarea rows="4" placeholder="Pasos de la receta…" aria-label="Pasos de la receta…" bind:value={steps}></textarea>
     </label>
 
     {#if error}<p class="error">{error}</p>{/if}

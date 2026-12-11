@@ -60,11 +60,12 @@
   }
 </script>
 
-<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+<!-- unslop-anything-ignore clickable-div -->
+<div class="overlay" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
   <form class="modal" onsubmit={save}>
     <h3>{event ? 'Editar evento' : 'Nuevo evento'}</h3>
 
-    <input type="text" placeholder="Título" bind:value={title} required />
+    <input type="text" placeholder="Título" aria-label="Título" bind:value={title} required />
 
     <label class="check">
       <input type="checkbox" bind:checked={allDay} />
@@ -105,7 +106,7 @@
       </select>
     </label>
 
-    <textarea rows="2" placeholder="Notas (opcional)" bind:value={notes}></textarea>
+    <textarea rows="2" placeholder="Notas (opcional)" aria-label="Notas (opcional)" bind:value={notes}></textarea>
 
     {#if event?.recurrence}
       <p class="hint">🔁 Evento repetitivo: los cambios y borrados afectan a todas las repeticiones.</p>

@@ -64,7 +64,8 @@
   }
 </script>
 
-<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+<!-- unslop-anything-ignore clickable-div -->
+<div class="overlay" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
   <form class="modal" onsubmit={save}>
     <h3>{entry?.id ? 'Editar entrada' : 'Nueva entrada del expediente'}</h3>
 
@@ -82,18 +83,18 @@
       </select>
     </label>
 
-    <input type="text" placeholder="Título (Ej. Penicilina, Asma leve)" bind:value={title} required />
-    <textarea rows="2" placeholder="Detalles (reacción, indicaciones, notas…)" bind:value={detail}></textarea>
+    <input type="text" placeholder="Título (Ej. Penicilina, Asma leve)" aria-label="Título (Ej. Penicilina, Asma leve)" bind:value={title} required />
+    <textarea rows="2" placeholder="Detalles (reacción, indicaciones, notas…)" aria-label="Detalles (reacción, indicaciones, notas…)" bind:value={detail}></textarea>
 
     {#if showMedFields}
       <div class="row">
         <label>
           Dosis
-          <input type="text" placeholder="Ej. 500 mg" bind:value={dose} />
+          <input type="text" placeholder="Ej. 500 mg" aria-label="Ej. 500 mg" bind:value={dose} />
         </label>
         <label>
           Pauta
-          <input type="text" placeholder="Ej. cada 8 h" bind:value={frequency} />
+          <input type="text" placeholder="Ej. cada 8 h" aria-label="Ej. cada 8 h" bind:value={frequency} />
         </label>
       </div>
       <label>

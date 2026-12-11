@@ -116,10 +116,10 @@
     <form class="card add" onsubmit={addPayment}>
       <h3>💸 Registrar abono</h3>
       <div class="row">
-        <input type="text" inputmode="decimal" placeholder="Importe" bind:value={payAmount} required />
+        <input type="text" inputmode="decimal" placeholder="Importe" aria-label="Importe" bind:value={payAmount} required />
         <input type="date" bind:value={payDay} />
       </div>
-      <input type="text" placeholder="Nota (opcional)" bind:value={payNotes} />
+      <input type="text" placeholder="Nota (opcional)" aria-label="Nota (opcional)" bind:value={payNotes} />
       <button class="primary" type="submit" disabled={busy}>Añadir abono</button>
     </form>
   {/if}

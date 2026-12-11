@@ -101,9 +101,9 @@
     <h3>✅ Registrar que se hizo</h3>
     <div class="row">
       <input type="date" bind:value={doneDay} />
-      <input type="text" inputmode="decimal" placeholder="Coste (opcional)" bind:value={doneCost} />
+      <input type="text" inputmode="decimal" placeholder="Coste (opcional)" aria-label="Coste (opcional)" bind:value={doneCost} />
     </div>
-    <input type="text" placeholder="Notas (qué se cambió, taller…)" bind:value={doneNotes} />
+    <input type="text" placeholder="Notas (qué se cambió, taller…)" aria-label="Notas (qué se cambió, taller…)" bind:value={doneNotes} />
     <button class="primary" type="submit" disabled={busy}>Registrar y reprogramar</button>
   </form>
 

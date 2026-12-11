@@ -342,7 +342,7 @@ export async function executeIntent(intent, text, lists, members = []) {
       day: todayIso,
       member_id: null,
     });
-    return `💰 Gasto registrado: ${intent.title} (${intent.amount}) — ${intent.category}`;
+    return `Gasto registrado: ${intent.title} (${intent.amount}) — ${intent.category}`;
   }
 
   if (intent.type === 'list') {
@@ -358,13 +358,13 @@ export async function executeIntent(intent, text, lists, members = []) {
       text: intent.text,
       member_id: member?.id ?? null,
     });
-    return `🛒 Añadido a ${target.name}${member ? ` (para ${member.name})` : ''}: ${intent.text}`;
+    return `Añadido a ${target.name}${member ? ` (para ${member.name})` : ''}: ${intent.text}`;
   }
 
   if (intent.type === 'debt') {
     const other = resolveMember(members, intent.otherName);
     if (!other) {
-      return `⚠️ No encontré a ningún miembro llamado "${intent.otherName}"`;
+      return `No encontré a ningún miembro llamado "${intent.otherName}"`;
     }
     const [lender, debtor] = intent.iOwe ? [other, session.member] : [session.member, other];
     await api.post('/api/debts', {
@@ -375,8 +375,8 @@ export async function executeIntent(intent, text, lists, members = []) {
       day: todayIso,
     });
     return intent.iOwe
-      ? `💸 Anotado: le debes ${intent.amount} a ${other.name}`
-      : `💵 Anotado: ${other.name} te debe ${intent.amount}`;
+      ? `Anotado: le debes ${intent.amount} a ${other.name}`
+      : `Anotado: ${other.name} te debe ${intent.amount}`;
   }
 
   if (intent.type === 'pantry') {
@@ -386,7 +386,7 @@ export async function executeIntent(intent, text, lists, members = []) {
       quantity: intent.quantity,
       expires: null,
     });
-    return `🥫 Despensa: ${intent.name}${intent.quantity ? ` (${intent.quantity})` : ''} — ${intent.location}`;
+    return `Despensa: ${intent.name}${intent.quantity ? ` (${intent.quantity})` : ''} — ${intent.location}`;
   }
 
   if (intent.type === 'record') {
@@ -398,7 +398,7 @@ export async function executeIntent(intent, text, lists, members = []) {
       detail: intent.detail,
       day: todayIso,
     });
-    return `🩺 Añadido al expediente de ${member.name}: ${intent.title}`;
+    return `Añadido al expediente de ${member.name}: ${intent.title}`;
   }
 
   if (intent.type === 'event') {
@@ -415,7 +415,7 @@ export async function executeIntent(intent, text, lists, members = []) {
       member_id: null,
       recurrence: intent.recurrence ?? '',
     });
-    return `📅 Evento creado: ${intent.title} — ${dateIso}${time ? ` ${time}` : ' (todo el día)'}${intent.recurrence ? ` (se repite)` : ''}`;
+    return `Evento creado: ${intent.title} — ${dateIso}${time ? ` ${time}` : ' (todo el día)'}${intent.recurrence ? ` (se repite)` : ''}`;
   }
 
   if (intent.type === 'appointment') {
@@ -430,7 +430,7 @@ export async function executeIntent(intent, text, lists, members = []) {
       at: `${dateIso}T${time}`,
       status: 'scheduled',
     });
-    return `🩺 Cita médica creada para ${member.name}: ${intent.title} — ${dateIso} ${time}`;
+    return `Cita médica creada para ${member.name}: ${intent.title} — ${dateIso} ${time}`;
   }
 
   return null;

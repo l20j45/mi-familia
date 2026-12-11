@@ -54,7 +54,8 @@
   }
 </script>
 
-<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+<!-- unslop-anything-ignore clickable-div -->
+<div class="overlay" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
   <form class="modal" onsubmit={save}>
     <h3>🔬 Nuevo estudio</h3>
     <p class="hint">Se guarda en Papra con OCR, así que luego puedes buscarlo por su contenido.</p>
@@ -77,7 +78,7 @@
       onchange={pick}
     />
 
-    <input type="text" placeholder="Título (Ej. Biometría hemática)" bind:value={title} />
+    <input type="text" placeholder="Título (Ej. Biometría hemática)" aria-label="Título (Ej. Biometría hemática)" bind:value={title} />
 
     <div class="row">
       <label>
@@ -86,11 +87,11 @@
       </label>
       <label>
         Laboratorio / clínica
-        <input type="text" placeholder="Opcional" bind:value={provider} />
+        <input type="text" placeholder="Opcional" aria-label="Opcional" bind:value={provider} />
       </label>
     </div>
 
-    <textarea rows="2" placeholder="Notas o resultados destacados…" bind:value={notes}></textarea>
+    <textarea rows="2" placeholder="Notas o resultados destacados…" aria-label="Notas o resultados destacados…" bind:value={notes}></textarea>
 
     {#if error}<p class="error">{error}</p>{/if}
 

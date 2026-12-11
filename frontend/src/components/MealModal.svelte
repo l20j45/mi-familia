@@ -58,7 +58,8 @@
   }
 </script>
 
-<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+<!-- unslop-anything-ignore clickable-div -->
+<div class="overlay" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
   <form class="modal" onsubmit={save}>
     <h3>{SLOT_NAMES[slot]} · {d}/{m}</h3>
 
@@ -94,7 +95,7 @@
         </label>
       {/if}
     {:else}
-      <input type="text" placeholder="Ej. Sobras de guiso / Pizza" bind:value={note} />
+      <input type="text" placeholder="Ej. Sobras de guiso / Pizza" aria-label="Ej. Sobras de guiso / Pizza" bind:value={note} />
     {/if}
 
     {#if error}<p class="error">{error}</p>{/if}

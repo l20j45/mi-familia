@@ -56,7 +56,8 @@
   }
 </script>
 
-<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+<!-- unslop-anything-ignore clickable-div -->
+<div class="overlay" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
   <form class="modal" onsubmit={save}>
     <h3>{appt?.id ? 'Editar cita' : 'Nueva cita médica'}</h3>
 
@@ -67,16 +68,16 @@
       </select>
     </label>
 
-    <input type="text" placeholder="Motivo (Ej. Pediatría, Analítica, Dentista)" bind:value={title} required />
+    <input type="text" placeholder="Motivo (Ej. Pediatría, Analítica, Dentista)" aria-label="Motivo (Ej. Pediatría, Analítica, Dentista)" bind:value={title} required />
 
     <div class="row">
       <label>Fecha <input type="date" bind:value={day} required /></label>
       <label>Hora <input type="time" bind:value={time} required /></label>
     </div>
 
-    <input type="text" placeholder="Doctor/a (opcional)" bind:value={doctor} />
-    <input type="text" placeholder="Lugar (opcional)" bind:value={place} />
-    <textarea rows="2" placeholder="Notas (síntomas, indicaciones…)" bind:value={notes}></textarea>
+    <input type="text" placeholder="Doctor/a (opcional)" aria-label="Doctor/a (opcional)" bind:value={doctor} />
+    <input type="text" placeholder="Lugar (opcional)" aria-label="Lugar (opcional)" bind:value={place} />
+    <textarea rows="2" placeholder="Notas (síntomas, indicaciones…)" aria-label="Notas (síntomas, indicaciones…)" bind:value={notes}></textarea>
 
     {#if error}<p class="error">{error}</p>{/if}
 

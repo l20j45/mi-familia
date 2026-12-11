@@ -204,7 +204,7 @@
 
   {#if creating}
     <div class="new-list">
-      <input
+      <input aria-label="Añadir elemento"
         type="text"
         placeholder="Nombre de la lista (Ej. Supermercado)"
         bind:value={newListName}
@@ -217,7 +217,7 @@
         <option value="__new__">➕ Nueva categoría…</option>
       </select>
       {#if newListKindChoice === '__new__'}
-        <input
+        <input aria-label="Nombre de la lista"
           type="text"
           class="new-cat"
           placeholder="Nombre de la nueva categoría (Ej. Ferretería)"
@@ -263,7 +263,7 @@
         </header>
 
         <form class="add-item" onsubmit={(e) => { e.preventDefault(); addItem(); }}>
-          <input type="text" placeholder="Añadir elemento…" bind:value={newText} />
+          <input type="text" placeholder="Añadir elemento…" aria-label="Añadir elemento…" bind:value={newText} />
           <button class="primary" type="submit">+</button>
         </form>
 

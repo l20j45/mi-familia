@@ -165,7 +165,7 @@
   {#if error}<p class="error">{error}</p>{/if}
 
   <form class="composer" onsubmit={send}>
-    <input
+    <input aria-label="Mensaje"
       type="text"
       placeholder="Escribe un mensaje…"
       bind:value={text}
@@ -369,11 +369,6 @@
     background: rgb(239 68 68 / 0.9);
     border-color: rgb(239 68 68 / 0.9);
     color: #fff;
-    animation: pulse 1.2s infinite;
-  }
-
-  @keyframes pulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgb(239 68 68 / 0.5); }
-    50% { box-shadow: 0 0 0 8px rgb(239 68 68 / 0.15); }
+    box-shadow: 0 0 0 3px rgb(239 68 68 / 0.25);
   }
 </style>

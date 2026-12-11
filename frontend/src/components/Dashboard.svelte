@@ -336,7 +336,7 @@
       <span class="avatar" style={`background:${session.member.color}`}>
         {initials(session.member.name)}
       </span>
-      <input type="text" placeholder="Escribe un mensaje" bind:value={draft} maxlength="2000" />
+      <input type="text" placeholder="Escribe un mensaje" aria-label="Escribe un mensaje" bind:value={draft} maxlength="2000" />
       <button
         type="button"
         class="mic"
@@ -511,7 +511,7 @@
     <section class="card">
       <header>
         <h2>Próximos eventos</h2>
-        <button class="link" onclick={() => goto('calendar')}>Calendario →</button>
+        <button class="link" onclick={() => goto('calendar')}>Calendario</button>
       </header>
       {#each upcoming as ev (ev.id)}
         <div class="ev-row">
@@ -545,7 +545,7 @@
     <section class="card">
       <header>
         <h2>Últimos artículos de las listas</h2>
-        <button class="link" onclick={() => goto('lists')}>Ir a las listas →</button>
+        <button class="link" onclick={() => goto('lists')}>Ir a las listas</button>
       </header>
       {#each shopping.slice(0, 5) as item (item.id)}
         <div class="row">
@@ -564,7 +564,7 @@
       <section class="card">
         <header>
           <h2>Gasto del mes</h2>
-          <button class="link" onclick={() => goto('budget')}>Detalles →</button>
+          <button class="link" onclick={() => goto('budget')}>Detalles</button>
         </header>
         <p class="big">{money(monthTotal)}</p>
       </section>
@@ -573,7 +573,7 @@
     <section class="card">
       <header>
         <h2>Tareas pendientes</h2>
-        <button class="link" onclick={() => goto('lists', { kind: 'todo' })}>Ver →</button>
+        <button class="link" onclick={() => goto('lists', { kind: 'todo' })}>Ver</button>
       </header>
       {#each todos.slice(0, 5) as item (item.id)}
         <div class="row">
@@ -591,7 +591,7 @@
     <section class="card">
       <header>
         <h2>Próximas citas</h2>
-        <button class="link" onclick={() => goto('salud', { tab: 'appointments' })}>Salud →</button>
+        <button class="link" onclick={() => goto('salud', { tab: 'appointments' })}>Salud</button>
       </header>
       {#each appointmentsUpcoming as a (a.id)}
         <div class="row">
@@ -607,7 +607,7 @@
     <section class="card">
       <header>
         <h2>Menú de hoy</h2>
-        <button class="link" onclick={() => goto('meals', { section: 'plan' })}>Plan →</button>
+        <button class="link" onclick={() => goto('meals', { section: 'plan' })}>Plan</button>
       </header>
       {#each menuToday as entry (entry.id)}
         <div class="row">
@@ -622,7 +622,7 @@
       <section class="card">
         <header>
           <h2>Despensa</h2>
-          <button class="link" onclick={() => goto('pantry')}>Ver →</button>
+          <button class="link" onclick={() => goto('pantry')}>Ver</button>
         </header>
         {#each pantrySoon as item (item.id)}
           <div class="row">
@@ -641,7 +641,7 @@
       <section class="card">
         <header>
           <h2>Deudas</h2>
-          <button class="link" onclick={() => goto('debts')}>Detalles →</button>
+          <button class="link" onclick={() => goto('debts')}>Detalles</button>
         </header>
         {#each debtBalances as b (b.member_id)}
           <div class="row">
@@ -659,7 +659,7 @@
       <section class="card">
         <header>
           <h2>Últimas fotos</h2>
-          <button class="link" onclick={() => goto('gallery')}>Galería →</button>
+          <button class="link" onclick={() => goto('gallery')}>Galería</button>
         </header>
         <div class="photo-strip">
           {#each recentPhotos as p (p.id)}
@@ -674,7 +674,8 @@
 {/snippet}
 
 {#if viewer}
-  <div class="lightbox" role="presentation" onclick={(e) => e.target === e.currentTarget && (viewer = null)}>
+  <!-- unslop-anything-ignore clickable-div -->
+  <div class="lightbox" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && (viewer = null)} onkeydown={(e) => e.key === 'Escape' && (viewer = null)}>
     <img src={viewer} alt="Foto ampliada" />
     <button class="ghost close" onclick={() => (viewer = null)}>✕</button>
   </div>
@@ -787,12 +788,7 @@
     background: rgb(239 68 68 / 0.9);
     border-color: rgb(239 68 68 / 0.9);
     color: #fff;
-    animation: pulse 1.2s infinite;
-  }
-
-  @keyframes pulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgb(239 68 68 / 0.5); }
-    50% { box-shadow: 0 0 0 8px rgb(239 68 68 / 0.15); }
+    box-shadow: 0 0 0 3px rgb(239 68 68 / 0.25);
   }
 
   .avatar {

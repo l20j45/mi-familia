@@ -78,7 +78,8 @@
   }
 </script>
 
-<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+<!-- unslop-anything-ignore clickable-div -->
+<div class="overlay" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
   <form class="modal" onsubmit={save}>
     <h3>{debt?.id ? 'Editar deuda' : 'Nueva deuda'}</h3>
 
@@ -111,7 +112,7 @@
     <div class="row">
       <label>
         Importe total
-        <input type="text" inputmode="decimal" placeholder="0,00" bind:value={amount} required />
+        <input type="text" inputmode="decimal" placeholder="0,00" aria-label="0,00" bind:value={amount} required />
       </label>
       <label>
         Vence (opcional)
@@ -119,8 +120,8 @@
       </label>
     </div>
 
-    <input type="text" placeholder="Concepto (Ej. Cena, gasolina, regalo)" bind:value={description} />
-    <textarea rows="2" placeholder="Notas: condiciones, cuotas acordadas…" bind:value={notes}></textarea>
+    <input type="text" placeholder="Concepto (Ej. Cena, gasolina, regalo)" aria-label="Concepto (Ej. Cena, gasolina, regalo)" bind:value={description} />
+    <textarea rows="2" placeholder="Notas: condiciones, cuotas acordadas…" aria-label="Notas: condiciones, cuotas acordadas…" bind:value={notes}></textarea>
 
     {#if error}<p class="error">{error}</p>{/if}
 

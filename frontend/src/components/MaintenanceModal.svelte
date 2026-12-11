@@ -75,11 +75,12 @@
   }
 </script>
 
-<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+<!-- unslop-anything-ignore clickable-div -->
+<div class="overlay" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
   <form class="modal" onsubmit={save}>
     <h3>{item?.id ? 'Editar mantenimiento' : 'Nuevo mantenimiento'}</h3>
 
-    <input type="text" placeholder="Título (Ej. Cambio de aceite, Limpiar filtros)" bind:value={title} required />
+    <input type="text" placeholder="Título (Ej. Cambio de aceite, Limpiar filtros)" aria-label="Título (Ej. Cambio de aceite, Limpiar filtros)" bind:value={title} required />
 
     <label>
       Tipo
@@ -100,7 +101,7 @@
           >{p.label}</button>
         {/each}
       </div>
-      <input type="number" min="1" bind:value={intervalDays} placeholder="días" />
+      <input type="number" min="1" bind:value={intervalDays} placeholder="días" aria-label="días" />
     </label>
 
     <div class="row">
@@ -110,14 +111,14 @@
       </label>
       <label>
         Coste (último)
-        <input type="text" inputmode="decimal" placeholder="0,00" bind:value={cost} />
+        <input type="text" inputmode="decimal" placeholder="0,00" aria-label="0,00" bind:value={cost} />
       </label>
     </div>
 
     <div class="row">
       <label>
         Proveedor / técnico
-        <input type="text" placeholder="Ej. Taller, fontanero" bind:value={provider} />
+        <input type="text" placeholder="Ej. Taller, fontanero" aria-label="Ej. Taller, fontanero" bind:value={provider} />
       </label>
       <label>
         Responsable
@@ -128,7 +129,7 @@
       </label>
     </div>
 
-    <textarea rows="2" placeholder="Notas: qué se revisa, piezas, garantía…" bind:value={notes}></textarea>
+    <textarea rows="2" placeholder="Notas: qué se revisa, piezas, garantía…" aria-label="Notas: qué se revisa, piezas, garantía…" bind:value={notes}></textarea>
 
     {#if error}<p class="error">{error}</p>{/if}
 

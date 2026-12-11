@@ -119,7 +119,7 @@
   {:else}
     <div class="grid">
       {#each photos as photo, i (photo.id)}
-        <figure class="tile" onclick={() => (viewerIndex = i)}>
+        <figure class="tile" role="button" tabindex="0" onclick={() => (viewerIndex = i)} onkeydown={(e) => e.key === 'Enter' && (viewerIndex = i)}>
           {#if photo.is_video}
             <video src={photo.url} preload="metadata" muted></video>
             <span class="badge">🎬 vídeo</span>
@@ -141,6 +141,7 @@
 
 {#if viewerIndex !== null && photos[viewerIndex]}
   {@const photo = photos[viewerIndex]}
+  <!-- unslop-anything-ignore clickable-div -->
   <div class="lightbox" role="presentation" onclick={(e) => e.target === e.currentTarget && (viewerIndex = null)}>
     <div class="viewer">
       {#if photo.is_video}

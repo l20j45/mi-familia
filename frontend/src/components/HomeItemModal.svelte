@@ -192,7 +192,8 @@
   );
 </script>
 
-<div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+<!-- unslop-anything-ignore clickable-div -->
+<div class="overlay" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
   <form class="modal" onsubmit={save}>
     <h3>{item?.id ? `Editar ${CATS[category].label}` : CATS[category].label}</h3>
 
@@ -205,12 +206,12 @@
       </label>
     {/if}
 
-    <input type="text" placeholder={CATS[category].title} bind:value={title} required />
+    <input aria-label="Título" type="text" placeholder={CATS[category].title} bind:value={title} required />
 
     {#if category !== 'mascota'}
-      <input type="text" placeholder="Proveedor (aseguradora, empresa, tienda…)" bind:value={provider} />
+      <input type="text" placeholder="Proveedor (aseguradora, empresa, tienda…)" aria-label="Proveedor (aseguradora, empresa, tienda…)" bind:value={provider} />
     {:else}
-      <input type="text" placeholder="Veterinario de cabecera" bind:value={provider} />
+      <input type="text" placeholder="Veterinario de cabecera" aria-label="Veterinario de cabecera" bind:value={provider} />
     {/if}
 
     <!-- 📷 Foto: inventario, pólizas y mascotas -->
@@ -258,7 +259,7 @@
       <div class="row">
         <label>
           Garantía / duración (meses)
-          <input type="number" min="0" bind:value={warrantyMonths} placeholder="Ej. 24" />
+          <input type="number" min="0" bind:value={warrantyMonths} placeholder="Ej. 24" aria-label="Ej. 24" />
         </label>
       </div>
       {#if autoEnd}<p class="auto">🛡️ {autoEnd.label}</p>{/if}
@@ -272,15 +273,15 @@
         </label>
         <label>
           Costo / cuota
-          <input type="text" inputmode="decimal" placeholder="0,00" bind:value={cost} />
+          <input type="text" inputmode="decimal" placeholder="0,00" aria-label="0,00" bind:value={cost} />
         </label>
       </div>
-      <input type="text" placeholder="Notas del último servicio (km, taller, qué se hizo…)" bind:value={lastServiceNote} />
+      <input type="text" placeholder="Notas del último servicio (km, taller, qué se hizo…)" aria-label="Notas del último servicio (km, taller, qué se hizo…)" bind:value={lastServiceNote} />
     {:else}
       <div class="row">
         <label>
           Costo / cuota
-          <input type="text" inputmode="decimal" placeholder="0,00" bind:value={cost} />
+          <input type="text" inputmode="decimal" placeholder="0,00" aria-label="0,00" bind:value={cost} />
         </label>
         <label>
           ¿De quién es?
@@ -296,11 +297,11 @@
       <div class="row">
         <label>
           ¿Dónde se guarda?
-          <input type="text" placeholder="Ej. bodega, cocina, garage" bind:value={location} />
+          <input type="text" placeholder="Ej. bodega, cocina, garage" aria-label="Ej. bodega, cocina, garage" bind:value={location} />
         </label>
         <label>
           Prestado a
-          <input type="text" placeholder="Ej. vecino, Juan" bind:value={loanedTo} />
+          <input type="text" placeholder="Ej. vecino, Juan" aria-label="Ej. vecino, Juan" bind:value={loanedTo} />
         </label>
       </div>
       {#if loanedTo}
@@ -311,7 +312,7 @@
       {/if}
     {/if}
 
-    <textarea rows="2" placeholder="Notas: matrícula, número de póliza, chip, modelo…" bind:value={detail}></textarea>
+    <textarea rows="2" placeholder="Notas: matrícula, número de póliza, chip, modelo…" aria-label="Notas: matrícula, número de póliza, chip, modelo…" bind:value={detail}></textarea>
 
     {#if canHaveRecords && item?.id}
       <div class="records">
@@ -329,9 +330,9 @@
           <select bind:value={recKind}>
             {#each RECORD_KINDS[category] as k (k.key)}<option value={k.key}>{k.label}</option>{/each}
           </select>
-          <input type="text" placeholder={category === 'vehiculo' ? 'Cambio de aceite, multa 5/12…' : 'Rabia, revisión 6 meses…'} bind:value={recTitle} />
+          <input aria-label="Concepto" type="text" placeholder={category === 'vehiculo' ? 'Cambio de aceite, multa 5/12…' : 'Rabia, revisión 6 meses…'} bind:value={recTitle} />
           <input type="date" bind:value={recDay} />
-          <input type="text" inputmode="decimal" placeholder="Costo" bind:value={recAmount} />
+          <input type="text" inputmode="decimal" placeholder="Costo" aria-label="Costo" bind:value={recAmount} />
           <button type="button" class="primary sm" onclick={addRecord} disabled={busy}>+</button>
         </div>
       </div>

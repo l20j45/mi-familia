@@ -112,7 +112,6 @@ textarea {
   border-radius: var(--radius-sm);
   background: var(--bg);
   color: var(--text);
-  outline: none;
   transition: border-color 0.12s ease;
 }
 
@@ -231,3 +230,19 @@ a:focus-visible {
   }
 }
 
+
+/* Motion: respeta a quien prefiere menos animación */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .spin {
+    animation: none;
+  }
+}
