@@ -81,8 +81,25 @@ class MaintenanceItem(SQLModel, table=True):
 
     id: Optional[int] = Field(default=None, primary_key=True)
     title: str
+    category: str = "casa"  # casa | coche | jardin | clima | otro
     interval_days: int = 30
     last_done: Optional[date] = None
+    notes: str = ""
+    provider: str = ""  # técnico / empresa
+    cost: Optional[float] = None  # último coste
+    member_id: Optional[int] = Field(default=None, foreign_key="member.id")
+    image: str = ""  # foto del recibo / trabajo
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class MaintenanceLog(SQLModel, table=True):
+    """One completed maintenance job (historial)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    item_id: int = Field(index=True, foreign_key="maintenanceitem.id")
+    day: date = Field(default_factory=date.today)
+    cost: Optional[float] = None
     notes: str = ""
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)

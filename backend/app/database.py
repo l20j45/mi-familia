@@ -81,6 +81,18 @@ def _migrate() -> None:
             }.items():
                 if col not in debt_cols:
                     conn.exec_driver_sql(f"ALTER TABLE debt ADD COLUMN {col} {sqltype}")
+        # mantenimiento: categoria, proveedor, coste, responsable y foto
+        maint_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(maintenanceitem)")}
+        if maint_cols:
+            for col, sqltype in {
+                "category": "VARCHAR DEFAULT 'casa'",
+                "provider": "VARCHAR DEFAULT ''",
+                "cost": "FLOAT",
+                "member_id": "INTEGER",
+                "image": "VARCHAR DEFAULT ''",
+            }.items():
+                if col not in maint_cols:
+                    conn.exec_driver_sql(f"ALTER TABLE maintenanceitem ADD COLUMN {col} {sqltype}")
         conn.commit()
 
 
