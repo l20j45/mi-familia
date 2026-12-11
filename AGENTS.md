@@ -133,3 +133,18 @@ docker compose up -d --build     # app en :8080, SQLite en volumen backend-data
 Use the `graphicle` MCP server for where or how something works, for questions across files or history, and before changing unfamiliar code: `recall_project` or `query_graph` with the question, then `get_node` and `get_neighbors` for one symbol; answers cite file and lines. For an exact identifier you already know, grep is enough.
 Without the server, run `graphicle context "<question>"` in a terminal.
 <!-- graphicle:end -->
+
+## Skills del agente (copias en `docs/skills/`)
+
+- **project-bootstrap** — iniciar un proyecto con el stack estándar
+  (FastAPI + SQLModel/SQLite + Svelte 5, o Tauri solo si hace falta hardware o
+  escritorio real). Incluye estructura, mínimos de backend/frontend, infra y
+  verificación antes de dar algo por terminado.
+- **graphicle-setup** — instalar y conectar Graphicle en cada proyecto: grafo de
+  código, hooks de git, MCP en OpenCode, AGENTS.md y verificación.
+- **human-commit** — commit por cada iteración terminada: verificar build,
+  revisar `git status`, mensaje en español con asunto imperativo, sin rastro de
+  IA, push y confirmación.
+
+Las skills viven en `~/.config/opencode/skills/<id>/SKILL.md`; en el repo se
+guardan copias en `docs/skills/` como respaldo.
