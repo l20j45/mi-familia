@@ -33,12 +33,15 @@ desde Android (PWA instalable con Share Target) y desde el navegador.
 
 ### Fase 4 — Finanzas y hogar
 - **Presupuesto**: gastos por mes con categorías, quién pagó y barras
-- **Deudas** con liquidación y balances por miembro
+- **Deudas** con tipos (familiar, préstamo, tarjeta, servicio), vencimiento,
+  **abonos parciales** con liquidación automática y balance real por miembro
 - **Documentos**, **Contactos** (teléfono/email clicables) y **Cumpleaños** (chip 🎂 en calendario)
 
 ### Fase 5 — Vida familiar
 - **Muro de actividad** (dashboard) estilo red social, con barra lateral de widgets
-- **Salud 🩺**: citas médicas + expediente por persona (alergias, condiciones, medicación, vacunas)
+- **Salud 🩺**: citas médicas, **expediente por persona** (alergias, condiciones,
+  medicación con dosis/pauta/fin y vacunas) y **signos vitales** (peso, talla,
+  presión, glucosa, temperatura, pulso, saturación) con gráficas y mini-perfil
 - **Perfil de usuario** con foto recortada
 
 ### Fase 6 — CRM del hogar
@@ -54,6 +57,8 @@ desde Android (PWA instalable con Share Target) y desde el navegador.
 ### Extras que llegaron por el camino
 - **Finanzas ampliadas 💰**: ingresos, presupuesto (límite mensual por categoría con
   alertas de exceso), balance ingresos−gastos y gráfico anual ingresos vs gastos
+- **Mantenimiento 🔧**: tareas recurrentes por categoría, historial de realizaciones
+  con coste, proveedor, responsable y foto del recibo; reprogramación automática
 - **Listas con categorías personalizables** (Compras, Tareas y las que quieras crear),
   alta instantánea, y **convertir un ítem en tarea o recordatorio del calendario** (📅✅)
 - **Chat privado** entre miembros (hilos separados del chat familiar)
@@ -111,6 +116,9 @@ cd frontend
 pnpm install
 pnpm dev                              # http://localhost:5173 (proxyea /api al 8000)
 ```
+
+Verificación antes de cada commit: `pnpm build` y `pnpm check` (svelte-check,
+0 errores: detecta nombres no declarados que el build no ve).
 
 Abre http://localhost:5173, registra el primer usuario (será el admin) y añade miembros.
 

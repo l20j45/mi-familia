@@ -106,12 +106,20 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
 
 - Fases 1–6 completas: calendario (recurrencias), listas con categorías
   dinámicas + conversión a tarea/calendario, chat familiar + privado, galería,
-  presupuesto con ingresos/límites/balance/vista anual, deudas, despensa,
-  salud (citas + expediente), casa con mini-perfiles por categoría
-  (vehículos/inventario/suscripciones/pólizas/mascotas), contactos,
-  mantenimiento, documentos en Papra, buscador global (incluye Papra FTS),
-  muro con widgets configurables, asistente de voz, PWA Android (share target,
-  push), registro controlado por admin.
+  finanzas (gastos, ingresos, límites por categoría, balance, anual), deudas con
+  abonos parciales, despensa, salud (citas, expediente con dosis/pauta/fin,
+  signos vitales con gráficas), casa con mini-perfiles por categoría
+  (vehículos/inventario/suscripciones/pólizas/mascotas), mantenimiento con
+  historial y costes, contactos, documentos en Papra, buscador global (incluye
+  Papra FTS), muro con widgets configurables, asistente de voz, PWA Android
+  (share target, push), registro controlado por admin.
+
+## Verificación obligatoria
+
+- `pnpm build` (frontend compila)
+- `pnpm check` (svelte-check, 0 errores: pilla identificadores no declarados en
+  plantillas, que el build deja pasar y fallan en runtime)
+- `from app.main import app` (backend importa, routers registrados)
 
 ## Despliegue (Raspberry Pi 192.168.50.149)
 
