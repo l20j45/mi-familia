@@ -130,14 +130,26 @@ Abre http://localhost:5173, registra el primer usuario (será el admin) y añade
 
 ## Producción (Raspberry Pi / cualquier Docker host)
 
+En la Pi el proyecto vive en `/home/l20j45/mi-familia` con su `.env`:
+
+```env
+SECRET_KEY=<32 bytes en hex>
+PAPRA_URL=http://192.168.50.149:1221
+PAPRA_API_KEY=ppapi_...
+PAPRA_ORG_ID=org_...
+```
+
 ```bash
-# Genera SECRET_KEY antes:  python -c "import secrets; print(secrets.token_hex(32))"
-# y ponla en el .env junto al docker-compose.yml (junto a PAPRA_API_KEY)
 docker compose up -d --build
 ```
 
-- App en `http://<ip-de-la-pi>:8080`; API y WebSocket bajo la misma URL vía nginx
+- App en `http://192.168.50.149:8080`; API y WebSocket bajo la misma URL vía nginx
 - Los datos (SQLite) persisten en el volumen `backend-data`
+- **Actualizar desde el PC**: `.\scripts\deploy-pi.ps1` (empaqueta, copia y reconstruye)
+- **Backup diario**: `scripts/backup-app.sh` copia `app.db` con `sqlite3 .backup`
+  a `/home/l20j45/mi-familia-backups` (14 días)
+- La transcripción por voz queda desactivada en la imagen ARM (sin
+  `faster-whisper`); `/api/transcribe` responde 501. En local sí funciona.
 
 ## Roadmap
 
