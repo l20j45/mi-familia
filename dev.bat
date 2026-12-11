@@ -75,16 +75,16 @@ echo [3/3] Liberando puertos 8000 y 5173...
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\stop-dev.ps1" >nul 2>&1
 
 REM ---------- Arrancar ----------
-start "Mi Familia - API (8000)" /D "%~dp0backend" cmd /k ".venv\Scripts\python -m uvicorn app.main:app --reload --port 8000 --env-file .env"
-start "Mi Familia - Web (5173)" /D "%~dp0frontend" cmd /k "pnpm dev"
+start "Mi Familia - API (8000)" "%~dp0scripts\run-api.bat"
+start "Mi Familia - Web (5173)" "%~dp0scripts\run-web.bat"
 
 ping -n 7 127.0.0.1 >nul
 start "" http://localhost:5173
 
 echo.
 echo Listo:
-echo   API  ->  http://localhost:8000/api/health
-echo   Web  ->  http://localhost:5173
+echo   API:  http://localhost:8000/api/health
+echo   Web:  http://localhost:5173
 echo.
 echo Se han abierto dos ventanas. Para parar todo: stop.bat
 echo.

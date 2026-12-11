@@ -1,0 +1,15 @@
+============================================
+  Mi Familia - entorno de desarrollo
+============================================
+
+[1/3] Entorno del backend listo.
+[2/3] Dependencias del frontend listas.
+[3/3] Liberando puertos 8000 y 5173...
+
+Listo:
+  API:  http://localhost:8000/api/health
+  Web:  http://localhost:5173
+
+Se han abierto dos ventanas. Para parar todo: stop.bat
+
+Esta ventana se cierra sola en 10 segundos...
