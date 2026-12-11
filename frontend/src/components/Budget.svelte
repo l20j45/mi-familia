@@ -1,5 +1,5 @@
 <script>
-  import { api, settings, money } from '../lib/api.svelte.js';
+  import { api, money } from '../lib/api.svelte.js';
   import { on } from '../lib/realtime.js';
 
   let { members = [] } = $props();
@@ -166,6 +166,10 @@
   });
 
   const spentByCat = $derived(data.by_category);
+  // mayor gasto del mes: escala las barras de las categorías sin límite definido
+  const maxCategory = $derived(
+    Math.max(1, ...Object.values(data.by_category ?? {}))
+  );
   const maxYear = $derived(
     Math.max(1, ...yearData.months.map((m) => Math.max(m.income, m.expense)))
   );
