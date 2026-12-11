@@ -19,3 +19,6 @@ Thumbs.db
 
 # Graphicle
 *.graphicle-bak
+
+# Logs locales
+dev-log.txt
