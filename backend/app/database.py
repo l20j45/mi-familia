@@ -93,6 +93,16 @@ def _migrate() -> None:
             }.items():
                 if col not in maint_cols:
                     conn.exec_driver_sql(f"ALTER TABLE maintenanceitem ADD COLUMN {col} {sqltype}")
+        # expediente: dosis, pauta y fin de tratamiento
+        entry_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(medicalentry)")}
+        if entry_cols:
+            for col, sqltype in {
+                "dose": "VARCHAR DEFAULT ''",
+                "frequency": "VARCHAR DEFAULT ''",
+                "end_date": "DATE",
+            }.items():
+                if col not in entry_cols:
+                    conn.exec_driver_sql(f"ALTER TABLE medicalentry ADD COLUMN {col} {sqltype}")
         conn.commit()
 
 

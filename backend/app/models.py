@@ -129,6 +129,23 @@ class MedicalEntry(SQLModel, table=True):
     title: str
     detail: str = ""
     day: Optional[date] = None  # when it was diagnosed / started / applied
+    dose: str = ""  # medicación: dosis (Ej. 500 mg)
+    frequency: str = ""  # medicación: pauta (Ej. cada 8 h)
+    end_date: Optional[date] = None  # fin del tratamiento / próxima dosis
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class MedicalVital(SQLModel, table=True):
+    """Health measurement (signos vitales) for a member."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    member_id: int = Field(foreign_key="member.id", index=True)
+    kind: str = "peso"  # peso | talla | presion | glucosa | temperatura | pulso | saturacion
+    value: float
+    value2: Optional[float] = None  # presión diastólica
+    day: date = Field(default_factory=date.today)
+    notes: str = ""
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
 

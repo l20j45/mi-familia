@@ -16,8 +16,13 @@
   let title = $state(entry?.title ?? '');
   let detail = $state(entry?.detail ?? '');
   let day = $state(entry?.day ?? '');
+  let dose = $state(entry?.dose ?? '');
+  let frequency = $state(entry?.frequency ?? '');
+  let endDate = $state(entry?.end_date ?? '');
   let error = $state('');
   let busy = $state(false);
+
+  const showMedFields = $derived(kind === 'medicacion' || kind === 'vacuna');
 
   async function save(e) {
     e.preventDefault();
@@ -30,6 +35,9 @@
         title: title.trim(),
         detail: detail.trim(),
         day: day || null,
+        dose: showMedFields ? dose.trim() : '',
+        frequency: showMedFields ? frequency.trim() : '',
+        end_date: showMedFields ? endDate || null : null,
       };
       if (entry?.id) {
         await api.patch(`/api/medical/records/${entry.id}`, body);
@@ -75,7 +83,24 @@
     </label>
 
     <input type="text" placeholder="Título (Ej. Penicilina, Asma leve)" bind:value={title} required />
-    <textarea rows="2" placeholder="Detalles (dosis, reacción, indicaciones…)" bind:value={detail}></textarea>
+    <textarea rows="2" placeholder="Detalles (reacción, indicaciones, notas…)" bind:value={detail}></textarea>
+
+    {#if showMedFields}
+      <div class="row">
+        <label>
+          Dosis
+          <input type="text" placeholder="Ej. 500 mg" bind:value={dose} />
+        </label>
+        <label>
+          Pauta
+          <input type="text" placeholder="Ej. cada 8 h" bind:value={frequency} />
+        </label>
+      </div>
+      <label>
+        {kind === 'vacuna' ? 'Próxima dosis (opcional)' : 'Fin del tratamiento (opcional)'}
+        <input type="date" bind:value={endDate} />
+      </label>
+    {/if}
 
     <label>
       Fecha (opcional)
@@ -126,6 +151,12 @@
     flex-direction: column;
     gap: 0.3rem;
     font-size: 0.85rem;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.6rem;
   }
 
   .actions {

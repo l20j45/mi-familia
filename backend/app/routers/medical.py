@@ -6,7 +6,7 @@ from pydantic import BaseModel, field_validator
 from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
-from app.models import Appointment, Member, MedicalEntry, full_name
+from app.models import Appointment, Member, MedicalEntry, MedicalVital, full_name
 from app.routers import push as push_utils
 from app.ws import manager
 
@@ -46,12 +46,42 @@ class MedicalEntryInput(BaseModel):
     title: str
     detail: str = ""
     day: date | None = None
+    dose: str = ""
+    frequency: str = ""
+    end_date: date | None = None
 
     @field_validator("kind")
     @classmethod
     def valid_kind(cls, v: str) -> str:
         if v not in ENTRY_KINDS:
             raise ValueError("Tipo inválido")
+        return v
+
+
+VITAL_KINDS = {
+    "peso": {"label": "Peso", "unit": "kg", "icon": "⚖️"},
+    "talla": {"label": "Talla", "unit": "cm", "icon": "📏"},
+    "presion": {"label": "Presión", "unit": "mmHg", "icon": "🩸"},
+    "glucosa": {"label": "Glucosa", "unit": "mg/dL", "icon": "🍬"},
+    "temperatura": {"label": "Temperatura", "unit": "°C", "icon": "🌡️"},
+    "pulso": {"label": "Pulso", "unit": "lpm", "icon": "❤️"},
+    "saturacion": {"label": "Saturación", "unit": "%", "icon": "🫁"},
+}
+
+
+class VitalInput(BaseModel):
+    member_id: int
+    kind: str = "peso"
+    value: float
+    value2: float | None = None
+    day: date | None = None
+    notes: str = ""
+
+    @field_validator("kind")
+    @classmethod
+    def valid_vital(cls, v: str) -> str:
+        if v not in VITAL_KINDS:
+            raise ValueError("Tipo de medición inválido")
         return v
 
 
@@ -73,6 +103,9 @@ def _serialize_appt(a: Appointment, session: SessionDep) -> dict:
 
 def _serialize_entry(e: MedicalEntry, session: SessionDep) -> dict:
     member = session.get(Member, e.member_id)
+    active = None
+    if e.kind == "medicacion":
+        active = e.end_date is None or e.end_date >= date.today()
     return {
         "id": e.id,
         "member_id": e.member_id,
@@ -83,6 +116,26 @@ def _serialize_entry(e: MedicalEntry, session: SessionDep) -> dict:
         "title": e.title,
         "detail": e.detail,
         "day": e.day.isoformat() if e.day else None,
+        "dose": e.dose,
+        "frequency": e.frequency,
+        "end_date": e.end_date.isoformat() if e.end_date else None,
+        "active": active,
+    }
+
+
+def _serialize_vital(v: MedicalVital) -> dict:
+    meta = VITAL_KINDS[v.kind]
+    return {
+        "id": v.id,
+        "member_id": v.member_id,
+        "kind": v.kind,
+        "kind_label": meta["label"],
+        "unit": meta["unit"],
+        "icon": meta["icon"],
+        "value": v.value,
+        "value2": v.value2,
+        "day": v.day.isoformat(),
+        "notes": v.notes,
     }
 
 
@@ -188,6 +241,9 @@ async def create_record(
         title=body.title.strip(),
         detail=body.detail.strip(),
         day=body.day,
+        dose=body.dose.strip(),
+        frequency=body.frequency.strip(),
+        end_date=body.end_date,
         created_by=member.id,
     )
     session.add(entry)
@@ -210,6 +266,9 @@ async def update_record(
     entry.title = body.title.strip()
     entry.detail = body.detail.strip()
     entry.day = body.day
+    entry.dose = body.dose.strip()
+    entry.frequency = body.frequency.strip()
+    entry.end_date = body.end_date
     session.add(entry)
     session.commit()
     session.refresh(entry)
@@ -227,3 +286,101 @@ async def delete_record(entry_id: int, session: SessionDep, _: CurrentMember) ->
     session.commit()
     await manager.broadcast("medical.deleted", {"id": entry_id})
     return {"ok": True}
+
+
+# ---------- Signos vitales ----------
+@router.get("/vitals")
+def list_vitals(
+    session: SessionDep, _: CurrentMember, member_id: int, kind: str | None = None
+) -> list[dict]:
+    q = select(MedicalVital).where(MedicalVital.member_id == member_id)
+    if kind:
+        q = q.where(MedicalVital.kind == kind)
+    rows = session.exec(
+        q.order_by(MedicalVital.day.desc(), MedicalVital.id.desc())
+    ).all()
+    return [_serialize_vital(v) for v in rows]
+
+
+@router.post("/vitals")
+async def add_vital(
+    body: VitalInput, session: SessionDep, member: CurrentMember
+) -> dict:
+    if session.get(Member, body.member_id) is None:
+        raise HTTPException(status_code=404, detail="Miembro no encontrado")
+    if body.kind == "presion" and body.value2 is None:
+        raise HTTPException(status_code=422, detail="La presión necesita sistólica y diastólica")
+    vital = MedicalVital(
+        member_id=body.member_id,
+        kind=body.kind,
+        value=body.value,
+        value2=body.value2,
+        day=body.day or date.today(),
+        notes=body.notes.strip(),
+        created_by=member.id,
+    )
+    session.add(vital)
+    session.commit()
+    session.refresh(vital)
+    data = _serialize_vital(vital)
+    await manager.broadcast("medical.vital", data)
+    return data
+
+
+@router.delete("/vitals/{vital_id}")
+async def delete_vital(vital_id: int, session: SessionDep, _: CurrentMember) -> dict:
+    vital = session.get(MedicalVital, vital_id)
+    if vital is None:
+        raise HTTPException(status_code=404, detail="Medición no encontrada")
+    session.delete(vital)
+    session.commit()
+    await manager.broadcast("medical.vital", {"id": vital_id, "deleted": True})
+    return {"ok": True}
+
+
+@router.get("/overview")
+def overview(session: SessionDep, _: CurrentMember) -> dict:
+    """Resumen del expediente por miembro: entradas, medicación activa,
+    próxima cita y última medición de cada signo vital."""
+    members = session.exec(select(Member).order_by(Member.name)).all()
+    today = date.today()
+    out = []
+    for m in members:
+        entries = session.exec(
+            select(MedicalEntry)
+            .where(MedicalEntry.member_id == m.id)
+            .order_by(MedicalEntry.day.desc().nullslast(), MedicalEntry.id.desc())
+        ).all()
+        appts = session.exec(
+            select(Appointment)
+            .where(Appointment.member_id == m.id, Appointment.status == "scheduled")
+            .order_by(Appointment.at)
+        ).all()
+        next_appt = next((a for a in appts if a.at.date() >= today), None)
+        vitals = session.exec(
+            select(MedicalVital)
+            .where(MedicalVital.member_id == m.id)
+            .order_by(MedicalVital.day.desc(), MedicalVital.id.desc())
+        ).all()
+        latest_vitals = {}
+        for v in vitals:
+            if v.kind not in latest_vitals:
+                latest_vitals[v.kind] = _serialize_vital(v)
+        active_meds = [
+            e for e in entries
+            if e.kind == "medicacion" and (e.end_date is None or e.end_date >= today)
+        ]
+        out.append({
+            "member_id": m.id,
+            "name": full_name(m),
+            "color": m.color,
+            "birthday": m.birthday.isoformat() if getattr(m, "birthday", None) else None,
+            "entries": [_serialize_entry(e, session) for e in entries],
+            "allergies": len([e for e in entries if e.kind == "alergia"]),
+            "conditions": len([e for e in entries if e.kind == "condicion"]),
+            "active_meds": len(active_meds),
+            "vaccines": len([e for e in entries if e.kind == "vacuna"]),
+            "next_appointment": _serialize_appt(next_appt, session) if next_appt else None,
+            "latest_vitals": latest_vitals,
+        })
+    return {"members": out, "vital_kinds": VITAL_KINDS}

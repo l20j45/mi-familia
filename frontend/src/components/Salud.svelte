@@ -2,224 +2,305 @@
   import { api } from '../lib/api.svelte.js';
   import { on } from '../lib/realtime.js';
   import AppointmentModal from './AppointmentModal.svelte';
-  import MedicalEntryModal from './MedicalEntryModal.svelte';
+  import MemberHealth from './MemberHealth.svelte';
 
   let { members = [], initialTab = null } = $props();
 
-  let tab = $state('appointments'); // 'appointments' | 'records'
-  let selectedMember = $state(null); // member id for the record view
-  let appointments = $state([]);
-  let records = $state([]);
-  let editingAppt = $state(null); // appointment or {}
-  let editingEntry = $state(null); // entry or {} (needs selectedMember)
+  const TABS = [
+    { key: 'appointments', label: '📅 Citas médicas' },
+    { key: 'records', label: '📋 Expediente' },
+    { key: 'vitals', label: '📈 Signos vitales' },
+  ];
+  const VITAL_KINDS = [
+    { key: 'peso', label: '⚖️ Peso', unit: 'kg', two: false },
+    { key: 'talla', label: '📏 Talla', unit: 'cm', two: false },
+    { key: 'presion', label: '🩸 Presión', unit: 'mmHg', two: true },
+    { key: 'glucosa', label: '🍬 Glucosa', unit: 'mg/dL', two: false },
+    { key: 'temperatura', label: '🌡️ Temperatura', unit: '°C', two: false },
+    { key: 'pulso', label: '❤️ Pulso', unit: 'lpm', two: false },
+    { key: 'saturacion', label: '🫁 Saturación', unit: '%', two: false },
+  ];
+
+  let tab = $state('appointments');
+  let appts = $state([]);
+  let overview = $state([]);
+  let editingAppt = $state(null);
+  let healthMember = $state(null); // mini-perfil abierto
   let error = $state('');
 
-  const KIND_ICONS = {
-    alergia: '🚨', condicion: '🩺', medicacion: '💊', vacuna: '💉', nota: '📝',
-  };
-
-  async function loadAppointments() {
-    try {
-      appointments = await api.get('/api/medical/appointments');
-    } catch { /* 401 handled globally */ }
-  }
-
-  async function loadRecords() {
-    if (!selectedMember) return;
-    try {
-      records = await api.get(`/api/medical/records?member_id=${selectedMember}`);
-    } catch { /* 401 handled globally */ }
-  }
+  // signos vitales
+  let vitalMember = $state('');
+  let vitals = $state([]);
+  let vitalKind = $state('peso');
+  let vitalValue = $state('');
+  let vitalValue2 = $state('');
+  let vitalDay = $state(new Date().toISOString().slice(0, 10));
+  let vitalNotes = $state('');
+  let busy = $state(false);
 
   $effect(() => {
     if (initialTab) tab = initialTab;
   });
 
+  async function load() {
+    try {
+      const [a, o] = await Promise.all([
+        api.get('/api/medical/appointments'),
+        api.get('/api/medical/overview'),
+      ]);
+      appts = a;
+      overview = o.members;
+      if (!vitalMember && members.length) vitalMember = members[0].id;
+    } catch { /* 401 handled globally */ }
+  }
+
+  async function loadVitals() {
+    if (!vitalMember) return;
+    try {
+      vitals = await api.get(`/api/medical/vitals?member_id=${vitalMember}`);
+    } catch { /* 401 handled globally */ }
+  }
+
   $effect(() => {
-    loadAppointments();
+    load();
     const off = on('*', (m) => {
-      if (m.type.startsWith('appointment.')) loadAppointments();
-      if (m.type.startsWith('medical.')) loadRecords();
+      if (m.type.startsWith('appointment.') || m.type.startsWith('medical.')) {
+        load();
+        if (tab === 'vitals') loadVitals();
+      }
     });
     return off;
   });
 
   $effect(() => {
-    loadRecords();
+    if (vitalMember) loadVitals();
   });
 
-  async function setStatus(appt, status) {
-    try {
-      await api.patch(`/api/medical/appointments/${appt.id}`, {
-        member_id: appt.member_id, title: appt.title, doctor: appt.doctor,
-        place: appt.place, at: appt.at, status, notes: appt.notes,
-      });
-    } catch (err) {
-      error = err.message;
-    }
+  function fmtDate(iso) {
+    return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}` : '';
   }
-
-  async function removeAppt(appt) {
-    if (!confirm(`¿Eliminar la cita "${appt.title}"?`)) return;
-    try {
-      await api.del(`/api/medical/appointments/${appt.id}`);
-    } catch (err) {
-      error = err.message;
-    }
-  }
-
-  async function removeEntry(entry) {
-    if (!confirm(`¿Eliminar "${entry.title}" del expediente?`)) return;
-    try {
-      await api.del(`/api/medical/records/${entry.id}`);
-    } catch (err) {
-      error = err.message;
-    }
-  }
-
-  const upcoming = $derived(
-    appointments
-      .filter((a) => a.status === 'scheduled')
-      .sort((a, b) => a.at.localeCompare(b.at))
-  );
-  const history = $derived(
-    appointments
-      .filter((a) => a.status !== 'scheduled')
-      .sort((a, b) => b.at.localeCompare(a.at))
-  );
-  const byKind = $derived.by(() => {
-    const map = new Map();
-    for (const e of records) {
-      if (!map.has(e.kind)) map.set(e.kind, []);
-      map.get(e.kind).push(e);
-    }
-    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  });
 
   function fmtWhen(iso) {
-    const d = new Date(iso);
-    return `${d.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })} · ${iso.slice(11, 16)}`;
+    const d = fmtDate(iso.slice(0, 10));
+    return iso.length > 10 ? `${d} · ${iso.slice(11, 16)}` : d;
   }
 
-  function fmtDay(iso) {
-    return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`;
+  async function addVital(e) {
+    e.preventDefault();
+    error = '';
+    const value = parseFloat(String(vitalValue).replace(',', '.'));
+    if (!value) {
+      error = 'Pon un valor válido.';
+      return;
+    }
+    const kindMeta = VITAL_KINDS.find((k) => k.key === vitalKind);
+    busy = true;
+    try {
+      await api.post('/api/medical/vitals', {
+        member_id: Number(vitalMember),
+        kind: vitalKind,
+        value,
+        value2: kindMeta.two ? parseFloat(String(vitalValue2).replace(',', '.')) || null : null,
+        day: vitalDay || null,
+        notes: vitalNotes.trim(),
+      });
+      vitalValue = vitalValue2 = vitalNotes = '';
+      loadVitals();
+    } catch (err) {
+      error = err.message;
+    } finally {
+      busy = false;
+    }
   }
 
-  function memberName(id) {
-    return members.find((m) => m.id === id)?.name ?? '?';
+  async function delVital(v) {
+    try {
+      await api.del(`/api/medical/vitals/${v.id}`);
+      loadVitals();
+    } catch (err) {
+      error = err.message;
+    }
   }
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const upcoming = $derived(
+    appts
+      .filter((a) => a.status === 'scheduled' && a.at.slice(0, 10) >= todayIso)
+      .sort((a, b) => a.at.localeCompare(b.at))
+  );
+  const past = $derived(
+    appts
+      .filter((a) => a.status !== 'scheduled' || a.at.slice(0, 10) < todayIso)
+      .sort((a, b) => b.at.localeCompare(a.at))
+  );
+
+  const vitalKindMeta = $derived(VITAL_KINDS.find((k) => k.key === vitalKind) ?? VITAL_KINDS[0]);
+  const selectedVitalMember = $derived(members.find((m) => m.id === Number(vitalMember)));
+
+  // serie del tipo seleccionado (cronológica, últimas 15)
+  const vitalSeries = $derived(
+    vitals.filter((v) => v.kind === vitalKind).slice(0, 15).reverse()
+  );
+  const vitalPath = $derived.by(() => {
+    const pts = vitalSeries;
+    if (pts.length < 2) return '';
+    const values = pts.map((p) => p.value);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const span = max - min || 1;
+    return pts
+      .map((p, i) => {
+        const x = (i / (pts.length - 1)) * 100;
+        const y = 40 - ((p.value - min) / span) * 34 - 3;
+        return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(' ');
+  });
 </script>
 
-<div class="salud">
-  <div class="toolbar">
-    <h2>🩺 Salud</h2>
-    <span class="spacer"></span>
+{#if healthMember}
+  <MemberHealth
+    member={healthMember}
+    {members}
+    onclose={() => (healthMember = null)}
+  />
+{:else}
+  <div class="salud">
     <div class="tabs">
-      <button class:active={tab === 'appointments'} onclick={() => (tab = 'appointments')}>
-        Citas médicas
-      </button>
-      <button class:active={tab === 'records'} onclick={() => (tab = 'records')}>
-        Expediente
-      </button>
-    </div>
-  </div>
-
-  {#if error}<p class="error">{error}</p>{/if}
-
-  {#if tab === 'appointments'}
-    <div class="section-head">
-      <h3>Próximas citas</h3>
-      <button class="primary" onclick={() => (editingAppt = {})}>+ Cita</button>
-    </div>
-
-    {#each upcoming as appt (appt.id)}
-      <div class="card appt">
-        <span class="date-badge" style={`background:${appt.member_color}`}>
-          <b>{new Date(appt.at).getDate()}</b>
-          <small>{new Date(appt.at).toLocaleDateString('es-ES', { month: 'short' })}</small>
-        </span>
-        <div class="appt-info">
-          <strong>{appt.title}</strong>
-          <small class="muted">
-            {memberName(appt.member_id)} · {fmtWhen(appt.at)}
-            {#if appt.doctor} · 🧑‍⚕️ {appt.doctor}{/if}
-            {#if appt.place} · 📍 {appt.place}{/if}
-          </small>
-          {#if appt.notes}<small class="muted">📝 {appt.notes}</small>{/if}
-        </div>
-        <div class="appt-actions">
-          <button class="primary sm" onclick={() => setStatus(appt, 'done')} title="Marcar realizada">✔</button>
-          <button class="ghost" onclick={() => (editingAppt = appt)}>✏️</button>
-          <button class="ghost danger" onclick={() => removeAppt(appt)}>🗑️</button>
-        </div>
-      </div>
-    {:else}
-      <p class="empty">Sin citas programadas 🌤️</p>
-    {/each}
-
-    {#if history.length}
-      <h3 class="sub">Historial</h3>
-      {#each history as appt (appt.id)}
-        <div class="card appt dim">
-          <div class="appt-info">
-            <strong>
-              {appt.title}
-              {#if appt.status === 'cancelled'}<span class="pill red">cancelada</span>{/if}
-            </strong>
-            <small class="muted">
-              {memberName(appt.member_id)} · {fmtWhen(appt.at)}
-              {#if appt.doctor} · 🧑‍⚕️ {appt.doctor}{/if}
-            </small>
-          </div>
-          <div class="appt-actions">
-            <button class="ghost" onclick={() => setStatus(appt, 'scheduled')} title="Reactivar">↺</button>
-            <button class="ghost danger" onclick={() => removeAppt(appt)}>🗑️</button>
-          </div>
-        </div>
+      {#each TABS as t (t.key)}
+        <button class:active={tab === t.key} onclick={() => (tab = t.key)}>{t.label}</button>
       {/each}
-    {/if}
-  {:else}
-    <div class="member-chips">
-      {#each members as m (m.id)}
-        <button
-          class:active={selectedMember === m.id}
-          onclick={() => (selectedMember = m.id)}
-        >
-          <span class="dot" style={`background:${m.color}`}></span>
-          {m.name}
-        </button>
-      {/each}
+      <span class="spacer"></span>
+      {#if tab === 'appointments'}
+        <button class="primary" onclick={() => (editingAppt = {})}>+ Cita</button>
+      {/if}
     </div>
 
-    {#if selectedMember}
-      <div class="section-head">
-        <h3>Expediente de {memberName(selectedMember)}</h3>
-        <button class="primary" onclick={() => (editingEntry = {})}>+ Entrada</button>
-      </div>
+    {#if error}<p class="error">{error}</p>{/if}
 
-      {#each byKind as [kind, entries] (kind)}
-        <h3 class="sub">{KIND_ICONS[kind]} {entries[0].kind_label.replace(/^[^ ]+ /, '')}</h3>
-        {#each entries as entry (entry.id)}
-          <div class="card entry">
-            <div class="appt-info">
-              <strong>{entry.title}</strong>
-              {#if entry.day}<small class="muted">· {fmtDay(entry.day)}</small>{/if}
-              {#if entry.detail}<small class="muted">📝 {entry.detail}</small>{/if}
-            </div>
-            <div class="appt-actions">
-              <button class="ghost" onclick={() => (editingEntry = entry)}>✏️</button>
-              <button class="ghost danger" onclick={() => removeEntry(entry)}>🗑️</button>
-            </div>
-          </div>
+    {#if tab === 'appointments'}
+      <section class="card">
+        <h3>Próximas</h3>
+        {#each upcoming as a (a.id)}
+          <button class="row" onclick={() => (editingAppt = a)}>
+            <span class="dot" style={`background:${a.member_color}`}></span>
+            <span class="txt">
+              <strong>{a.title}</strong>
+              <small class="muted">{a.member_name}{a.doctor ? ` · ${a.doctor}` : ''}{a.place ? ` · ${a.place}` : ''}</small>
+            </span>
+            <span class="when">{fmtWhen(a.at)}</span>
+          </button>
+        {:else}
+          <p class="empty">Sin citas programadas 🌤️</p>
         {/each}
-      {:else}
-        <p class="empty">Expediente vacío: añade alergias, medicación, vacunas o notas.</p>
-      {/each}
-    {:else}
-      <p class="empty">Elige una persona para ver su expediente médico.</p>
+      </section>
+
+      {#if past.length}
+        <section class="card">
+          <h3>Historial</h3>
+          {#each past as a (a.id)}
+            <button class="row muted-row" onclick={() => (editingAppt = a)}>
+              <span class="dot" style={`background:${a.member_color}`}></span>
+              <span class="txt">
+                <strong>{a.title}</strong>
+                <small class="muted">{a.member_name}{a.status === 'cancelled' ? ' · cancelada' : ''}</small>
+              </span>
+              <span class="when">{fmtWhen(a.at)}</span>
+            </button>
+          {/each}
+        </section>
+      {/if}
+    {:else if tab === 'records'}
+      <div class="grid">
+        {#each overview as m (m.member_id)}
+          <button class="card member" onclick={() => (healthMember = m)}>
+            <span class="avatar" style={`background:${m.color}`}>{m.name.slice(0, 1).toUpperCase()}</span>
+            <div class="minfo">
+              <strong>{m.name}</strong>
+              <div class="chips">
+                {#if m.allergies}<span class="chip red">🚨 {m.allergies}</span>{/if}
+                {#if m.conditions}<span class="chip">🩺 {m.conditions}</span>{/if}
+                {#if m.active_meds}<span class="chip blue">💊 {m.active_meds}</span>{/if}
+                {#if m.vaccines}<span class="chip">💉 {m.vaccines}</span>{/if}
+                {#if !m.allergies && !m.conditions && !m.active_meds && !m.vaccines}
+                  <span class="muted">Sin datos todavía</span>
+                {/if}
+              </div>
+              {#if m.next_appointment}
+                <small class="muted">📅 {m.next_appointment.title} · {fmtDate(m.next_appointment.at.slice(0, 10))}</small>
+              {/if}
+            </div>
+            <span class="arrow">›</span>
+          </button>
+        {:else}
+          <p class="empty">Añade miembros en Familia para empezar el expediente.</p>
+        {/each}
+      </div>
+    {:else if tab === 'vitals'}
+      <div class="vitals-top">
+        <label>
+          Miembro
+          <select bind:value={vitalMember}>
+            {#each members as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
+          </select>
+        </label>
+        <label>
+          Medición
+          <select bind:value={vitalKind}>
+            {#each VITAL_KINDS as k (k.key)}<option value={k.key}>{k.label}</option>{/each}
+          </select>
+        </label>
+      </div>
+
+      <form class="card add" onsubmit={addVital}>
+        <div class="row">
+          <input
+            type="text"
+            inputmode="decimal"
+            placeholder={vitalKindMeta.two ? 'Sistólica' : `Valor (${vitalKindMeta.unit})`}
+            bind:value={vitalValue}
+            required
+          />
+          {#if vitalKindMeta.two}
+            <input type="text" inputmode="decimal" placeholder="Diastólica" bind:value={vitalValue2} />
+          {/if}
+          <input type="date" bind:value={vitalDay} />
+        </div>
+        <input type="text" placeholder="Nota (opcional)" bind:value={vitalNotes} />
+        <button class="primary" type="submit" disabled={busy}>Registrar medición</button>
+      </form>
+
+      {#if vitalSeries.length > 1}
+        <section class="card">
+          <h3>{vitalKindMeta.label} de {selectedVitalMember?.name ?? ''}</h3>
+          <svg viewBox="0 0 100 40" preserveAspectRatio="none" class="chart">
+            <path d={vitalPath} fill="none" stroke="var(--primary)" stroke-width="1.6" />
+          </svg>
+          <small class="muted">
+            {vitalSeries[0].value} → {vitalSeries[vitalSeries.length - 1].value} {vitalKindMeta.unit}
+            ({fmtDate(vitalSeries[0].day)} → {fmtDate(vitalSeries[vitalSeries.length - 1].day)})
+          </small>
+        </section>
+      {/if}
+
+      <section class="card">
+        <h3>Mediciones</h3>
+        {#each vitals.filter((v) => v.kind === vitalKind) as v (v.id)}
+          <div class="row static">
+            <span class="txt">
+              <strong>{v.value}{v.value2 !== null && v.value2 !== undefined ? `/${v.value2}` : ''} {v.unit}</strong>
+              {#if v.notes}<small class="muted">{v.notes}</small>{/if}
+            </span>
+            <span class="when">{fmtDate(v.day)}</span>
+            <button class="ghost danger" onclick={() => delVital(v)}>✕</button>
+          </div>
+        {:else}
+          <p class="empty">Sin mediciones de {vitalKindMeta.label.toLowerCase()} todavía.</p>
+        {/each}
+      </section>
     {/if}
-  {/if}
-</div>
+  </div>
+{/if}
 
 {#if editingAppt}
   <AppointmentModal
@@ -229,40 +310,19 @@
   />
 {/if}
 
-{#if editingEntry}
-  <MedicalEntryModal
-    entry={editingEntry}
-    memberId={selectedMember}
-    onclose={() => (editingEntry = null)}
-  />
-{/if}
-
 <style>
   .salud {
     display: flex;
     flex-direction: column;
-    gap: 0.7rem;
-    max-width: 760px;
-  }
-
-  .toolbar {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-  }
-
-  .toolbar h2 {
-    margin: 0;
-    font-size: 1.1rem;
-  }
-
-  .spacer {
-    flex: 1;
+    gap: 0.75rem;
+    max-width: 860px;
   }
 
   .tabs {
     display: flex;
+    align-items: center;
     gap: 0.35rem;
+    flex-wrap: wrap;
   }
 
   .tabs button.active {
@@ -271,120 +331,177 @@
     color: #fff;
   }
 
-  .section-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .section-head h3,
-  .sub {
-    margin: 0.4rem 0 0;
-    font-size: 1rem;
-  }
-
-  .sub {
-    margin-top: 0.8rem;
-    color: var(--muted);
+  .spacer {
+    flex: 1;
   }
 
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 14px;
-    padding: 0.7rem 0.9rem;
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
+    padding: 0.85rem 1rem;
   }
 
-  .appt.dim {
+  .card h3 {
+    margin: 0 0 0.4rem;
+    font-size: 0.95rem;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.45rem 0;
+    border-bottom: 1px solid var(--border);
+    background: none;
+    border-left: none;
+    border-right: none;
+    border-top: none;
+    width: 100%;
+    text-align: left;
+    cursor: pointer;
+    color: var(--text);
+  }
+
+  .row:last-of-type {
+    border-bottom: none;
+  }
+
+  .row.static {
+    cursor: default;
+  }
+
+  .muted-row {
     opacity: 0.65;
   }
 
-  .date-badge {
-    width: 46px;
-    min-width: 46px;
-    height: 46px;
-    border-radius: 10px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    color: #fff;
-    line-height: 1;
+  .dot {
+    width: 0.65rem;
+    height: 0.65rem;
+    border-radius: 50%;
+    flex-shrink: 0;
   }
 
-  .date-badge b {
-    font-size: 1.1rem;
-  }
-
-  .date-badge small {
-    font-size: 0.62rem;
-    text-transform: uppercase;
-  }
-
-  .appt-info {
+  .txt {
     flex: 1;
     display: flex;
     flex-direction: column;
     min-width: 0;
   }
 
-  .muted {
-    color: var(--muted);
+  .when {
+    white-space: nowrap;
     font-size: 0.8rem;
+    color: var(--muted);
   }
 
-  .appt-actions {
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 0.6rem;
+  }
+
+  .member {
     display: flex;
     align-items: center;
-    gap: 0.25rem;
+    gap: 0.7rem;
+    text-align: left;
+    cursor: pointer;
   }
 
-  .sm {
-    padding: 0.3rem 0.55rem;
-    font-size: 0.8rem;
+  .member:hover {
+    border-color: var(--primary);
   }
 
-  .pill {
-    font-size: 0.68rem;
-    padding: 0.1rem 0.45rem;
-    border-radius: 999px;
-    margin-left: 0.4rem;
-  }
-
-  .pill.red {
-    background: rgb(239 68 68 / 0.85);
+  .avatar {
+    width: 2.6rem;
+    height: 2.6rem;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-weight: 700;
     color: #fff;
+    flex-shrink: 0;
   }
 
-  .member-chips {
+  .minfo {
+    flex: 1;
     display: flex;
-    gap: 0.4rem;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .chips {
+    display: flex;
+    gap: 0.25rem;
     flex-wrap: wrap;
   }
 
-  .member-chips button {
+  .chip {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    border-radius: 999px;
+    padding: 0 0.45rem;
+    font-size: 0.72rem;
+  }
+
+  .chip.red { border-color: #ef4444; color: #ef4444; background: rgb(239 68 68 / 0.12); }
+  .chip.blue { border-color: var(--primary); color: var(--primary); background: rgb(79 106 245 / 0.12); }
+
+  .arrow {
+    color: var(--muted);
+    font-size: 1.3rem;
+  }
+
+  .vitals-top {
     display: flex;
-    align-items: center;
-    gap: 0.4rem;
+    gap: 0.6rem;
+    flex-wrap: wrap;
   }
 
-  .member-chips button.active {
-    background: var(--primary);
-    border-color: var(--primary);
-    color: #fff;
+  .vitals-top label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.82rem;
+    flex: 1;
+    min-width: 10rem;
   }
 
-  .dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
+  .add {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .add .row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+    gap: 0.45rem;
+    border: none;
+    padding: 0;
+  }
+
+  .chart {
+    width: 100%;
+    height: 4.5rem;
+    display: block;
+    margin: 0.3rem 0;
+  }
+
+  .muted {
+    color: var(--muted);
+    font-size: 0.78rem;
   }
 
   .empty {
     color: var(--muted);
-    margin: 0.8rem 0;
+    font-size: 0.88rem;
+  }
+
+  .error {
+    color: #ef4444;
+    font-size: 0.88rem;
   }
 </style>
