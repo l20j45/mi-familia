@@ -23,6 +23,25 @@
  let pushState = $state(Notification.permission);
  let pushBusy = $state(false);
 
+ let pwdCurrent = $state('');
+ let pwdNew = $state('');
+ let pwdRepeat = $state('');
+ let pwdMsg = $state('');
+
+ async function changePassword(e) {
+ e.preventDefault();
+ pwdMsg = '';
+ if (pwdNew.length < 8) { pwdMsg = 'Mínimo 8 caracteres.'; return; }
+ if (pwdNew !== pwdRepeat) { pwdMsg = 'Las contraseñas no coinciden.'; return; }
+ try {
+ await api.post('/api/auth/password', { current_password: pwdCurrent, new_password: pwdNew });
+ pwdCurrent = pwdNew = pwdRepeat = '';
+ pwdMsg = 'Contraseña cambiada';
+ } catch (err) {
+ pwdMsg = err.message;
+ }
+ }
+
  $effect(() => {
  familyName = settings.family_name;
  currency = settings.currency;
@@ -166,6 +185,24 @@
  {:else}
  <p class="hint">Solo el administrador puede modificar los ajustes.</p>
  {/if}
+ </form>
+
+ <form class="card" onsubmit={changePassword}>
+ <h3>Contraseña</h3>
+ <label>
+ Contraseña actual
+ <input type="password" bind:value={pwdCurrent} autocomplete="current-password" required />
+ </label>
+ <label>
+ Nueva contraseña
+ <input type="password" bind:value={pwdNew} autocomplete="new-password" required />
+ </label>
+ <label>
+ Repite la nueva
+ <input type="password" bind:value={pwdRepeat} autocomplete="new-password" required />
+ </label>
+ {#if pwdMsg}<p class={pwdMsg === 'Contraseña cambiada' ? 'ok' : 'error'}>{pwdMsg}</p>{/if}
+ <button class="primary" type="submit">Cambiar contraseña</button>
  </form>
 
  <form class="card" onsubmit={(e) => { e.preventDefault(); copyIcs(); }}>

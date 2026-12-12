@@ -1,4 +1,6 @@
 <script>
+  import Icon from './Icon.svelte';
+  import PasswordModal from './PasswordModal.svelte';
  import { api, session, updateSessionMember } from '../lib/api.svelte.js';
 
  let { members, onadded, onremoved } = $props();
@@ -7,6 +9,7 @@
  let username = $state('');
  let password = $state('');
  let error = $state('');
+ let pwdMember = $state(null);
  let busy = $state(false);
 
  // --- own profile ---
@@ -187,7 +190,8 @@
  {#if m.is_admin}
  <span class="admin-badge">admin</span>
  {:else if session.member.is_admin}
- <button class="ghost danger" onclick={() => removeMember(m)} title="Quitar">✕</button>
+ <button class="ghost" onclick={() => (pwdMember = m)} title="Resetear contraseña"><Icon name="lock" size={15} /></button>
+ <button class="ghost danger" onclick={() => removeMember(m)} title="Quitar"><Icon name="trash" size={15} /></button>
  {/if}
  </div>
  {/each}
@@ -242,6 +246,10 @@
  </div>
  {/if}
 </div>
+
+{#if pwdMember}
+  <PasswordModal member={pwdMember} onclose={() => (pwdMember = null)} />
+{/if}
 
 <style>
 .family {

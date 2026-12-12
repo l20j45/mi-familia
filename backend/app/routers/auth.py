@@ -1,6 +1,7 @@
 from typing import Annotated
+import time
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel
 from sqlmodel import select
@@ -57,6 +58,50 @@ class RegisterInput(BaseModel):
     password: str
 
 
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class PasswordReset(BaseModel):
+    new_password: str
+
+
+# --- límite de intentos de login (en memoria, por IP + usuario) ---
+_LOGIN_WINDOW = 15 * 60  # segundos
+_LOGIN_MAX = 5
+_login_attempts: dict[str, list[float]] = {}
+
+
+def _rate_key(request: Request, username: str) -> str:
+    ip = request.client.host if request.client else "?"
+    return f"{ip}:{username.lower().strip()}"
+
+
+def _check_login_rate(key: str) -> None:
+    now = time.monotonic()
+    recent = [t for t in _login_attempts.get(key, []) if now - t < _LOGIN_WINDOW]
+    _login_attempts[key] = recent
+    if len(recent) >= _LOGIN_MAX:
+        retry = max(1, int(_LOGIN_WINDOW - (now - recent[0])) + 1)
+        raise HTTPException(
+            status_code=429,
+            detail=f"Demasiados intentos. Espera {max(1, retry // 60)} min.",
+            headers={"Retry-After": str(retry)},
+        )
+
+
+def _register_failure(key: str) -> None:
+    _login_attempts.setdefault(key, []).append(time.monotonic())
+
+
+def _validate_password(password: str) -> None:
+    if len(password) < 8:
+        raise HTTPException(
+            status_code=422, detail="La contraseña debe tener al menos 8 caracteres"
+        )
+
+
 def to_public(member: Member) -> MemberPublic:
     birthday = getattr(member, "birthday", None)
     avatar = getattr(member, "avatar", "") or ""
@@ -76,6 +121,7 @@ def to_public(member: Member) -> MemberPublic:
 def register(body: RegisterInput, session: SessionDep) -> TokenResponse:
     """Without members: creates the admin account (family bootstrap). Otherwise
     self-registration only if the admin enabled it in settings (regular member)."""
+    _validate_password(body.password)
     existing = session.exec(select(Member)).first()
     if existing is None:
         member = Member(
@@ -114,14 +160,19 @@ def register(body: RegisterInput, session: SessionDep) -> TokenResponse:
 
 @router.post("/token", response_model=TokenResponse)
 def login(
+    request: Request,
     session: SessionDep,
     form: Annotated[OAuth2PasswordRequestForm, Depends()],
 ) -> TokenResponse:
+    key = _rate_key(request, form.username)
+    _check_login_rate(key)
     member = session.exec(
         select(Member).where(Member.username == form.username.lower().strip())
     ).first()
     if member is None or not verify_password(form.password, member.password_hash):
+        _register_failure(key)
         raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos")
+    _login_attempts.pop(key, None)
     return TokenResponse(
         access_token=create_token(member.id), token_type="bearer", member=to_public(member)
     )
@@ -130,6 +181,41 @@ def login(
 @router.get("/me", response_model=MemberPublic)
 def me(member: CurrentMember) -> MemberPublic:
     return to_public(member)
+
+
+@router.post("/password")
+def change_password(
+    body: PasswordChange, session: SessionDep, member: CurrentMember
+) -> dict:
+    """Cada miembro cambia su propia contraseña."""
+    if not verify_password(body.current_password, member.password_hash):
+        raise HTTPException(status_code=403, detail="La contraseña actual no es correcta")
+    _validate_password(body.new_password)
+    if body.current_password == body.new_password:
+        raise HTTPException(status_code=422, detail="La nueva contraseña debe ser distinta")
+    member.password_hash = hash_password(body.new_password)
+    session.add(member)
+    session.commit()
+    return {"ok": True}
+
+
+@router.post("/members/{member_id}/password")
+def reset_member_password(
+    member_id: int, body: PasswordReset, session: SessionDep, admin: CurrentMember
+) -> dict:
+    """El administrador resetea la contraseña de un miembro."""
+    if not admin.is_admin:
+        raise HTTPException(
+            status_code=403, detail="Solo el administrador puede resetear contraseñas"
+        )
+    target = session.get(Member, member_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Miembro no encontrado")
+    _validate_password(body.new_password)
+    target.password_hash = hash_password(body.new_password)
+    session.add(target)
+    session.commit()
+    return {"ok": True}
 
 
 @router.patch("/profile", response_model=MemberPublic)
@@ -220,6 +306,7 @@ def create_member(
     """Admin creates additional family members."""
     if not admin.is_admin:
         raise HTTPException(status_code=403, detail="Solo el administrador puede añadir miembros")
+    _validate_password(body.password)
     username = body.username.lower().strip()
     if session.exec(select(Member).where(Member.username == username)).first():
         raise HTTPException(status_code=409, detail="Ese nombre de usuario ya existe")
