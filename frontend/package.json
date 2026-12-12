@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "svelte-check --threshold error",`r`n    "shot": "node shot.cjs"
+    "check": "svelte-check --threshold error",
+    "shot": "node shot.cjs"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
