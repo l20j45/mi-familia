@@ -1,0 +1,256 @@
+"""Pruebas de la API: auth, listas, eventos, hogar, finanzas, deudas,
+salud, mantenimiento, ajustes y proxy de Papra sin configurar."""
+
+
+def test_health(client):
+    assert client.get("/api/health").json() == {"ok": True}
+
+
+def test_register_login_and_me(client):
+    r = client.post(
+        "/api/auth/register",
+        json={"name": "Admin", "username": "admin", "password": "pw123456"},
+    )
+    assert r.status_code == 200
+    token = r.json()["access_token"]
+    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200 and me.json()["username"] == "admin"
+
+
+def test_register_rejects_short_password(client):
+    r = client.post(
+        "/api/auth/register",
+        json={"name": "X", "username": "x", "password": "123"},
+    )
+    assert r.status_code == 422
+
+
+def test_registration_closed_after_first_member(client, admin):
+    r = client.post(
+        "/api/auth/register",
+        json={"name": "Otro", "username": "otro", "password": "pw123456"},
+    )
+    assert r.status_code == 403
+
+
+def test_change_password(client, admin):
+    ok = client.post(
+        "/api/auth/password",
+        headers=admin,
+        json={"current_password": "pw123456", "new_password": "nueva1234"},
+    )
+    assert ok.status_code == 200
+    assert client.post(
+        "/api/auth/token", data={"username": "admin", "password": "pw123456"}
+    ).status_code == 401
+    assert client.post(
+        "/api/auth/token", data={"username": "admin", "password": "nueva1234"}
+    ).status_code == 200
+
+
+def test_change_password_wrong_current(client, admin):
+    r = client.post(
+        "/api/auth/password",
+        headers=admin,
+        json={"current_password": "mala", "new_password": "otra1234"},
+    )
+    assert r.status_code == 403
+
+
+def test_admin_resets_member_password(client, admin, member):
+    r = client.post(
+        "/api/auth/members/2/password",
+        headers=admin,
+        json={"new_password": "reset1234"},
+    )
+    assert r.status_code == 200
+    assert client.post(
+        "/api/auth/token", data={"username": "maria", "password": "reset1234"}
+    ).status_code == 200
+
+
+def test_member_cannot_reset_others(client, member):
+    r = client.post(
+        "/api/auth/members/1/password",
+        headers=member["headers"],
+        json={"new_password": "hack1234"},
+    )
+    assert r.status_code == 403
+
+
+def test_login_rate_limit(client, admin):
+    for _ in range(5):
+        assert client.post(
+            "/api/auth/token", data={"username": "admin", "password": "mala"}
+        ).status_code == 401
+    r = client.post("/api/auth/token", data={"username": "admin", "password": "mala"})
+    assert r.status_code == 429
+    assert "Retry-After" in r.headers
+
+
+def test_lists_flow(client, admin):
+    lst = client.post("/api/lists", headers=admin, json={"name": "Compra", "kind": "shopping"})
+    assert lst.status_code == 200
+    lid = lst.json()["id"]
+    item = client.post(f"/api/lists/{lid}/items", headers=admin, json={"text": "Pan"})
+    assert item.status_code == 200 and item.json()["text"] == "Pan"
+    lists = client.get("/api/lists", headers=admin).json()
+    assert any(l["id"] == lid and l["items"] for l in lists)
+    assert client.delete(f"/api/lists/items/{item.json()['id']}", headers=admin).status_code == 200
+
+
+def test_events_create(client, admin):
+    r = client.post(
+        "/api/events",
+        headers=admin,
+        json={"title": "Cumple", "all_day": True, "start": "2026-12-20", "end": "2026-12-20"},
+    )
+    assert r.status_code == 200 and r.json()["title"] == "Cumple"
+
+
+def test_home_vehicle_and_records(client, admin):
+    v = client.post(
+        "/api/home",
+        headers=admin,
+        json={
+            "category": "vehiculo",
+            "title": "Coche",
+            "provider": "Seguros",
+            "last_service_at": "2026-10-01",
+        },
+    )
+    assert v.status_code == 200
+    vid = v.json()["id"]
+    rec = client.post(
+        f"/api/home/{vid}/records",
+        headers=admin,
+        json={"kind": "servicio", "title": "Aceite", "day": "2026-12-01", "amount": 900},
+    )
+    assert rec.status_code == 200
+    body = rec.json()
+    assert body["last_service_at"] == "2026-12-01"
+    assert body["records"][0]["title"] == "Aceite"
+
+
+def test_home_subscription_auto_end(client, admin):
+    r = client.post(
+        "/api/home",
+        headers=admin,
+        json={
+            "category": "suscripcion",
+            "title": "Netflix",
+            "day_start": "2026-12-01",
+            "cycle": "mensual",
+        },
+    )
+    assert r.status_code == 200 and r.json()["cycle_end"] == "2027-01-01"
+
+
+def test_finance_income_limits_and_summary(client, admin):
+    client.post(
+        "/api/finance/incomes",
+        headers=admin,
+        json={"title": "Sueldo", "amount": 2000, "day": "2026-12-01"},
+    )
+    client.post(
+        "/api/budget",
+        headers=admin,
+        json={"title": "Super", "amount": 500, "category": "Supermercado", "day": "2026-12-02"},
+    )
+    client.put(
+        "/api/finance/limits",
+        headers=admin,
+        json={"category": "Supermercado", "monthly_amount": 400},
+    )
+    s = client.get("/api/finance/summary?year=2026&month=12", headers=admin).json()
+    assert s["income"] == 2000 and s["expense"] == 500 and s["balance"] == 1500
+    assert s["limits"][0]["over"] is True
+
+
+def test_debts_partial_payment_settles(client, admin, member):
+    d = client.post(
+        "/api/debts",
+        headers=admin,
+        json={"lender_id": 2, "debtor_id": 1, "amount": 1000, "description": "Cena"},
+    )
+    assert d.status_code == 200
+    did = d.json()["id"]
+    p = client.post(
+        f"/api/debts/{did}/payments", headers=admin, json={"amount": 400}
+    )
+    assert p.json()["paid"] == 400 and p.json()["remaining"] == 600
+    full = client.post(f"/api/debts/{did}/payments", headers=admin, json={"amount": 600})
+    assert full.json()["settled"] is True and full.json()["remaining"] == 0
+
+
+def test_debt_payment_over_remaining_rejected(client, admin, member):
+    d = client.post(
+        "/api/debts",
+        headers=admin,
+        json={"lender_id": 2, "debtor_id": 1, "amount": 100},
+    ).json()
+    r = client.post(
+        f"/api/debts/{d['id']}/payments", headers=admin, json={"amount": 500}
+    )
+    assert r.status_code == 422
+
+
+def test_medical_record_vital_and_overview(client, admin, member):
+    client.post(
+        "/api/medical/records",
+        headers=admin,
+        json={
+            "member_id": 2,
+            "kind": "medicacion",
+            "title": "Amoxicilina",
+            "dose": "500 mg",
+            "end_date": "2027-01-01",
+        },
+    )
+    client.post(
+        "/api/medical/vitals",
+        headers=admin,
+        json={"member_id": 2, "kind": "peso", "value": 50, "day": "2026-12-01"},
+    )
+    o = client.get("/api/medical/overview", headers=admin).json()
+    m = next(x for x in o["members"] if x["member_id"] == 2)
+    assert m["active_meds"] == 1
+    assert m["latest_vitals"]["peso"]["value"] == 50
+
+
+def test_medical_pressure_requires_diastolic(client, admin, member):
+    r = client.post(
+        "/api/medical/vitals",
+        headers=admin,
+        json={"member_id": 2, "kind": "presion", "value": 120},
+    )
+    assert r.status_code == 422
+
+
+def test_maintenance_done_reschedules(client, admin):
+    m = client.post(
+        "/api/maintenance",
+        headers=admin,
+        json={"title": "Aceite", "category": "coche", "interval_days": 30,
+              "last_done": "2026-10-31", "cost": 1200},
+    )
+    assert m.status_code == 200
+    mid = m.json()["id"]
+    assert m.json()["overdue"] is True
+    done = client.post(f"/api/maintenance/{mid}/done", headers=admin, json={"cost": 900})
+    assert done.json()["overdue"] is False
+    assert done.json()["total_cost"] == 2100
+
+
+def test_settings_public_and_patch(client, admin):
+    pub = client.get("/api/settings/public").json()
+    assert pub["has_members"] is True and pub["allow_registration"] is False
+    r = client.patch(
+        "/api/settings", headers=admin, json={"family_name": "Mi casa"}
+    )
+    assert r.status_code == 200 and r.json()["family_name"] == "Mi casa"
+
+
+def test_papra_without_key_returns_503(client, admin):
+    assert client.get("/api/papra/status", headers=admin).json()["connected"] is False
+    assert client.get("/api/papra/documents", headers=admin).status_code == 503
