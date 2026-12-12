@@ -4,6 +4,7 @@
  import { createRecorder } from '../lib/voice.js';
  import { parseIntent, executeIntent } from '../lib/assistant.js';
  import { Mic, Square, Loader2 } from 'lucide-svelte';
+  import Icon from './Icon.svelte';
 
  let { events, members, lists, goto } = $props();
 
@@ -347,7 +348,7 @@
  >
  {#if transcribing}<Loader2 size={16} strokeWidth={1.5} class="spin" />{:else if recording}<Square size={14} strokeWidth={1.5} />{:else}<Mic size={16} strokeWidth={1.5} />{/if}
  </button>
- <button class="primary" type="submit" disabled={posting || !draft.trim()}>Publicar</button>
+ <button class="primary pub" type="submit" disabled={posting || !draft.trim()}><Icon name="send" size={15} /><span class="pub-label">Publicar</span></button>
  </form>
 
  {#if !recording && !transcribing && intent}
@@ -726,6 +727,8 @@
 
 .composer input {
  background: var(--bg);
+ min-width: 0;
+ flex: 1 1 auto;
  }
 
 .voice-status {
@@ -1121,5 +1124,32 @@
  right: 1rem;
  color: #fff;
  font-size: 1.1rem;
+ }
+ @media (max-width: 520px) {
+ .composer {
+ display: grid;
+ grid-template-columns: 1fr auto auto;
+ gap: 6px;
+ padding: 8px;
+ }
+ .composer .avatar {
+ display: none;
+ }
+ .composer input {
+ grid-column: 1 / -1;
+ }
+ .composer .mic {
+ grid-column: 2;
+ }
+ .pub-label {
+ display: none;
+ }
+ .composer .pub {
+ grid-column: 3;
+ width: 40px;
+ min-width: 40px;
+ height: 40px;
+ padding: 0;
+ }
  }
 </style>

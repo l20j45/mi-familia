@@ -2,7 +2,7 @@
  import {
  LayoutDashboard, CalendarDays, ListChecks, UtensilsCrossed, MessageSquare,
  Images, Wallet, HandCoins, Package, House, Wrench, Stethoscope, FolderOpen,
- Contact, Users, Monitor, Settings as SettingsIcon, ChevronsLeft, ChevronsRight, Search as SearchIcon, LogOut, CalendarClock, Map,
+ Contact, Users, Monitor, Settings as SettingsIcon, ChevronsLeft, ChevronsRight, Search as SearchIcon, LogOut, CalendarClock, Map, Menu, X,
  Car, Plug, CreditCard, ShieldCheck, PawPrint, BookOpen, ClipboardList,
  ShoppingCart, ListTodo, Tag,
  } from 'lucide-svelte';
@@ -43,8 +43,10 @@
  let mealSection = $state(null); // 'plan' | 'recetas' from the Comidas submenu
  const storedRail = localStorage.getItem('fw_rail_collapsed') ?? (window.innerWidth < 760 ? '1': '0');
  let railCollapsed = $state(storedRail === '1');
+ let mobileMenu = $state(false);
 
  function toggleRail() {
+ if (window.innerWidth <= 900) { mobileMenu = !mobileMenu; return; }
  railCollapsed = !railCollapsed;
  localStorage.setItem('fw_rail_collapsed', railCollapsed ? '1': '0');
  }
@@ -288,6 +290,7 @@
 
  function switchView(v, opts = null) {
  view = v;
+ mobileMenu = false;
  if (location.hash.replace('#', '') !== v) history.replaceState(null, '', v === 'dashboard' ? location.pathname : `#${v}`);
  if (v === 'casa') {
  casaCategory = opts?.cat
@@ -323,7 +326,13 @@
 {#if !session.member}
  <Login />
 {:else}
- <div class="layout" class:collapsed={railCollapsed}>
+ <div class="layout" class:collapsed={railCollapsed} class:menu-open={mobileMenu}>
+    <button class="menu-toggle" onclick={() => (mobileMenu = !mobileMenu)} aria-label="Abrir menú" title="Menú">
+      {#if mobileMenu}<X size={18} strokeWidth={1.5} />{:else}<Menu size={18} strokeWidth={1.5} />{/if}
+    </button>
+    {#if mobileMenu}
+      <div class="scrim" role="presentation" onclick={() => (mobileMenu = false)}></div>
+    {/if}
  <aside class="rail">
  <div
  class="logo-row"
@@ -901,16 +910,115 @@
  margin: 0 auto;
  }
 
- /* Mobile: the rail stays on the left; collapse works the same as desktop */
- @media (max-width: 900px) {
-.rail {
- width: 276px;
- padding: 0.7rem 0.6rem;
+ /* Móvil: el menú es un drawer; el contenido ocupa todo el ancho */
+ .menu-toggle {
+ display: none;
  }
 
- main {
- margin-left: 276px;
- padding: 1rem 0.9rem 3rem;
+ .scrim {
+ display: none;
+ }
+
+ @media (max-width: 900px) {
+ .menu-toggle {
+ display: inline-flex;
+ position: fixed;
+ top: 10px;
+ left: 10px;
+ z-index: 45;
+ padding: 7px;
+ border-radius: 10px;
+ background: var(--surface);
+ border: 1px solid var(--border);
+ color: var(--text);
+ }
+
+ .scrim {
+ display: block;
+ position: fixed;
+ inset: 0;
+ background: rgb(0 0 0 / 0.45);
+ z-index: 35;
+ }
+
+ .rail {
+ width: 282px;
+ max-width: 86vw;
+ transform: translateX(-100%);
+ transition: transform 0.18s ease;
+ z-index: 40;
+ box-shadow: none;
+ }
+
+ .layout.menu-open .menu-toggle {
+ display: none;
+ }
+
+ .layout .rail-user {
+ flex-direction: column;
+ align-items: flex-start;
+ gap: 8px;
+ }
+
+ .layout .rail-user .who {
+ align-items: flex-start;
+ }
+
+ .layout .rail-user .who .ghost {
+ white-space: nowrap;
+ }
+
+ .rail-user {
+ flex-direction: column;
+ align-items: flex-start;
+ gap: 8px;
+ padding-top: 8px;
+ }
+
+ .rail-user .user-row {
+ width: 100%;
+ }
+
+ .layout.menu-open .rail {
+ transform: none;
+ box-shadow: 0 10px 40px rgb(0 0 0 / 0.45);
+ }
+
+ .collapsed .rail {
+ width: 282px;
+ max-width: 86vw;
+ padding: 0.9rem 0.85rem;
+ }
+
+ .collapsed .family-name,
+ .collapsed nav button .label,
+ .collapsed .chev,
+ .collapsed .who {
+ display: revert;
+ }
+
+ .collapsed nav button,
+ .collapsed .logo-row {
+ justify-content: flex-start;
+ }
+
+ .collapsed nav button {
+ padding: 6px 8px;
+ }
+
+ .collapsed .rail-user {
+ flex-direction: row;
+ padding: 0;
+ }
+
+ main,
+ .collapsed main {
+ margin-left: 0;
+ padding: 3.6rem 0.9rem 3rem;
+ }
+
+ .page {
+ max-width: 100%;
  }
  }
 </style>
