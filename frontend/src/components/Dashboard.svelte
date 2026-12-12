@@ -691,12 +691,15 @@
  margin: 0 auto;
  }
 
+ /* En móvil no se muestran los widgets: el muro ocupa todo el ancho */
+
  @media (min-width: 900px) {
 .dash {
  grid-template-columns: 1fr 300px;
  align-items: start;
  }
 .side {
+ display: flex;
  position: sticky;
  top: 70px;
  }
@@ -1150,6 +1153,11 @@
  min-width: 40px;
  height: 40px;
  padding: 0;
+ }
+ }
+ @media (max-width: 899px) {
+ .side {
+ display: none;
  }
  }
 </style>

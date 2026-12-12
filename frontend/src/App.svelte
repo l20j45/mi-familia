@@ -920,6 +920,10 @@
  }
 
  @media (max-width: 900px) {
+ .layout {
+ overflow-x: clip;
+ }
+
  .menu-toggle {
  display: inline-flex;
  position: fixed;
@@ -944,6 +948,7 @@
  .rail {
  width: 282px;
  max-width: 86vw;
+ visibility: hidden;
  transform: translateX(-100%);
  transition: transform 0.18s ease;
  z-index: 40;
@@ -980,6 +985,7 @@
  }
 
  .layout.menu-open .rail {
+ visibility: visible;
  transform: none;
  box-shadow: 0 10px 40px rgb(0 0 0 / 0.45);
  }
