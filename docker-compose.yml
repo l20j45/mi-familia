@@ -12,6 +12,17 @@ services:
       - PAPRA_URL=${PAPRA_URL:-https://documentos.l20j45.us}
       - PAPRA_API_KEY=${PAPRA_API_KEY:-}
       - PAPRA_ORG_ID=${PAPRA_ORG_ID:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   frontend:
     build: ./frontend
@@ -20,6 +31,16 @@ services:
       - "9040:80"
     depends_on:
       - backend
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   backend-data:

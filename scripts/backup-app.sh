@@ -1,6 +1,6 @@
 #!/bin/sh
-# Backup diario de la base de datos de la app (volumen backend-data).
-# Copia consistente con sqlite3 .backup y guarda 14 dias.
+# Backup diario de la app: base de datos + medios (fotos, avatares, archivos).
+# Copia consistente de la SQLite y tar de media/files. Guarda 14 dias.
 set -e
 DEST=/home/l20j45/mi-familia-backups
 TS=$(date +%F)
@@ -15,6 +15,10 @@ docker run --rm \
     else
       echo 'app.db no existe todavia'
     fi
+    tar czf /backup/media-$TS.tar.gz -C /data media files 2>/dev/null \
+      || tar czf /backup/media-$TS.tar.gz -C /data media 2>/dev/null \
+      || echo 'sin media que guardar'
   "
 ls -1t "$DEST"/app-*.sqlite 2>/dev/null | tail -n +15 | xargs -r rm -f
+ls -1t "$DEST"/media-*.tar.gz 2>/dev/null | tail -n +15 | xargs -r rm -f
 echo "[$(date)] backup app $TS OK"
