@@ -353,3 +353,19 @@ class Setting(SQLModel, table=True):
     allow_registration: bool = False  # admin can open self-registration for members
 
 
+
+
+class ScheduleEntry(SQLModel, table=True):
+    """Weekly schedule block (horario). week "all" applies to A and B."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    member_id: Optional[int] = Field(default=None, foreign_key="member.id")
+    week: str = "all"  # all | A | B
+    weekday: int = Field(index=True)  # 0 = lunes … 6 = domingo
+    start_time: str = "08:00"
+    end_time: str = ""
+    title: str
+    place: str = ""
+    notes: str = ""
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)

@@ -254,3 +254,20 @@ def test_settings_public_and_patch(client, admin):
 def test_papra_without_key_returns_503(client, admin):
     assert client.get("/api/papra/status", headers=admin).json()["connected"] is False
     assert client.get("/api/papra/documents", headers=admin).status_code == 503
+
+
+def test_schedule_weeks(client, admin, member):
+    client.post(
+        "/api/schedule",
+        headers=admin,
+        json={"weekday": 0, "start_time": "08:00", "title": "Matematicas", "week": "all"},
+    )
+    client.post(
+        "/api/schedule",
+        headers=admin,
+        json={"weekday": 0, "start_time": "10:00", "title": "Fisica", "week": "A"},
+    )
+    assert len(client.get("/api/schedule?week=A", headers=admin).json()) == 2
+    assert len(client.get("/api/schedule?week=B", headers=admin).json()) == 1
+    bad = client.post("/api/schedule", headers=admin, json={"weekday": 9, "title": "X"})
+    assert bad.status_code == 422
