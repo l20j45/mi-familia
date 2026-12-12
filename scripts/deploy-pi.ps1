@@ -29,6 +29,7 @@ try {
   ssh $Host_ "mkdir -p $Dest && tar -xzf /tmp/mi-familia.tgz -C $Dest && rm /tmp/mi-familia.tgz && cd $Dest && docker compose up -d --build 2>&1 | tail -20"
 
   Write-Host "Comprobando..." -ForegroundColor Cyan
+  ssh $Host_ "cd $Dest && if [ ! -f .env ]; then echo 'FALTA .env en la Pi'; elif [ \$(awk -F= '/^SECRET_KEY=/{print length(\$2)}' .env) -lt 32 ]; then echo 'AVISO: SECRET_KEY corta o placeholder'; fi"
   ssh $Host_ "curl -s -o /dev/null -w 'API  %{http_code}\n' http://localhost:9040/api/health; curl -s -o /dev/null -w 'Web  %{http_code}\n' http://localhost:9040/; docker ps --filter name=mi-familia --format '{{.Names}}: {{.Status}}'"
 } finally {
   Pop-Location
