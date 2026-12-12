@@ -271,3 +271,13 @@ def test_schedule_weeks(client, admin, member):
     assert len(client.get("/api/schedule?week=B", headers=admin).json()) == 1
     bad = client.post("/api/schedule", headers=admin, json={"weekday": 9, "title": "X"})
     assert bad.status_code == 422
+
+
+def test_map_share_and_stop(client, admin):
+    r = client.post("/api/map/me", headers=admin, json={"lat": 19.43, "lng": -99.13})
+    assert r.status_code == 200 and r.json()["member_name"]
+    assert len(client.get("/api/map", headers=admin).json()) == 1
+    bad = client.post("/api/map/me", headers=admin, json={"lat": 100, "lng": 0})
+    assert bad.status_code == 422
+    assert client.delete("/api/map/me", headers=admin).status_code == 200
+    assert client.get("/api/map", headers=admin).json() == []

@@ -2,7 +2,7 @@
  import {
  LayoutDashboard, CalendarDays, ListChecks, UtensilsCrossed, MessageSquare,
  Images, Wallet, HandCoins, Package, House, Wrench, Stethoscope, FolderOpen,
- Contact, Users, Monitor, Settings as SettingsIcon, ChevronsLeft, ChevronsRight, Search as SearchIcon, LogOut, CalendarClock,
+ Contact, Users, Monitor, Settings as SettingsIcon, ChevronsLeft, ChevronsRight, Search as SearchIcon, LogOut, CalendarClock, Map,
  Car, Plug, CreditCard, ShieldCheck, PawPrint, BookOpen, ClipboardList,
  ShoppingCart, ListTodo, Tag,
  } from 'lucide-svelte';
@@ -24,6 +24,7 @@
  import Casa from './components/Casa.svelte';
  import Settings from './components/Settings.svelte';
  import Schedule from './components/Schedule.svelte';
+ import Mapa from './components/Mapa.svelte';
  import Dashboard from './components/Dashboard.svelte';
  import Kiosk from './components/Kiosk.svelte';
  import Search from './components/Search.svelte';
@@ -45,14 +46,14 @@
 
  // ---- Menu structure: groups instead of scroll ----
  const MENU_ICONS = {
- dashboard: LayoutDashboard, calendar: CalendarDays, schedule: CalendarClock, lists: ListChecks,
+ dashboard: LayoutDashboard, calendar: CalendarDays, schedule: CalendarClock, map: Map, lists: ListChecks,
  meals: UtensilsCrossed, chat: MessageSquare, gallery: Images, budget: Wallet,
  debts: HandCoins, pantry: Package, casa: House, maintenance: Wrench,
  salud: Stethoscope, documents: FolderOpen, contacts: Contact, family: Users,
  kiosk: Monitor, settings: SettingsIcon,
  };
  const MENU_LABELS = {
- dashboard: 'Inicio', calendar: 'Calendario', schedule: 'Horario', lists: 'Listas', meals: 'Comidas',
+ dashboard: 'Inicio', calendar: 'Calendario', schedule: 'Horario', map: 'Mapa', lists: 'Listas', meals: 'Comidas',
  chat: 'Chat', gallery: 'Fotos', budget: 'Gastos', debts: 'Deudas',
  pantry: 'Despensa', casa: 'Casa', maintenance: 'Mantenim.', salud: 'Salud', documents: 'Documentos',
  contacts: 'Contactos', family: 'Familia', kiosk: 'Cocina', settings: 'Ajustes',
@@ -61,7 +62,7 @@
  { label: 'Día a día', items: ['calendar', 'schedule', 'lists', 'meals', 'chat', 'gallery'] },
  { label: 'Finanzas', items: ['budget', 'debts'] },
  { label: 'Hogar', items: ['pantry', 'casa', 'maintenance', 'salud'] },
- { label: 'Más', items: ['documents', 'contacts', 'family', 'kiosk'] },
+ { label: 'Más', items: ['documents', 'contacts', 'family', 'map', 'kiosk'] },
  ];
  const CASA_SUBS = [
  { cat: 'vehiculo', icon: Car, label: 'Vehículos' },
@@ -431,6 +432,8 @@
  <Calendar {events} {members} />
  {:else if view === 'schedule'}
  <Schedule {members} />
+ {:else if view === 'map'}
+ <Mapa />
  {:else if view === 'lists'}
  <Lists {lists} {members} kind={listKind} />
  {:else if view === 'meals'}

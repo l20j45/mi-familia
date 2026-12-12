@@ -369,3 +369,14 @@ class ScheduleEntry(SQLModel, table=True):
     notes: str = ""
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class MemberLocation(SQLModel, table=True):
+    """Last shared location of a member (mapa)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    member_id: int = Field(foreign_key="member.id", unique=True, index=True)
+    lat: float
+    lng: float
+    label: str = ""
+    updated_at: datetime = Field(default_factory=utcnow)

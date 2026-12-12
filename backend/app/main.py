@@ -13,7 +13,7 @@ from app.deps import ws_current_member
 from app.routers import (
     activity, auth, budget, calendar, chat, contacts, debts, documents,
     events, finance, gallery, home, lists, maintenance, medical, pantry, plan, papra,
-    schedule,
+    schedule, map as map_router,
     push, recipes, search, settings, transcribe,
 )
 from app.ws import manager
@@ -59,6 +59,7 @@ app.include_router(medical.router)
 app.include_router(home.router)
 app.include_router(papra.router)
 app.include_router(schedule.router)
+app.include_router(map_router.router)
 
 # Media files are served without auth: fine on a private LAN, put the app
 # behind a proxy with basic auth if you ever expose it to the internet.
