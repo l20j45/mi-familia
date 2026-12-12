@@ -138,7 +138,7 @@ docker compose up -d --build     # app en :9040, SQLite en volumen backend-data
 
 ## Roadmap
 
-7. Horario semanal recurrente (semana A/B) y Mapa (Tauri Android con GPS real).
+7. Completada: horario semanal (semana A/B) y mapa con ubicaciones compartidas.
 8. Ideas abiertas: reportes mensuales en PDF, recordatorios push de vencimientos
    del hogar, modos kiosco por tablet.
 

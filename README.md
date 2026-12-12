@@ -151,6 +151,14 @@ docker compose up -d --build
 - La transcripción por voz queda desactivada en la imagen ARM (sin
   `faster-whisper`); `/api/transcribe` responde 501. En local sí funciona.
 
+### Fase 7 — Horario y Mapa
+- **Horario semanal 📚**: bloques por día con hora, lugar y miembro, y
+  **semanas A / B** (o ambas) para horarios alternos
+- **Mapa 🗺️**: cada miembro comparte su ubicación cuando quiere (geolocalización
+  del navegador) y se ve en un mapa OpenStreetMap con su color y cuándo fue.
+  No hay seguimiento continuo; requiere internet y HTTPS para el GPS
+- **Enlaces directos**: #horario… la app acepta #schedule, #map, etc.
+
 ## Roadmap
 
 7. **Horario** (rejilla semanal recurrente tipo "semana A/semana B") y **Mapa**

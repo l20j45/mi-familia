@@ -30,7 +30,12 @@
  import Search from './components/Search.svelte';
  import Login from './components/Login.svelte';
 
- let view = $state('dashboard');
+ const HASH_VIEWS = new Set(['dashboard','calendar','schedule','map','lists','meals','chat','gallery','budget','debts','pantry','casa','maintenance','salud','documents','contacts','family','kiosk','settings']);
+ function initialView() {
+ const h = location.hash.replace('#', '');
+ return HASH_VIEWS.has(h) ? h : 'dashboard';
+ }
+ let view = $state(initialView());
  let searchOpen = $state(false);
  let casaCategory = $state(null); // {cat, n} when arriving from a Casa submenu
  let listKind = $state(null); // 'shopping' | 'todo' from the Lists submenu
@@ -283,6 +288,7 @@
 
  function switchView(v, opts = null) {
  view = v;
+ if (location.hash.replace('#', '') !== v) history.replaceState(null, '', v === 'dashboard' ? location.pathname : `#${v}`);
  if (v === 'casa') {
  casaCategory = opts?.cat
  ? { cat: opts.cat, n: (casaCategory?.n ?? 0) + 1 }
