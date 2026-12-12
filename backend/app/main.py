@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
@@ -13,16 +14,32 @@ from app.deps import ws_current_member
 from app.routers import (
     activity, auth, budget, calendar, chat, contacts, debts, documents,
     events, finance, gallery, home, lists, maintenance, medical, pantry, plan, papra,
-    schedule, map as map_router,
+    schedule, map as map_router, reminders,
     push, recipes, search, settings, transcribe,
 )
+from app.reminders import check_reminders
 from app.ws import manager
+
+
+async def _reminder_loop() -> None:
+    """Comprueba vencimientos al arrancar y cada 6 horas."""
+    await asyncio.sleep(15)
+    while True:
+        try:
+            await asyncio.to_thread(check_reminders)
+        except Exception:
+            pass  # nunca tumba el servidor por un aviso
+        await asyncio.sleep(6 * 3600)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    yield
+    task = asyncio.create_task(_reminder_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
 
 
 app = FastAPI(title="Family Wall Self-Hosted", lifespan=lifespan)
@@ -60,6 +77,7 @@ app.include_router(home.router)
 app.include_router(papra.router)
 app.include_router(schedule.router)
 app.include_router(map_router.router)
+app.include_router(reminders.router)
 
 # Media files are served without auth: fine on a private LAN, put the app
 # behind a proxy with basic auth if you ever expose it to the internet.

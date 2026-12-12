@@ -351,6 +351,7 @@ class Setting(SQLModel, table=True):
     currency: str = "$"  # symbol used everywhere amounts are shown
     theme: str = "dark"  # "dark" | "light"
     allow_registration: bool = False  # admin can open self-registration for members
+    reminder_days: int = 7  # avisar de vencimientos con esta antelacion
 
 
 
@@ -380,3 +381,11 @@ class MemberLocation(SQLModel, table=True):
     lng: float
     label: str = ""
     updated_at: datetime = Field(default_factory=utcnow)
+
+
+class NotificationLog(SQLModel, table=True):
+    """Marca de un recordatorio ya enviado (evita repetirlo)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    key: str = Field(unique=True, index=True)
+    sent_at: datetime = Field(default_factory=utcnow)

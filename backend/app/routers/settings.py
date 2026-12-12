@@ -26,6 +26,7 @@ class SettingsPatch(BaseModel):
     currency: str | None = None
     theme: str | None = None  # "dark" | "light"
     allow_registration: bool | None = None
+    reminder_days: int | None = None
 
 
 def _serialize(s: Setting) -> dict:
@@ -34,6 +35,7 @@ def _serialize(s: Setting) -> dict:
         "currency": s.currency,
         "theme": s.theme,
         "allow_registration": bool(s.allow_registration),
+        "reminder_days": s.reminder_days,
     }
 
 
@@ -71,6 +73,12 @@ async def update_settings(
         setting.theme = body.theme
     if body.allow_registration is not None:
         setting.allow_registration = body.allow_registration
+    if body.reminder_days is not None:
+        if not 1 <= body.reminder_days <= 60:
+            raise HTTPException(
+                status_code=422, detail="La antelación debe estar entre 1 y 60 días"
+            )
+        setting.reminder_days = body.reminder_days
     session.add(setting)
     session.commit()
     session.refresh(setting)

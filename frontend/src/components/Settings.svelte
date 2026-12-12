@@ -17,6 +17,8 @@
  let currency = $state(settings.currency);
  let theme = $state(settings.theme);
  let allowRegistration = $state(settings.allow_registration ?? false);
+ let reminderDays = $state(settings.reminder_days ?? 7);
+ let reminderMsg = $state('');
  let error = $state('');
  let saved = $state('');
  let busy = $state(false);
@@ -28,6 +30,16 @@
  let pwdRepeat = $state('');
  let pwdMsg = $state('');
 
+
+ async function testReminders() {
+ reminderMsg = '';
+ try {
+ const r = await api.post('/api/reminders/check', {});
+ reminderMsg = `Avisos enviados: ${r.sent}`;
+ } catch (err) {
+ reminderMsg = err.message;
+ }
+ }
  async function changePassword(e) {
  e.preventDefault();
  pwdMsg = '';
@@ -47,6 +59,7 @@
  currency = settings.currency;
  theme = settings.theme;
  allowRegistration = settings.allow_registration ?? false;
+ reminderDays = settings.reminder_days ?? 7;
  });
 
  async function save(e) {
@@ -59,6 +72,7 @@
  currency,
  theme,
  allow_registration: allowRegistration,
+ reminder_days: Number(reminderDays),
  });
  saved = 'Ajustes guardados ';
  setTimeout(() => (saved = ''), 2500);
@@ -175,6 +189,22 @@
  Cerrado (recomendado): los miembros los añades tú desde Familia.
  Abierto: quien tenga la dirección puede crear una cuenta de miembro (sin admin).
  </p>
+
+ <label>
+ Avisar de vencimientos con antelación
+ <select bind:value={reminderDays}>
+ <option value={3}>3 días</option>
+ <option value={7}>7 días</option>
+ <option value={15}>15 días</option>
+ <option value={30}>30 días</option>
+ </select>
+ </label>
+ <p class="hint">
+ Seguros, garantías, renovaciones y citas médicas. Los avisos llegan por push
+ a los móviles con notificaciones activadas.
+ </p>
+ <button type="button" class="ghost" onclick={testReminders}>Probar avisos ahora</button>
+ {#if reminderMsg}<p class="ok">{reminderMsg}</p>{/if}
  {/if}
 
  {#if error}<p class="error">{error}</p>{/if}

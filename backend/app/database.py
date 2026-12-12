@@ -51,6 +51,10 @@ def _migrate() -> None:
             conn.exec_driver_sql("ALTER TABLE message ADD COLUMN to_id INTEGER")
         # setting.allow_registration (registro abierto a decisión del admin)
         setting_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(setting)")}
+        if setting_cols and "reminder_days" not in setting_cols:
+            conn.exec_driver_sql(
+                "ALTER TABLE setting ADD COLUMN reminder_days INTEGER NOT NULL DEFAULT 7"
+            )
         if setting_cols and "allow_registration" not in setting_cols:
             conn.exec_driver_sql(
                 "ALTER TABLE setting ADD COLUMN allow_registration BOOLEAN NOT NULL DEFAULT 0"

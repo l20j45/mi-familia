@@ -281,3 +281,31 @@ def test_map_share_and_stop(client, admin):
     assert bad.status_code == 422
     assert client.delete("/api/map/me", headers=admin).status_code == 200
     assert client.get("/api/map", headers=admin).json() == []
+
+
+def test_reminders_check_and_no_duplicates(client, admin):
+    # un vencimiento dentro de la ventana
+    from datetime import date, timedelta
+    soon = (date.today() + timedelta(days=3)).isoformat()
+    client.post(
+        "/api/home",
+        headers=admin,
+        json={"category": "poliza", "title": "Seguro hogar", "day_expires": soon},
+    )
+    first = client.post("/api/reminders/check", headers=admin).json()
+    assert first["sent"] >= 1
+    second = client.post("/api/reminders/check", headers=admin).json()
+    assert second["sent"] == 0  # no se repite
+    pending = client.get("/api/reminders/pending", headers=admin).json()
+    assert any(p["title"] == "Seguro hogar" for p in pending)
+
+
+def test_reminders_only_admin(client, member):
+    assert client.post("/api/reminders/check", headers=member["headers"]).status_code == 403
+
+
+def test_settings_reminder_days(client, admin):
+    r = client.patch("/api/settings", headers=admin, json={"reminder_days": 15})
+    assert r.status_code == 200 and r.json()["reminder_days"] == 15
+    bad = client.patch("/api/settings", headers=admin, json={"reminder_days": 0})
+    assert bad.status_code == 422

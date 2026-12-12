@@ -34,6 +34,7 @@ export const settings = $state({
   currency: "$",
   theme: "dark",
   allow_registration: false,
+  reminder_days: 7,
 });
 
 export async function loadSettings() {
@@ -43,6 +44,7 @@ export async function loadSettings() {
     settings.currency = data.currency;
     settings.theme = data.theme;
     settings.allow_registration = data.allow_registration ?? false;
+    settings.reminder_days = data.reminder_days ?? 7;
   } catch { /* not logged in yet */ }
 }
 
