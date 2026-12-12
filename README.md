@@ -161,5 +161,5 @@ docker compose up -d --build
 
 ## Roadmap
 
-7. **Horario** (rejilla semanal recurrente tipo "semana A/semana B") y **Mapa**
-   (Tauri Android con GPS real)
+7. Ideas abiertas: reportes mensuales en PDF, recordatorios push de vencimientos,
+   modo kiosco por tablet y modo invitado de solo lectura.
