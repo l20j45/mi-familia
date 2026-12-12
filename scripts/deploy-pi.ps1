@@ -18,7 +18,7 @@ try {
   Write-Host "Empaquetando..." -ForegroundColor Cyan
   tar -czf $tgz --exclude=./.git --exclude=./frontend/node_modules --exclude=./frontend/dist `
       --exclude=./backend/.venv --exclude=./backend/data --exclude=./.unslop-anything `
-      --exclude=./dev-log.txt .
+      --exclude=./dev-log.txt --exclude=./.env --exclude=./backend/.env .
   $mb = [math]::Round((Get-Item $tgz).Length / 1MB, 2)
   Write-Host "  $mb MB" -ForegroundColor DarkGray
 
@@ -29,7 +29,8 @@ try {
   ssh $Host_ "mkdir -p $Dest && tar -xzf /tmp/mi-familia.tgz -C $Dest && rm /tmp/mi-familia.tgz && cd $Dest && docker compose up -d --build 2>&1 | tail -20"
 
   Write-Host "Comprobando..." -ForegroundColor Cyan
-  ssh $Host_ "cd $Dest && if [ ! -f .env ]; then echo 'FALTA .env en la Pi'; elif [ \$(awk -F= '/^SECRET_KEY=/{print length(\$2)}' .env) -lt 32 ]; then echo 'AVISO: SECRET_KEY corta o placeholder'; fi"
+  $check = 'cd ' + $Dest + ' && if [ ! -f .env ]; then echo "FALTA .env en la Pi"; elif [ $(awk -F= ''/^SECRET_KEY=/{print length($2)}'' .env) -lt 32 ]; then echo "AVISO: SECRET_KEY corta o placeholder"; fi'
+  ssh $Host_ $check
   ssh $Host_ "curl -s -o /dev/null -w 'API  %{http_code}\n' http://localhost:9040/api/health; curl -s -o /dev/null -w 'Web  %{http_code}\n' http://localhost:9040/; docker ps --filter name=mi-familia --format '{{.Names}}: {{.Status}}'"
 } finally {
   Pop-Location
