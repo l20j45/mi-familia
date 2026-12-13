@@ -133,29 +133,45 @@
  function mainLabel(key) {
  return key === 'casa' ? 'Casa — todo': MENU_LABELS[key];
  }
- let openGroups = $state(JSON.parse(localStorage.getItem('fw_groups') ?? 'null') ?? {
- 'Día a día': true, Finanzas: true, Hogar: true, Más: true,
- });
+ const isNarrow = () => typeof window !== 'undefined' && window.innerWidth <= 900;
+ const GROUP_DEFAULTS = () =>
+ isNarrow()
+ ? { 'Día a día': false, Finanzas: false, Hogar: false, 'Más': false }
+ : { 'Día a día': true, Finanzas: true, Hogar: true, 'Más': true };
+
+ let openGroups = $state(
+ JSON.parse(localStorage.getItem('fw_groups_v2') ?? 'null') ?? GROUP_DEFAULTS()
+ );
 
  function toggleGroup(label) {
- openGroups = {...openGroups, [label]: !openGroups[label] };
- localStorage.setItem('fw_groups', JSON.stringify(openGroups));
+ const next = { ...openGroups, [label]: !openGroups[label] };
+ // En móvil es acordeón: abrir un grupo cierra los demás
+ if (isNarrow() && next[label]) {
+ for (const key of Object.keys(next)) if (key !== label) next[key] = false;
+ }
+ openGroups = next;
+ localStorage.setItem('fw_groups_v2', JSON.stringify(openGroups));
  }
 
  // per-parent submenu collapse (Listas, Casa, Salud, Comidas…)
- let openSubs = $state(JSON.parse(localStorage.getItem('fw_subs') ?? 'null') ?? {
- casa: true, lists: true, meals: true, salud: true,
- });
+ let openSubs = $state(
+ JSON.parse(localStorage.getItem('fw_subs_v2') ?? 'null') ?? {
+ casa: !isNarrow(),
+ lists: !isNarrow(),
+ meals: !isNarrow(),
+ salud: !isNarrow(),
+ }
+ );
 
  function toggleSub(key) {
  openSubs = {...openSubs, [key]: !openSubs[key] };
- localStorage.setItem('fw_subs', JSON.stringify(openSubs));
+ localStorage.setItem('fw_subs_v2', JSON.stringify(openSubs));
  }
 
  function ensureSubOpen(key) {
  if (!openSubs[key]) {
  openSubs = {...openSubs, [key]: true };
- localStorage.setItem('fw_subs', JSON.stringify(openSubs));
+ localStorage.setItem('fw_subs_v2', JSON.stringify(openSubs));
  }
  }
  let members = $state([]);
@@ -306,7 +322,7 @@
  for (const g of MENU_GROUPS) {
  if (g.items.includes(v) && !openGroups[g.label]) {
  openGroups = {...openGroups, [g.label]: true };
- localStorage.setItem('fw_groups', JSON.stringify(openGroups));
+ localStorage.setItem('fw_groups_v2', JSON.stringify(openGroups));
  }
  }
  }
@@ -345,13 +361,13 @@
  <span class="logo"><House size={20} strokeWidth={1.5} /></span>
  <span class="family-name">{settings.family_name}</span>
  <span class="chev">
- {#if railCollapsed}<ChevronsRight size={16} strokeWidth={1.5} />{:else}<ChevronsLeft size={16} strokeWidth={1.5} />{/if}
+ {#if mobileMenu}<X size={16} strokeWidth={1.5} />{:else if railCollapsed}<ChevronsRight size={16} strokeWidth={1.5} />{:else}<ChevronsLeft size={16} strokeWidth={1.5} />{/if}
  </span>
  </div>
  <nav>
  {@render navItem('dashboard')}
 
- {#if railCollapsed}
+ {#if railCollapsed && !isNarrow()}
  {#each MENU_GROUPS.flatMap((g) => g.items) as key (key)}
  {@render navItem(key)}
  {/each}
