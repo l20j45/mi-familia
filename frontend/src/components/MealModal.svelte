@@ -1,4 +1,5 @@
 <script>
+  import { backguard } from '../lib/backguard.js';
  import { api } from '../lib/api.svelte.js';
 
  let { date, slot, entry, recipes = [], onclose } = $props();
@@ -59,7 +60,7 @@
 </script>
 
 <!-- unslop-anything-ignore clickable-div -->
-<div class="overlay" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
+<div class="overlay" use:backguard={onclose} role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
  <form class="modal" onsubmit={save}>
  <h3>{SLOT_NAMES[slot]} · {d}/{m}</h3>
 

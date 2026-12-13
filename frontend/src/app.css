@@ -145,11 +145,47 @@ button {
   color: var(--text);
   padding: 7px 12px;
   transition: background 0.12s ease, border-color 0.12s ease;
+  touch-action: manipulation;
 }
 
 button:hover {
   background: var(--surface-2);
   border-color: var(--border-strong);
+}
+
+/* Feedback táctil: en pantallas sin hover no hay :hover que confirme el toque */
+@media (hover: none) {
+  button:not(:disabled):active {
+    background: var(--surface-2);
+  }
+
+  button.primary:not(:disabled):active {
+    background: var(--primary-hover);
+    border-color: var(--primary-hover);
+  }
+
+  button.ghost:not(:disabled):active {
+    background: var(--surface-2);
+  }
+}
+
+/* El fondo no se mueve mientras hay un menú o un modal abierto */
+body.fw-lock {
+  overflow: hidden;
+}
+
+/* Campos a 16 px en móvil: evita el zoom automático al enfocar */
+@media (max-width: 900px) {
+  input[type='text'],
+  input[type='password'],
+  input[type='number'],
+  input[type='date'],
+  input[type='time'],
+  input[type='datetime-local'],
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }
 
 button.primary {

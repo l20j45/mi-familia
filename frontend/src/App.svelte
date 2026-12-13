@@ -2,12 +2,13 @@
  import {
  LayoutDashboard, CalendarDays, ListChecks, UtensilsCrossed, MessageSquare,
  Images, Wallet, HandCoins, Package, House, Wrench, Stethoscope, FolderOpen,
- Contact, Users, Monitor, Settings as SettingsIcon, ChevronsLeft, ChevronsRight, Search as SearchIcon, LogOut, CalendarClock, Map, Menu, X,
+ Contact, Users, Monitor, Settings as SettingsIcon, ChevronsLeft, ChevronsRight, ChevronRight, Search as SearchIcon, LogOut, CalendarClock, Map, Menu, X, WifiOff,
  Car, Plug, CreditCard, ShieldCheck, PawPrint, BookOpen, ClipboardList,
  ShoppingCart, ListTodo, Tag,
  } from 'lucide-svelte';
  import { api, session, settings, loadSettings, clearSession } from './lib/api.svelte.js';
  import { connectWS, disconnectWS, on } from './lib/realtime.js';
+ import { pushLayer, setSectionUrl, hasLayers } from './lib/overlay.js';
  import Calendar from './components/Calendar.svelte';
  import Lists from './components/Lists.svelte';
  import Members from './components/Members.svelte';
@@ -44,12 +45,73 @@
  const storedRail = localStorage.getItem('fw_rail_collapsed') ?? (window.innerWidth < 760 ? '1': '0');
  let railCollapsed = $state(storedRail === '1');
  let mobileMenu = $state(false);
+ let releaseMenu = null;
+
+ function openMenu() {
+ if (mobileMenu) return;
+ mobileMenu = true;
+ releaseMenu = pushLayer(() => {
+ mobileMenu = false;
+ releaseMenu = null;
+ });
+ }
+
+ function closeMenu({ keepEntry = false } = {}) {
+ mobileMenu = false;
+ const release = releaseMenu;
+ releaseMenu = null;
+ release?.({ keepEntry });
+ }
 
  function toggleRail() {
- if (window.innerWidth <= 900) { mobileMenu = !mobileMenu; return; }
+ if (window.innerWidth <= 900) {
+ mobileMenu ? closeMenu() : openMenu();
+ return;
+ }
  railCollapsed = !railCollapsed;
  localStorage.setItem('fw_rail_collapsed', railCollapsed ? '1': '0');
  }
+
+ // Arrastrar el drawer hacia la izquierda para cerrarlo.
+ let dragX = $state(null);
+ let touchStart = null;
+
+ function onRailTouchStart(e) {
+ if (!mobileMenu) return;
+ const t = e.touches[0];
+ touchStart = { x: t.clientX, y: t.clientY };
+ }
+
+ function onRailTouchMove(e) {
+ if (!touchStart) return;
+ const t = e.touches[0];
+ const dx = t.clientX - touchStart.x;
+ const dy = t.clientY - touchStart.y;
+ // Si el gesto va en vertical, es scroll del menú: no se interviene.
+ if (Math.abs(dy) > Math.abs(dx)) {
+ touchStart = null;
+ dragX = null;
+ return;
+ }
+ dragX = Math.min(0, dx);
+ }
+
+ function onRailTouchEnd() {
+ if (!touchStart) return;
+ const dx = dragX ?? 0;
+ touchStart = null;
+ dragX = null;
+ if (dx < -60) closeMenu();
+ }
+
+ // Sin conexión: la app sigue usable con lo cargado, pero hay que decirlo.
+ let online = $state(navigator.onLine);
+
+ // Al volver a la app tras un rato, los datos pueden estar viejos: se
+ // remonta la vista activa para que se recargue (salvo chat y kiosco, que
+ // mantienen su propio estado).
+ let refreshKey = $state(0);
+ let hiddenAt = 0;
 
  // ---- Menu structure: groups instead of scroll ----
  const MENU_ICONS = {
@@ -218,6 +280,38 @@
  document.documentElement.dataset.theme = settings.theme;
  });
 
+ // Aviso de red: se muestra una banda discreta mientras no haya conexión.
+ $effect(() => {
+ const up = () => (online = true);
+ const down = () => (online = false);
+ window.addEventListener('online', up);
+ window.addEventListener('offline', down);
+ return () => {
+ window.removeEventListener('online', up);
+ window.removeEventListener('offline', down);
+ };
+ });
+
+ // Al desbloquear el móvil se reconecta el WebSocket y se recarga la vista
+ // activa si estuvo oculta un rato.
+ $effect(() => {
+ const onVisibility = () => {
+ if (document.hidden) {
+ hiddenAt = Date.now();
+ return;
+ }
+ if (!session.token) return;
+ connectWS();
+ if (hiddenAt && Date.now() - hiddenAt > 60_000 && !hasLayers() && !['chat', 'kiosk'].includes(view)) {
+ refreshKey += 1;
+ loadEvents();
+ loadMembers();
+ }
+ };
+ document.addEventListener('visibilitychange', onVisibility);
+ return () => document.removeEventListener('visibilitychange', onVisibility);
+ });
+
  // Browser tab shows the family name.
  $effect(() => {
  if (session.member) document.title = settings.family_name;
@@ -305,9 +399,9 @@
  }
 
  function switchView(v, opts = null) {
+ closeMenu({ keepEntry: true });
  view = v;
- mobileMenu = false;
- if (location.hash.replace('#', '') !== v) history.replaceState(null, '', v === 'dashboard' ? location.pathname : `#${v}`);
+ setSectionUrl(v === 'dashboard' ? location.pathname : `#${v}`);
  if (v === 'casa') {
  casaCategory = opts?.cat
  ? { cat: opts.cat, n: (casaCategory?.n ?? 0) + 1 }
@@ -334,6 +428,7 @@
  class:active={view === key}
  onclick={() => switchView(key)}
  title={MENU_LABELS[key]}
+ aria-current={view === key ? 'page': undefined}
  >
  <span class="ic"><Icon size={18} strokeWidth={1.5} /></span><span class="label">{MENU_LABELS[key]}</span>
  </button>
@@ -343,13 +438,21 @@
  <Login />
 {:else}
  <div class="layout" class:collapsed={railCollapsed} class:menu-open={mobileMenu}>
-    <button class="menu-toggle" onclick={() => (mobileMenu = !mobileMenu)} aria-label="Abrir menú" title="Menú">
+    <button class="menu-toggle" onclick={() => (mobileMenu ? closeMenu() : openMenu())} aria-label={mobileMenu ? 'Cerrar menú': 'Abrir menú'} aria-expanded={mobileMenu} title="Menú">
       {#if mobileMenu}<X size={18} strokeWidth={1.5} />{:else}<Menu size={18} strokeWidth={1.5} />{/if}
     </button>
     {#if mobileMenu}
-      <div class="scrim" role="presentation" onclick={() => (mobileMenu = false)}></div>
+      <div class="scrim" role="presentation" onclick={() => closeMenu()}></div>
     {/if}
- <aside class="rail">
+ <aside
+ class="rail"
+ class:dragging={dragX !== null}
+ style={dragX !== null ? `transform: translateX(${dragX}px); transition: none;`: ''}
+ ontouchstart={onRailTouchStart}
+ ontouchmove={onRailTouchMove}
+ ontouchend={onRailTouchEnd}
+ ontouchcancel={onRailTouchEnd}
+ >
  <div
  class="logo-row"
  title={railCollapsed ? 'Desplegar menú': 'Plegar menú'}
@@ -378,9 +481,10 @@
  class:open={openGroups[group.label]}
  class:has-active={group.items.includes(view)}
  onclick={() => toggleGroup(group.label)}
+ aria-expanded={!!openGroups[group.label]}
  >
  <span>{group.label}</span>
- <span class="chev">{openGroups[group.label] ? '▾': '▸'}</span>
+ <span class="chev" class:open={!!openGroups[group.label]}><ChevronRight size={14} strokeWidth={1.5} /></span>
  </button>
  {#if openGroups[group.label]}
  <div class="group-items">
@@ -399,9 +503,11 @@
  class="sub-toggle"
  class:open={openSubs[key]}
  onclick={() => toggleSub(key)}
+ aria-expanded={!!openSubs[key]}
+ aria-label={`${openSubs[key] ? 'Ocultar': 'Mostrar'} submenú de ${MENU_LABELS[key]}`}
  title={openSubs[key] ? 'Ocultar submenú': 'Mostrar submenú'}
  >
- {openSubs[key] ? '▾': '▸'}
+ <span class="chev" class:open={!!openSubs[key]}><ChevronRight size={14} strokeWidth={1.5} /></span>
  </button>
  </div>
  {#if openSubs[key]}
@@ -457,6 +563,7 @@
 
  <main>
  <div class="page">
+ {#key refreshKey}
  {#if view === 'dashboard'}
  <Dashboard {events} {members} {lists} goto={switchView} />
  {:else if view === 'calendar'}
@@ -500,8 +607,55 @@
  onremoved={(id) => (members = members.filter((m) => m.id !== id))}
  />
  {/if}
+ {/key}
  </div>
  </main>
+
+ {#if !online}
+ <div class="offline-banner" role="status" aria-live="polite">
+ <WifiOff size={14} strokeWidth={1.5} /> Sin conexión · reintentando…
+ </div>
+ {/if}
+
+ {#if view !== 'kiosk'}
+ <nav class="bottom-nav" aria-label="Accesos rápidos">
+ <button
+ class:active={view === 'dashboard'}
+ onclick={() => switchView('dashboard')}
+ aria-current={view === 'dashboard' ? 'page': undefined}
+ >
+ <LayoutDashboard size={20} strokeWidth={1.5} /><span>Inicio</span>
+ </button>
+ <button
+ class:active={view === 'calendar'}
+ onclick={() => switchView('calendar')}
+ aria-current={view === 'calendar' ? 'page': undefined}
+ >
+ <CalendarDays size={20} strokeWidth={1.5} /><span>Calendario</span>
+ </button>
+ <button
+ class:active={view === 'lists'}
+ onclick={() => switchView('lists')}
+ aria-current={view === 'lists' ? 'page': undefined}
+ >
+ <ListChecks size={20} strokeWidth={1.5} /><span>Listas</span>
+ </button>
+ <button
+ class:active={view === 'chat'}
+ onclick={() => switchView('chat')}
+ aria-current={view === 'chat' ? 'page': undefined}
+ >
+ <MessageSquare size={20} strokeWidth={1.5} /><span>Chat</span>
+ </button>
+ <button
+ class:active={mobileMenu || !['dashboard', 'calendar', 'lists', 'chat'].includes(view)}
+ onclick={() => (mobileMenu ? closeMenu() : openMenu())}
+ aria-expanded={mobileMenu}
+ >
+ <Menu size={20} strokeWidth={1.5} /><span>Más</span>
+ </button>
+ </nav>
+ {/if}
  </div>
 
  {#if searchOpen}
@@ -512,6 +666,32 @@
 <style>
 .layout {
  min-height: 100dvh;
+ }
+
+/* Barra inferior: solo existe en móvil (ver media query) */
+.bottom-nav {
+ display: none;
+ }
+
+.offline-banner {
+ position: fixed;
+ left: 50%;
+ transform: translateX(-50%);
+ width: max-content;
+ max-width: calc(100vw - 2rem);
+ white-space: nowrap;
+ bottom: calc(1rem + env(safe-area-inset-bottom));
+ z-index: 46;
+ display: flex;
+ align-items: center;
+ gap: 6px;
+ padding: 0.35rem 0.85rem;
+ border: 1px solid var(--border-strong);
+ border-radius: 999px;
+ background: var(--surface);
+ color: var(--warn);
+ font-size: 0.8rem;
+ box-shadow: var(--shadow);
  }
 
 .rail {
@@ -569,6 +749,18 @@
  color: var(--muted);
  font-size: 0.95rem;
  flex-shrink: 0;
+ }
+
+.group-head .chev,
+.sub-toggle .chev {
+ display: inline-flex;
+ align-items: center;
+ transition: transform 0.15s ease;
+ }
+
+.group-head .chev.open,
+.sub-toggle .chev.open {
+ transform: rotate(90deg);
  }
 
  nav {
@@ -943,8 +1135,8 @@
  .menu-toggle {
  display: inline-flex;
  position: fixed;
- top: 10px;
- left: 10px;
+ top: calc(10px + env(safe-area-inset-top));
+ left: calc(10px + env(safe-area-inset-left));
  z-index: 45;
  padding: 7px;
  border-radius: 10px;
@@ -969,6 +1161,9 @@
  transition: transform 0.18s ease;
  z-index: 40;
  box-shadow: none;
+ padding-top: calc(0.9rem + env(safe-area-inset-top));
+ padding-bottom: calc(0.9rem + env(safe-area-inset-bottom));
+ overscroll-behavior: contain;
  }
 
  .layout.menu-open .menu-toggle {
@@ -1036,7 +1231,85 @@
  main,
  .collapsed main {
  margin-left: 0;
- padding: 3.6rem 0.9rem 3rem;
+ padding:
+ calc(3.6rem + env(safe-area-inset-top))
+ max(0.9rem, env(safe-area-inset-right))
+ calc(5.4rem + env(safe-area-inset-bottom))
+ max(0.9rem, env(safe-area-inset-left));
+ }
+
+ /* Zonas táctiles de 44 px: en el móvil se toca con el pulgar, no con el ratón */
+ .rail nav > button,
+ .rail .group-items button {
+ min-height: 44px;
+ padding: 10px 8px;
+ }
+
+ .rail .group-head {
+ min-height: 44px;
+ padding: 8px 8px 6px;
+ }
+
+ .rail .sub-toggle {
+ min-width: 44px;
+ min-height: 44px;
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ }
+
+ .rail .subitems button {
+ min-height: 40px;
+ padding: 8px 8px 8px 34px;
+ }
+
+ .rail .search-btn,
+ .rail .rail-user .ghost {
+ min-height: 44px;
+ }
+
+ .rail .avatar {
+ width: 44px;
+ height: 44px;
+ min-width: 44px;
+ }
+
+ /* Barra inferior con los accesos de cada día */
+ .bottom-nav {
+ display: grid;
+ grid-template-columns: repeat(5, 1fr);
+ position: fixed;
+ left: 0;
+ right: 0;
+ bottom: 0;
+ z-index: 34;
+ background: var(--surface);
+ border-top: 1px solid var(--border);
+ padding: 0.3rem 0.25rem calc(0.3rem + env(safe-area-inset-bottom));
+ }
+
+ .bottom-nav button {
+ display: flex;
+ flex-direction: column;
+ align-items: center;
+ gap: 3px;
+ min-height: 46px;
+ padding: 5px 2px;
+ border: none;
+ border-radius: 10px;
+ background: transparent;
+ color: var(--muted);
+ font-size: 0.68rem;
+ line-height: 1.1;
+ }
+
+ .bottom-nav button.active {
+ color: var(--primary);
+ background: var(--primary-soft);
+ }
+
+ .offline-banner {
+ bottom: calc(4.9rem + env(safe-area-inset-bottom));
  }
 
  .page {

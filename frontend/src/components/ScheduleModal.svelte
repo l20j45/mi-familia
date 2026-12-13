@@ -1,4 +1,5 @@
 <script>
+  import { backguard } from '../lib/backguard.js';
   import { api } from '../lib/api.svelte.js';
 
   let { entry = null, members = [], defaultDay = 0, onclose } = $props();
@@ -63,7 +64,7 @@
   }
 </script>
 
-<div class="overlay" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
+<div class="overlay" use:backguard={onclose} role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
   <form class="modal" onsubmit={save}>
     <h3>{entry?.id ? 'Editar bloque' : 'Nuevo bloque'}</h3>
 

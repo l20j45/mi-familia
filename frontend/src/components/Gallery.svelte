@@ -1,4 +1,5 @@
 <script>
+  import { backguard } from '../lib/backguard.js';
  import { api, session } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
 
@@ -142,7 +143,7 @@
 {#if viewerIndex !== null && photos[viewerIndex]}
  {@const photo = photos[viewerIndex]}
  <!-- unslop-anything-ignore clickable-div -->
- <div class="lightbox" role="presentation" onclick={(e) => e.target === e.currentTarget && (viewerIndex = null)}>
+ <div class="lightbox" use:backguard={() => (viewerIndex = null)} role="presentation" onclick={(e) => e.target === e.currentTarget && (viewerIndex = null)}>
  <div class="viewer">
  {#if photo.is_video}
  <video src={photo.url} controls autoplay></video>

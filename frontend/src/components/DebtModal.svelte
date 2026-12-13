@@ -1,4 +1,5 @@
 <script>
+  import { backguard } from '../lib/backguard.js';
   import Icon from './Icon.svelte';
  import { api } from '../lib/api.svelte.js';
 
@@ -80,7 +81,7 @@
 </script>
 
 <!-- unslop-anything-ignore clickable-div -->
-<div class="overlay" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
+<div class="overlay" use:backguard={onclose} role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
  <form class="modal" onsubmit={save}>
  <h3>{debt?.id ? 'Editar deuda': 'Nueva deuda'}</h3>
 

@@ -1,4 +1,5 @@
 <script>
+  import { backguard } from '../lib/backguard.js';
   import { api } from '../lib/api.svelte.js';
 
   let { member, onclose } = $props();
@@ -31,7 +32,7 @@
   }
 </script>
 
-<div class="overlay" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
+<div class="overlay" use:backguard={onclose} role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
   <form class="modal" onsubmit={save}>
     <h3>Nueva contraseña para {member.name}</h3>
     <p class="hint">Se la tendrás que decir a {member.name} para que entre.</p>

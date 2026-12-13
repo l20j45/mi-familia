@@ -119,6 +119,11 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   Papra FTS), muro con widgets configurables, asistente de voz, PWA Android
   (share target, push), registro controlado por admin.
 
+- Móvil: menú lateral como drawer con grupos plegados, barra inferior de
+  accesos (Inicio, Calendario, Listas, Chat, Más), botón atrás de Android
+  cierra menú/buscador/modales (`lib/overlay.js` + acción `backguard`), sin
+  scroll de fondo y con áreas seguras (`env(safe-area-inset-*)`).
+
 ## Verificación obligatoria
 
 - `pnpm build` (frontend compila)

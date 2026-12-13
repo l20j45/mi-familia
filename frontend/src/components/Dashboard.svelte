@@ -1,4 +1,5 @@
 <script>
+  import { backguard } from '../lib/backguard.js';
  import { api, session, settings, money } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
  import { createRecorder } from '../lib/voice.js';
@@ -676,7 +677,7 @@
 
 {#if viewer}
  <!-- unslop-anything-ignore clickable-div -->
- <div class="lightbox" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && (viewer = null)} onkeydown={(e) => e.key === 'Escape' && (viewer = null)}>
+ <div class="lightbox" use:backguard={() => (viewer = null)} role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && (viewer = null)} onkeydown={(e) => e.key === 'Escape' && (viewer = null)}>
  <img src={viewer} alt="Foto ampliada" />
  <button class="ghost close" onclick={() => (viewer = null)}>✕</button>
  </div>
