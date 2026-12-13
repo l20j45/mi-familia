@@ -76,8 +76,12 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
    `await manager.broadcast("<modulo>.<accion>", data)` en el router. El
    frontend escucha con `on('<tipo>', …)` o `on('*', …)`. Al actualizar por WS,
    **dedupe por id** si además hay update optimista local.
-4. **Update optimista**: en formularios que crean registros, mutar la vista
-   local con la respuesta del POST (la UI no debe depender solo del WS).
+4. **Todo optimista**: la interfaz cambia **antes** del `await` y la petición va
+   por detrás. Usa `lib/optimistic.js` (`tempId`, `reconcile`, `takeById`,
+   `insertAt`, `patchById`, `isTemp`): fila temporal para creates, reconcile al
+   responder (absorbe el WS que llegue antes), rollback y mensaje de error si el
+   servidor rechaza. Nunca envíes un id temporal al backend. El WS sigue siendo
+   la fuente para los cambios de otros.
 5. **Routers**: patrón consistente — `prefix="/api/<modulo>"`, modelos Pydantic
    de entrada, serialización explícita a dict, broadcast al final. Registrar el
    router en `main.py`.

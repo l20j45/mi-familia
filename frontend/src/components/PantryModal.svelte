@@ -1,6 +1,7 @@
 <script>
   import { backguard } from '../lib/backguard.js';
   import { api } from '../lib/api.svelte.js';
+  import { tempId, isTemp } from '../lib/optimistic.js';
 
   import { on } from '../lib/realtime.js';
 
@@ -15,28 +16,27 @@
   let error = $state('');
   let busy = $state(false);
 
-  async function save(e) {
+  function save(e) {
     e.preventDefault();
+    if (!name.trim()) return;
     error = '';
-    busy = true;
-    try {
-      const body = {
-        name: name.trim(),
-        location,
-        quantity: quantity.trim(),
-        expires: expires || null,
-      };
-      if (item?.id) {
-        await api.patch(`/api/pantry/${item.id}`, body);
-      } else {
-        await api.post('/api/pantry', body);
-      }
-      onclose();
-    } catch (err) {
-      error = err.message;
-    } finally {
-      busy = false;
+    if (item?.id && isTemp(item.id)) {
+      error = 'Espera un momento: guardando el producto…';
+      return;
     }
+    const body = {
+      name: name.trim(),
+      location,
+      quantity: quantity.trim(),
+      expires: expires || null,
+    };
+    const created = !item?.id;
+    // Optimista: la fila aparece ya y el modal se cierra sin esperar al servidor
+    const optimistic = { ...(item ?? {}), id: item?.id ?? tempId('pantry'), ...body };
+    const pending = created
+      ? api.post('/api/pantry', body)
+      : api.patch(`/api/pantry/${item.id}`, body);
+    onclose(optimistic, { created, pending });
   }
 </script>
 

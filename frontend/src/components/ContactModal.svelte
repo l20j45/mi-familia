@@ -1,6 +1,7 @@
 <script>
   import { backguard } from '../lib/backguard.js';
   import { api } from '../lib/api.svelte.js';
+  import { tempId, isTemp } from '../lib/optimistic.js';
 
   let { contact, onclose } = $props();
 
@@ -13,30 +14,29 @@
   let error = $state('');
   let busy = $state(false);
 
-  async function save(e) {
+  function save(e) {
     e.preventDefault();
+    if (!name.trim()) return;
     error = '';
-    busy = true;
-    try {
-      const body = {
-        name: name.trim(),
-        relation: relation.trim(),
-        phone: phone.trim(),
-        email: email.trim(),
-        address: address.trim(),
-        notes: notes.trim(),
-      };
-      if (contact?.id) {
-        await api.patch(`/api/contacts/${contact.id}`, body);
-      } else {
-        await api.post('/api/contacts', body);
-      }
-      onclose();
-    } catch (err) {
-      error = err.message;
-    } finally {
-      busy = false;
+    if (contact?.id && isTemp(contact.id)) {
+      error = 'Espera un momento: guardando el contacto…';
+      return;
     }
+    const body = {
+      name: name.trim(),
+      relation: relation.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
+      address: address.trim(),
+      notes: notes.trim(),
+    };
+    const created = !contact?.id;
+    // Optimista: el modal se cierra ya y la fila aparece en la lista
+    const optimistic = { ...(contact ?? {}), id: contact?.id ?? tempId('contact'), ...body };
+    const pending = created
+      ? api.post('/api/contacts', body)
+      : api.patch(`/api/contacts/${contact.id}`, body);
+    onclose(optimistic, { created, pending });
   }
 </script>
 

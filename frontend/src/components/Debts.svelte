@@ -1,6 +1,7 @@
 <script>
  import { api, money } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
+ import { isTemp } from '../lib/optimistic.js';
  import DebtModal from './DebtModal.svelte';
  import DebtDetail from './DebtDetail.svelte';
 
@@ -33,6 +34,47 @@
  return off;
  });
 
+ const round2 = (n) => Math.round(n * 100) / 100;
+
+ // Resumen y balances se recalculan con lo que ya está en pantalla: el modal
+ // y el detalle mutan este array antes de que conteste el servidor.
+ function sync() {
+ const bal = new Map();
+ let pending = 0;
+ let overdue = 0;
+ let dueSoon = 0;
+ let settled = 0;
+ for (const d of debts) {
+ if (d.settled) {
+ settled += 1;
+ continue;
+ }
+ pending = round2(pending + d.remaining);
+ if (d.overdue) overdue += 1;
+ if (d.due_soon) dueSoon += 1;
+ const debtor = bal.get(d.debtor_id) ?? {
+ member_id: d.debtor_id,
+ name: d.debtor_name,
+ color: d.debtor_color,
+ amount: 0,
+ };
+ debtor.amount = round2(debtor.amount - d.remaining);
+ bal.set(d.debtor_id, debtor);
+ const lender = bal.get(d.lender_id) ?? {
+ member_id: d.lender_id,
+ name: d.lender_name,
+ color: d.lender_color,
+ amount: 0,
+ };
+ lender.amount = round2(lender.amount + d.remaining);
+ bal.set(d.lender_id, lender);
+ }
+ balances = [...bal.values()].filter((b) => Math.abs(b.amount) > 0.005);
+ summary = { pending_total: pending, overdue, due_soon: dueSoon, settled };
+ // el detalle abierto se refresca sin desmontarse
+ if (detail) detail = debts.find((d) => d.id === detail.id) ?? null;
+ }
+
  function fmtDate(iso) {
  return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`: '';
  }
@@ -47,6 +89,8 @@
 {#if detail}
  <DebtDetail
  debt={detail}
+ {debts}
+ onsync={sync}
  onclose={() => (detail = null)}
  onedit={(d) => (editing = d)}
  />
@@ -102,7 +146,7 @@
 
  <div class="grid">
  {#each visible as d (d.id)}
- <button class="card debt" onclick={() => (detail = d)}>
+ <button class="card debt" onclick={() => (isTemp(d.id) ? null : (detail = d))}>
  <div class="head">
  <span class="dot" style={`background:${d.debtor_color}`}></span>
  <strong>{d.debtor_name}</strong>
@@ -142,7 +186,7 @@
 {/if}
 
 {#if editing}
- <DebtModal debt={editing} {members} onclose={() => (editing = null)} />
+ <DebtModal debt={editing} {members} {debts} onsync={sync} onclose={() => (editing = null)} />
 {/if}
 
 <style>

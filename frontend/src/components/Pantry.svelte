@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte';
  import { api } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
+ import { isTemp, reconcile, takeById, insertAt } from '../lib/optimistic.js';
  import PantryModal from './PantryModal.svelte';
 
  const LOCATIONS = ['Despensa', 'Nevera', 'Congelador'];
@@ -21,17 +22,82 @@
  $effect(() => {
  load();
  const off = on('*', (m) => {
- if (m.type.startsWith('pantry.')) load();
+ if (!m.type.startsWith('pantry.')) return;
+ if (m.type === 'pantry.deleted') {
+ items = items.filter((i) => i.id !== m.payload.id);
+ return;
+ }
+ // pantry.created / pantry.updated: insertar o reemplazar por id (sin GET)
+ const row = m.payload;
+ const i = items.findIndex((x) => x.id === row.id);
+ if (i === -1) items = sortItems([...items, row]);
+ else items = sortItems(items.map((x) => (x.id === row.id ? row : x)));
  });
  return off;
  });
 
+ // Orden del backend: ubicación y después nombre
+ function sortItems(list) {
+ return [...list].sort(
+ (a, b) =>
+ (a.location ?? '').localeCompare(b.location ?? '', 'es') ||
+ (a.name ?? '').localeCompare(b.name ?? '', 'es')
+ );
+ }
+
+ // El modal avisa al instante con la fila optimista; la petición viaja detrás.
+ function handleSaved(saved, meta = {}) {
+ editing = null;
+ if (!saved || saved.id == null) return;
+ error = '';
+ const before = meta.created ? null : items.find((x) => x.id === saved.id);
+ if (meta.created) {
+ items = sortItems([saved, ...items]);
+ } else {
+ const i = items.findIndex((x) => x.id === saved.id);
+ items =
+ i === -1
+ ? sortItems([saved, ...items])
+ : sortItems(items.map((x) => (x.id === saved.id ? saved : x)));
+ }
+ if (!meta.pending) return;
+ meta.pending
+ .then((row) => {
+ if (meta.created) {
+ reconcile(items, saved.id, row);
+ } else {
+ const i = items.findIndex((x) => x.id === row.id);
+ if (i === -1) items = [...items, row];
+ else items[i] = row;
+ }
+ items = sortItems(items);
+ })
+ .catch((err) => {
+ error = err.message;
+ if (before) {
+ const i = items.findIndex((x) => x.id === saved.id);
+ if (i === -1) items = sortItems([before, ...items]);
+ else items[i] = before;
+ } else {
+ takeById(items, saved.id);
+ }
+ });
+ }
+
  async function remove(item) {
  if (!confirm(`¿Quitar "${item.name}" de la despensa?`)) return;
+ if (isTemp(item.id)) {
+ error = 'Espera un momento: guardando el producto…';
+ return;
+ }
+ error = '';
+ // Optimista: desaparece ya; si falla vuelve a su sitio
+ const gone = takeById(items, item.id);
  try {
  await api.del(`/api/pantry/${item.id}`);
  } catch (err) {
  error = err.message;
+ if (gone) insertAt(items, gone.index, gone.value);
  }
  }
 
@@ -100,7 +166,7 @@
 </div>
 
 {#if editing}
- <PantryModal item={editing} onclose={() => (editing = null)} />
+ <PantryModal item={editing} onclose={handleSaved} />
 {/if}
 
 <style>

@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte';
  import { api } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
+ import { tempId, reconcile, takeById, insertAt, isTemp } from '../lib/optimistic.js';
  import AppointmentModal from './AppointmentModal.svelte';
  import MemberHealth from './MemberHealth.svelte';
 
@@ -13,13 +14,13 @@
  { key: 'vitals', label: ' Signos vitales' },
  ];
  const VITAL_KINDS = [
- { key: 'peso', label: 'Peso', unit: 'kg', two: false },
- { key: 'talla', label: 'Talla', unit: 'cm', two: false },
- { key: 'presion', label: 'Presión', unit: 'mmHg', two: true },
- { key: 'glucosa', label: 'Glucosa', unit: 'mg/dL', two: false },
- { key: 'temperatura', label: 'Temperatura', unit: '°C', two: false },
- { key: 'pulso', label: 'Pulso', unit: 'lpm', two: false },
- { key: 'saturacion', label: 'Saturación', unit: '%', two: false },
+ { key: 'peso', label: 'Peso', unit: 'kg', icon: 'scale', two: false },
+ { key: 'talla', label: 'Talla', unit: 'cm', icon: 'ruler', two: false },
+ { key: 'presion', label: 'Presión', unit: 'mmHg', icon: 'heart-pulse', two: true },
+ { key: 'glucosa', label: 'Glucosa', unit: 'mg/dL', icon: 'droplet', two: false },
+ { key: 'temperatura', label: 'Temperatura', unit: '°C', icon: 'thermometer', two: false },
+ { key: 'pulso', label: 'Pulso', unit: 'lpm', icon: 'heart-pulse', two: false },
+ { key: 'saturacion', label: 'Saturación', unit: '%', icon: 'lungs', two: false },
  ];
 
  let tab = $state('appointments');
@@ -62,13 +63,124 @@
  } catch { /* 401 handled globally */ }
  }
 
+ function memberOf(id) {
+ const m = members.find((x) => x.id === Number(id));
+ if (!m) return { member_name: '?', member_color: '#64748b' };
+ return {
+ member_name: m.last_name ? `${m.name} ${m.last_name}`: m.name,
+ member_color: m.color,
+ };
+ }
+
+ function sortVitals() {
+ vitals.sort((a, b) => ((b.day ?? '').localeCompare(a.day ?? '')));
+ }
+
+ // Inserta o sustituye una cita por id (WS y respuestas del API).
+ function upsertAppt(data) {
+ if (!data || data.id == null) return;
+ const i = appts.findIndex((a) => a.id === data.id);
+ if (i === -1) appts.push(data);
+ else appts[i] = data;
+ refreshAppointments();
+ }
+
+ // Próxima cita de cada miembro en el resumen del expediente.
+ function refreshAppointments() {
+ for (const m of overview) {
+ m.next_appointment =
+ appts
+ .filter((a) => a.member_id === m.member_id && a.status === 'scheduled' && a.at.slice(0, 10) >= todayIso)
+ .sort((a, b) => a.at.localeCompare(b.at))[0] ?? null;
+ }
+ }
+
+ // Contadores de la tarjeta del miembro a partir de sus entradas.
+ function countEntries(m) {
+ const list = m.entries ?? [];
+ m.allergies = list.filter((e) => e.kind === 'alergia').length;
+ m.conditions = list.filter((e) => e.kind === 'condicion').length;
+ m.active_meds = list.filter((e) => e.kind === 'medicacion' && e.active !== false).length;
+ m.vaccines = list.filter((e) => e.kind === 'vacuna').length;
+ }
+
+ // El WS se aplica en local (dedupe por id): nada de recargar el expediente.
+ function applyMedical(type, p) {
+ const m = overview.find((x) => x.member_id === p.member_id);
+ if (type === 'medical.vital') {
+ if (p.deleted) {
+ takeById(vitals, p.id);
+ return;
+ }
+ if (Number(vitalMember) === p.member_id) {
+ const i = vitals.findIndex((v) => v.id === p.id);
+ if (p.id != null) {
+ if (i === -1) vitals.unshift(p);
+ else vitals[i] = p;
+ sortVitals();
+ }
+ }
+ if (m && p.kind) {
+ if (!m.latest_vitals) m.latest_vitals = {};
+ const cur = m.latest_vitals[p.kind];
+ if (!cur || (p.day ?? '') >= (cur.day ?? '')) m.latest_vitals[p.kind] = p;
+ }
+ return;
+ }
+ if (type === 'medical.study') {
+ if (!m) {
+ // un borrado llega solo con el id: se recarga el resumen
+ if (p.deleted) load();
+ return;
+ }
+ m.studies = Math.max(0, (m.studies ?? 0) + (p.deleted ? -1: 1));
+ if (p.deleted) {
+ if (m.last_study?.id === p.id) m.last_study = null;
+ } else if (!m.last_study || (p.day ?? '') >= (m.last_study.day ?? '')) {
+ m.last_study = p;
+ }
+ return;
+ }
+ // El borrado de una entrada también llega solo con el id: se busca su dueño
+ const owner =
+ m ?? (p.deleted ? overview.find((x) => (x.entries ?? []).some((e) => e.id === p.id)): undefined);
+ if (!owner) return;
+ if (!owner.entries) owner.entries = [];
+ if (!p.deleted && p.id != null) {
+ // si la entrada cambió de miembro, sale del expediente anterior
+ for (const x of overview) {
+ if (x === owner) continue;
+ const j = (x.entries ?? []).findIndex((e) => e.id === p.id);
+ if (j !== -1) {
+ x.entries.splice(j, 1);
+ countEntries(x);
+ }
+ }
+ }
+ if (p.deleted) {
+ const i = owner.entries.findIndex((e) => e.id === p.id);
+ if (i !== -1) owner.entries.splice(i, 1);
+ } else if (p.id != null) {
+ const i = owner.entries.findIndex((e) => e.id === p.id);
+ if (i === -1) owner.entries.push(p);
+ else owner.entries[i] = p;
+ }
+ countEntries(owner);
+ }
+
  $effect(() => {
  load();
  const off = on('*', (m) => {
- if (m.type.startsWith('appointment.') || m.type.startsWith('medical.')) {
- load();
- if (tab === 'vitals') loadVitals();
+ const p = m.payload ?? {};
+ if (m.type.startsWith('appointment.')) {
+ if (m.type === 'appointment.deleted') {
+ if (takeById(appts, p.id)) refreshAppointments();
+ } else if (p.id != null) {
+ upsertAppt(p);
  }
+ return;
+ }
+ if (m.type.startsWith('medical.')) applyMedical(m.type, p);
  });
  return off;
  });
@@ -94,32 +206,116 @@
  error = 'Pon un valor válido.';
  return;
  }
+ if (!vitalMember) {
+ error = 'Elige el miembro del registro.';
+ return;
+ }
  const kindMeta = VITAL_KINDS.find((k) => k.key === vitalKind);
+ const memberIdNum = Number(vitalMember);
+ const kind = vitalKind;
+ const value2 = kindMeta.two ? parseFloat(String(vitalValue2).replace(',', '.')) || null: null;
+ const day = vitalDay || todayIso;
+ const notes = vitalNotes.trim();
+ // Optimista: la medición aparece ya y el formulario se limpia
+ const tmp = {
+ id: tempId('vital'),
+ member_id: memberIdNum,
+ kind,
+ kind_label: kindMeta.label,
+ unit: kindMeta.unit,
+ icon: kindMeta.icon,
+ value,
+ value2,
+ day,
+ notes,
+ };
+ vitals.unshift(tmp);
+ sortVitals();
+ vitalValue = vitalValue2 = vitalNotes = '';
  busy = true;
  try {
- await api.post('/api/medical/vitals', {
- member_id: Number(vitalMember),
- kind: vitalKind,
+ const saved = await api.post('/api/medical/vitals', {
+ member_id: memberIdNum,
+ kind,
  value,
- value2: kindMeta.two ? parseFloat(String(vitalValue2).replace(',', '.')) || null: null,
+ value2,
  day: vitalDay || null,
- notes: vitalNotes.trim(),
+ notes,
  });
- vitalValue = vitalValue2 = vitalNotes = '';
- loadVitals();
+ if (saved.member_id === Number(vitalMember)) reconcile(vitals, tmp.id, saved);
+ else takeById(vitals, tmp.id);
  } catch (err) {
  error = err.message;
+ takeById(vitals, tmp.id);
  } finally {
  busy = false;
  }
  }
 
  async function delVital(v) {
+ if (isTemp(v.id)) {
+ error = 'Espera a que se guarde la medición.';
+ return;
+ }
+ error = '';
+ // Optimista: desaparece ya
+ const gone = takeById(vitals, v.id);
  try {
  await api.del(`/api/medical/vitals/${v.id}`);
- loadVitals();
  } catch (err) {
  error = err.message;
+ if (gone) insertAt(vitals, gone.index, gone.value);
+ }
+ }
+
+ // Alta y edición de citas desde el modal: la lista cambia al instante.
+ async function saveAppt(body, existing) {
+ error = '';
+ if (existing?.id && isTemp(existing.id)) {
+ error = 'Espera a que se guarde la cita.';
+ return;
+ }
+ const who = memberOf(body.member_id);
+ if (existing?.id) {
+ const before = { ...existing };
+ upsertAppt({ ...existing, ...body, ...who });
+ try {
+ const saved = await api.patch(`/api/medical/appointments/${existing.id}`, body);
+ upsertAppt(saved);
+ } catch (err) {
+ error = err.message;
+ upsertAppt(before);
+ }
+ return;
+ }
+ const tmp = { id: tempId('appt'), ...body, ...who };
+ upsertAppt(tmp);
+ try {
+ const saved = await api.post('/api/medical/appointments', body);
+ reconcile(appts, tmp.id, saved);
+ refreshAppointments();
+ } catch (err) {
+ error = err.message;
+ takeById(appts, tmp.id);
+ refreshAppointments();
+ }
+ }
+
+ async function removeAppt(appt) {
+ error = '';
+ if (isTemp(appt.id)) {
+ error = 'Espera a que se guarde la cita.';
+ return;
+ }
+ // Optimista: sale de la lista ya
+ const gone = takeById(appts, appt.id);
+ refreshAppointments();
+ try {
+ await api.del(`/api/medical/appointments/${appt.id}`);
+ } catch (err) {
+ error = err.message;
+ if (gone) insertAt(appts, gone.index, gone.value);
+ refreshAppointments();
  }
  }
 
@@ -308,6 +504,8 @@
  <AppointmentModal
  appt={editingAppt}
  {members}
+ onsave={saveAppt}
+ onremove={removeAppt}
  onclose={() => (editingAppt = null)}
  />
 {/if}

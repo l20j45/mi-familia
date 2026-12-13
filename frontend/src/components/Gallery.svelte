@@ -2,6 +2,7 @@
   import { backguard } from '../lib/backguard.js';
  import { api, session } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
+ import { tempId, reconcile, takeById, insertAt, patchById, isTemp } from '../lib/optimistic.js';
 
  let photos = $state([]);
  let fileInput = $state(null);
@@ -41,41 +42,65 @@
  if (!files.length) return;
  uploading = true;
  error = '';
+ // Optimista: las tarjetas aparecen ya con la vista previa local del archivo.
+ const pending = files.map((file) => {
+ const isVideo = file.type.startsWith('video/');
+ const url = URL.createObjectURL(file);
+ const tmp = {
+ id: tempId('photo'),
+ url,
+ thumb: isVideo ? '' : url,
+ caption: '',
+ is_video: isVideo,
+ member_id: session.member.id,
+ member_name: session.member.name,
+ member_color: session.member.color,
+ created_at: new Date().toISOString(),
+ subiendo: true,
+ };
+ return { file, tmp, url };
+ });
+ photos = [...pending.map((p) => p.tmp),...photos];
  try {
- for (const file of files) {
+ for (const { file, tmp, url } of pending) {
  const form = new FormData();
  form.append('file', file);
  form.append('caption', '');
- const res = await fetch('/api/gallery', {
- method: 'POST',
- headers: { Authorization: `Bearer ${session.token}` },
- body: form,
- });
- if (!res.ok) {
- const body = await res.json().catch(() => ({}));
- throw new Error(body.detail ?? `Error subiendo ${file.name}`);
- }
- }
+ try {
+ const saved = await api.postForm('/api/gallery', form);
+ reconcile(photos, tmp.id, saved);
  } catch (err) {
+ takeById(photos, tmp.id);
  error = err.message;
+ } finally {
+ URL.revokeObjectURL(url);
+ }
+ }
  } finally {
  uploading = false;
  }
  }
 
  async function remove(photo) {
- if (!confirm('¿Eliminar este elemento de la galería?')) return;
+ if (isTemp(photo.id) || !confirm('¿Eliminar este elemento de la galería?')) return;
+ error = '';
+ // Optimista: desaparece ya; el servidor lo confirma por detrás.
+ if (viewerIndex !== null) viewerIndex = null;
+ const gone = takeById(photos, photo.id);
  try {
  await api.del(`/api/gallery/${photo.id}`);
- if (viewerIndex !== null) viewerIndex = null;
  } catch (err) {
  error = err.message;
+ if (gone) insertAt(photos, gone.index, gone.value);
  }
  }
 
  async function saveCaption(photo) {
+ if (isTemp(photo.id)) return;
  const caption = prompt('Pie de foto:', photo.caption) ?? photo.caption;
  if (caption === photo.caption) return;
+ // Optimista: el pie cambia ya y se revierte si el servidor falla.
+ const before = patchById(photos, photo.id, { caption });
  try {
  const form = new FormData();
  form.append('caption', caption);
@@ -84,9 +109,13 @@
  headers: { Authorization: `Bearer ${session.token}` },
  body: form,
  });
- if (!res.ok) throw new Error('No se pudo guardar el pie');
+ if (!res.ok) {
+ const body = await res.json().catch(() => ({}));
+ throw new Error(body.detail ?? 'No se pudo guardar el pie');
+ }
  } catch (err) {
  error = err.message;
+ if (before) patchById(photos, photo.id, before);
  }
  }
 
@@ -123,10 +152,11 @@
  <figure class="tile" role="button" tabindex="0" onclick={() => (viewerIndex = i)} onkeydown={(e) => e.key === 'Enter' && (viewerIndex = i)}>
  {#if photo.is_video}
  <video src={photo.url} preload="metadata" muted></video>
- <span class="badge"> vídeo</span>
+ {#if !photo.subiendo}<span class="badge"> vídeo</span>{/if}
  {:else}
  <img src={photo.thumb} alt={photo.caption || 'Foto familiar'} loading="lazy" />
  {/if}
+ {#if photo.subiendo}<span class="badge">Subiendo…</span>{/if}
  <figcaption>
  {#if photo.caption}
  {photo.caption}
@@ -157,7 +187,7 @@
  </span>
  {#if photo.caption}<span class="caption">{photo.caption}</span>{/if}
  <span class="spacer"></span>
- {#if canManage(photo)}
+ {#if canManage(photo) && !isTemp(photo.id)}
  <button class="ghost" onclick={() => saveCaption(photo)}> Pie</button>
  <button class="ghost danger" onclick={() => remove(photo)}></button>
  {/if}

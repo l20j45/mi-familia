@@ -20,8 +20,8 @@
  meals = await api.get(`/api/plan?start=${todayIso}&end=${todayIso}`);
  const lists = await api.get('/api/lists');
  shopping = lists
-.filter((l) => l.kind === 'shopping')
-.flatMap((l) => l.items.filter((i) => !i.done).map((i) => ({...i, list_name: l.name })));
+.filter((l) => l && l.kind === 'shopping')
+.flatMap((l) => (l.items ?? []).filter((i) => !i.done).map((i) => ({...i, list_name: l.name })));
  members = await api.get('/api/auth/members');
  birthdays = members
 .filter((m) => m.birthday && m.birthday.slice(5, 10) === todayIso.slice(5, 10));
@@ -36,9 +36,14 @@
  });
 
  async function toggle(item) {
+ // Optimista: desaparece de la lista de la compra al tocarlo
+ const at = shopping.findIndex((x) => x.id === item.id);
+ const gone = at === -1 ? null : shopping.splice(at, 1)[0];
  try {
  await api.patch(`/api/lists/items/${item.id}`, { done: true });
- } catch { /* ignore */ }
+ } catch {
+ if (gone) shopping.splice(at, 0, gone);
+ }
  }
 
  const clock = $derived(

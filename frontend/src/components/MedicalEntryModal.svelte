@@ -3,7 +3,7 @@
   import Icon from './Icon.svelte';
  import { api } from '../lib/api.svelte.js';
 
- let { entry, memberId, members = [], onclose } = $props();
+ let { entry, memberId, members = [], onclose, onsave = null, onremove = null } = $props();
 
  const KINDS = [
  { key: 'alergia', label: ' Alergia' },
@@ -29,8 +29,6 @@
  async function save(e) {
  e.preventDefault();
  error = '';
- busy = true;
- try {
  const body = {
  member_id: Number(memberIdSel),
  kind,
@@ -41,6 +39,14 @@
  frequency: showMedFields ? frequency.trim(): '',
  end_date: showMedFields ? endDate || null: null,
  };
+ // Con el padre al mando el modal se cierra ya; la petición viaja por detrás.
+ if (onsave) {
+ onsave(body, entry?.id ? entry: null);
+ onclose();
+ return;
+ }
+ busy = true;
+ try {
  if (entry?.id) {
  await api.patch(`/api/medical/records/${entry.id}`, body);
  } else {
@@ -55,6 +61,11 @@
  }
 
  async function remove() {
+ if (onremove) {
+ onremove(entry);
+ onclose();
+ return;
+ }
  busy = true;
  try {
  await api.del(`/api/medical/records/${entry.id}`);

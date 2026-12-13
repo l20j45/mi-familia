@@ -1,6 +1,7 @@
 <script>
  import { api } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
+ import { reconcile, takeById, insertAt, isTemp } from '../lib/optimistic.js';
  import RecipeModal from './RecipeModal.svelte';
  import MealModal from './MealModal.svelte';
 
@@ -28,6 +29,8 @@
  let toast = $state('');
  let busy = $state(false);
  let recipeEl = $state(null);
+ // Momento de la última escritura propia en el plan (evita recargar por su eco).
+ let lastPlanWrite = 0;
 
  // Menu shortcut: scroll to the recipe box when arriving from "Recetario".
  $effect(() => {
@@ -77,8 +80,20 @@
  loadRecipes();
  // weekDates changes => reload plan for the new week
  const off = on('*', (m) => {
- if (m.type.startsWith('recipe.')) loadRecipes();
- if (m.type === 'plan.updated') loadPlan();
+ const p = m.payload;
+ if (m.type === 'plan.updated') {
+ if (p && p.id != null) {
+ if (weekDates.includes(p.date)) putCell(p); // UPSERT de una celda: dedupe por (date, slot)
+ } else if (Date.now() - lastPlanWrite > 1500) loadPlan(); // borrado remoto: el aviso no dice qué celda
+ } else if (m.type.startsWith('recipe.')) {
+ if (m.type === 'recipe.deleted') {
+ if (p?.id != null) takeById(recipes, p.id);
+ } else if (p?.id != null) {
+ const i = recipes.findIndex((x) => x.id === p.id);
+ if (i === -1) recipes.push(p);
+ else recipes[i] = p;
+ }
+ }
  });
  return off;
  });
@@ -105,6 +120,7 @@
  }
 
  async function sendToList(recipe) {
+ if (isTemp(recipe.id)) return; // aún sin id del servidor
  busy = true;
  try {
  const res = await api.post(`/api/recipes/${recipe.id}/to-list`, {});
@@ -115,6 +131,135 @@
  alert(err.message);
  } finally {
  busy = false;
+ }
+ }
+
+ function cellIndex(date, slot) {
+ return entries.findIndex((e) => e.date === date && e.slot === slot);
+ }
+
+ // Saca la celda (date, slot) y guarda su posición para poder revertir.
+ function takeCell(date, slot) {
+ const i = cellIndex(date, slot);
+ if (i === -1) return { index: entries.length, value: null };
+ return { index: i, value: entries.splice(i, 1)[0] };
+ }
+
+ function putCell(row) {
+ takeCell(row.date, row.slot);
+ entries.push(row);
+ }
+
+ function showError(err) {
+ toast = err.message;
+ setTimeout(() => (toast = ''), 4000);
+ }
+
+ // MealModal cierra al instante y entrega la celda al padre.
+ async function closeMeal(row, opts = {}) {
+ editingMeal = null;
+ if (!row) return;
+ if (opts.deleted) return removeMeal(row);
+ return saveMeal(row);
+ }
+
+ async function saveMeal(row) {
+ toast = '';
+ // Optimista: la celda cambia ya. /api/plan es UPSERT por date + slot.
+ const prev = takeCell(row.date, row.slot);
+ putCell(row);
+ lastPlanWrite = Date.now();
+ try {
+ const data = await api.post('/api/plan', {
+ date: row.date,
+ slot: row.slot,
+ recipe_id: row.recipe_id ?? null,
+ note: row.note ?? '',
+ });
+ if (data && data.id != null) {
+ // Si el WebSocket ya pintó la fila real, reconcile quita la temporal.
+ if (entries.some((e) => e.id === row.id)) reconcile(entries, row.id, data);
+ } else {
+ takeCell(row.date, row.slot); // el servidor quitó la celda por quedar vacía
+ }
+ } catch (err) {
+ takeCell(row.date, row.slot);
+ if (prev.value) insertAt(entries, prev.index, prev.value);
+ showError(err);
+ } finally {
+ lastPlanWrite = Date.now();
+ }
+ }
+
+ async function removeMeal(row) {
+ toast = '';
+ if (isTemp(row.id)) {
+ takeById(entries, row.id);
+ return;
+ }
+ const gone = takeById(entries, row.id);
+ lastPlanWrite = Date.now();
+ try {
+ await api.del(`/api/plan/${row.id}`);
+ } catch (err) {
+ showError(err);
+ if (gone) insertAt(entries, gone.index, gone.value);
+ } finally {
+ lastPlanWrite = Date.now();
+ }
+ }
+
+ // RecipeModal cierra al instante y entrega la receta al padre.
+ async function closeRecipe(row, opts = {}) {
+ editingRecipe = null;
+ if (!row) return;
+ if (opts.deleted) return removeRecipe(row);
+ return saveRecipe(row);
+ }
+
+ async function saveRecipe(row) {
+ toast = '';
+ const isNew = isTemp(row.id);
+ const at = isNew ? -1 : recipes.findIndex((r) => r.id === row.id);
+ const before = at === -1 ? null : recipes[at];
+ const body = { title: row.title, ingredients: row.ingredients, steps: row.steps };
+ // Optimista: la receta aparece o cambia antes de la petición
+ if (isNew) recipes.push(row);
+ else if (at !== -1) recipes[at] = row;
+ try {
+ const data = isNew
+ ? await api.post('/api/recipes', body)
+ : await api.patch(`/api/recipes/${row.id}`, body);
+ if (isNew) {
+ if (recipes.some((r) => r.id === row.id)) reconcile(recipes, row.id, data);
+ } else {
+ const i = recipes.findIndex((r) => r.id === data.id);
+ if (i !== -1) recipes[i] = data;
+ }
+ } catch (err) {
+ showError(err);
+ if (isNew) {
+ takeById(recipes, row.id);
+ } else {
+ const i = recipes.findIndex((r) => r.id === row.id);
+ if (i !== -1) recipes.splice(i, 1);
+ if (before) insertAt(recipes, at, before);
+ }
+ }
+ }
+
+ async function removeRecipe(row) {
+ toast = '';
+ if (isTemp(row.id)) {
+ takeById(recipes, row.id);
+ return;
+ }
+ const gone = takeById(recipes, row.id);
+ try {
+ await api.del(`/api/recipes/${row.id}`);
+ } catch (err) {
+ showError(err);
+ if (gone) insertAt(recipes, gone.index, gone.value);
  }
  }
 </script>
@@ -165,7 +310,7 @@
  <div class="recipes">
  {#each recipes as r (r.id)}
  <div class="recipe">
- <button class="title" onclick={() => (editingRecipe = r)} title="Editar receta">
+ <button class="title" onclick={() => { if (!isTemp(r.id)) editingRecipe = r; }} title="Editar receta">
  {r.title}
  <small>{r.ingredients.length} ingredientes</small>
  </button>
@@ -185,7 +330,7 @@
 </div>
 
 {#if editingRecipe}
- <RecipeModal recipe={editingRecipe} onclose={() => (editingRecipe = null)} />
+ <RecipeModal recipe={editingRecipe} onclose={closeRecipe} />
 {/if}
 
 {#if editingMeal}
@@ -194,7 +339,7 @@
  slot={editingMeal.slot}
  entry={editingMeal.entry}
  {recipes}
- onclose={() => (editingMeal = null)}
+ onclose={closeMeal}
  />
 {/if}
 

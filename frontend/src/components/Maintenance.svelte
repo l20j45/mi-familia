@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte';
  import { api, money } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
+ import { tempId, reconcile, takeById, isTemp } from '../lib/optimistic.js';
  import MaintenanceModal from './MaintenanceModal.svelte';
  import MaintenanceDetail from './MaintenanceDetail.svelte';
 
@@ -16,12 +17,80 @@
  { key: 'otro', icon: 'wrench', label: 'Otro' },
  ];
 
+ // Etiquetas e iconos que el servidor añade a cada tarea.
+ const META = Object.fromEntries(
+ CATEGORIES.filter((c) => c.key !== 'todas').map((c) => [c.key, { label: c.label, icon: c.icon }])
+ );
+
  let items = $state([]);
  let filter = $state('todas');
  let editing = $state(null);
  let detail = $state(null);
  let error = $state('');
  let busyId = $state(null);
+
+ function todayIso() {
+ const d = new Date();
+ return isoDay(d);
+ }
+
+ function isoDay(d) {
+ const pad = (n) => String(n).padStart(2, '0');
+ return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+ }
+
+ // Próxima fecha y días restantes, como los calcula el backend.
+ function dueFrom(day, interval) {
+ if (!day) return { next_due: null, days_left: null, overdue: false, soon: false };
+ const due = new Date(`${day}T00:00:00`);
+ due.setDate(due.getDate() + (Number(interval) || 30));
+ const left = Math.round((due.getTime() - new Date(`${todayIso()}T00:00:00`).getTime()) / 86400000);
+ return {
+ next_due: isoDay(due),
+ days_left: left,
+ overdue: left < 0,
+ soon: left >= 0 && left <= 7,
+ };
+ }
+
+ function memberOf(id) {
+ const m = members.find((x) => x.id === Number(id));
+ if (!m) return { member_name: null, member_color: null };
+ return {
+ member_name: m.last_name ? `${m.name} ${m.last_name}`: m.name,
+ member_color: m.color,
+ };
+ }
+
+ // Fila tal y como la devolvería el servidor, con los datos del formulario.
+ function optimistic(body) {
+ const meta = META[body.category] ?? META.otro;
+ return {
+ ...body,
+ category_label: meta.label,
+ icon: meta.icon,
+ ...dueFrom(body.last_done, body.interval_days),
+ ...memberOf(body.member_id),
+ };
+ }
+
+ function sortItems() {
+ items.sort((a, b) => {
+ const x = a.next_due || '9999-12-31';
+ const y = b.next_due || '9999-12-31';
+ return x === y ? (a.title ?? '').localeCompare(b.title ?? ''): x.localeCompare(y);
+ });
+ }
+
+ // Inserta o sustituye una tarea por id (respuestas del API y eventos del WS).
+ function upsert(data, replace = false) {
+ if (!data || data.id == null) return;
+ const i = items.findIndex((x) => x.id === data.id);
+ if (i === -1) items.push(data);
+ else if (replace) items[i] = data;
+ if (detail && detail.id === data.id) detail = items.find((x) => x.id === data.id) ?? null;
+ sortItems();
+ }
 
  async function load() {
  try {
@@ -33,7 +102,14 @@
  $effect(() => {
  load();
  const off = on('*', (m) => {
- if (m.type.startsWith('maintenance.')) load();
+ if (!m.type.startsWith('maintenance.')) return;
+ const p = m.payload ?? {};
+ if (m.type === 'maintenance.deleted') {
+ if (detail && detail.id === p.id) detail = null;
+ takeById(items, p.id);
+ return;
+ }
+ if (p.id != null) upsert(p, true);
  });
  return off;
  });
@@ -43,14 +119,87 @@
  }
 
  async function quickDone(item) {
+ if (isTemp(item.id)) {
+ error = 'Espera a que se guarde la tarea.';
+ return;
+ }
  busyId = item.id;
  error = '';
+ const before = { ...item, logs: [...(item.logs ?? [])] };
+ const day = todayIso();
+ const at = items.findIndex((x) => x.id === item.id);
+ if (at !== -1) {
+ const log = { id: tempId('log'), day, cost: null, notes: '' };
+ items[at] = {
+ ...item,
+ last_done: day,
+ ...dueFrom(day, item.interval_days),
+ logs: [log, ...(item.logs ?? [])],
+ };
+ }
  try {
- await api.post(`/api/maintenance/${item.id}/done`, {});
+ const saved = await api.post(`/api/maintenance/${item.id}/done`, {});
+ upsert(saved, true);
  } catch (err) {
  error = err.message;
+ upsert(before, true);
  } finally {
  busyId = null;
+ }
+ }
+
+ // Alta y edición desde el modal: se pinta antes de que conteste el servidor.
+ async function saveTask(body, existing) {
+ error = '';
+ if (existing?.id && isTemp(existing.id)) {
+ error = 'Espera a que se guarde la tarea.';
+ return;
+ }
+ if (existing?.id) {
+ const before = { ...existing, logs: [...(existing.logs ?? [])] };
+ upsert({ ...existing, ...optimistic(body) }, true);
+ try {
+ const saved = await api.patch(`/api/maintenance/${existing.id}`, body);
+ upsert(saved, true);
+ } catch (err) {
+ error = err.message;
+ upsert(before, true);
+ }
+ return;
+ }
+ const tmp = {
+ id: tempId('maint'),
+ ...optimistic(body),
+ logs: body.last_done
+ ? [{ id: tempId('log'), day: body.last_done, cost: body.cost ?? null, notes: 'Registro inicial' }]
+ : [],
+ total_cost: body.last_done ? Math.round((body.cost ?? 0) * 100) / 100: 0,
+ image: '',
+ };
+ upsert(tmp);
+ try {
+ const saved = await api.post('/api/maintenance', body);
+ reconcile(items, tmp.id, saved);
+ sortItems();
+ } catch (err) {
+ error = err.message;
+ takeById(items, tmp.id);
+ }
+ }
+
+ async function removeTask(item) {
+ error = '';
+ if (isTemp(item.id)) {
+ error = 'Espera a que se guarde la tarea.';
+ return;
+ }
+ const gone = takeById(items, item.id);
+ if (detail && detail.id === item.id) detail = null;
+ try {
+ await api.del(`/api/maintenance/${item.id}`);
+ } catch (err) {
+ error = err.message;
+ if (gone) items.splice(gone.index, 0, gone.value);
  }
  }
 
@@ -76,6 +225,7 @@
  item={detail}
  onclose={() => (detail = null)}
  onedit={(i) => (editing = i)}
+ onsaved={(d) => upsert(d, true)}
  />
 {:else}
  <div class="maint">
@@ -157,7 +307,13 @@
 {/if}
 
 {#if editing}
- <MaintenanceModal item={editing} {members} onclose={() => (editing = null)} />
+ <MaintenanceModal
+ item={editing}
+ {members}
+ onsave={saveTask}
+ onremove={removeTask}
+ onclose={() => (editing = null)}
+ />
 {/if}
 
 <style>

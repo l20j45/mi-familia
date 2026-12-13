@@ -2,6 +2,7 @@
   import { backguard } from '../lib/backguard.js';
   import Icon from './Icon.svelte';
  import { api, money } from '../lib/api.svelte.js';
+ import { tempId, isTemp, reconcile, takeById, insertAt } from '../lib/optimistic.js';
 
  let { item, members = [], onclose } = $props();
 
@@ -12,6 +13,16 @@
  suscripcion: { label: ' Suscripción', title: 'Servicio (Netflix, gym…)' },
  poliza: { label: ' Póliza / garantía', title: 'Producto asegurado' },
  mascota: { label: ' Mascota', title: 'Nombre de la mascota' },
+ };
+
+ // Mismos rótulos e iconos que devuelve el backend (tarjeta optimista)
+ const CAT_META = {
+ vehiculo: { label: 'Vehículos', icon: 'car' },
+ electrodomestico: { label: 'Inventario', icon: 'plug' },
+ mueble: { label: 'Inventario', icon: 'house' },
+ suscripcion: { label: 'Suscripciones', icon: 'credit-card' },
+ poliza: { label: 'Pólizas', icon: 'shield' },
+ mascota: { label: 'Mascotas', icon: 'paw-print' },
  };
 
  const RECORD_KINDS = {
@@ -50,6 +61,7 @@
  let error = $state('');
  let busy = $state(false);
  let pendingPhoto = null;
+ let photoTask = null; // subida de foto en curso de un registro existente
  let fileInput = $state(null);
 
  let records = $state(item?.records ?? []);
@@ -90,18 +102,26 @@
  const file = e.currentTarget.files?.[0];
  e.currentTarget.value = '';
  if (!file) return;
- if (item?.id) {
- try {
+ // Vista previa local inmediata, exista o no el registro
+ image = URL.createObjectURL(file);
+ if (item?.id && !isTemp(item.id)) {
  const form = new FormData();
  form.append('file', file);
- const res = await api.postForm(`/api/home/${item.id}/photo`, form);
+ const task = api.postForm(`/api/home/${item.id}/photo`, form);
+ photoTask = task;
+ task
+ .then((res) => {
  image = res.image;
- } catch (err) {
+ })
+ .catch((err) => {
  error = err.message;
- }
+ image = item.image ?? '';
+ })
+ .finally(() => {
+ if (photoTask === task) photoTask = null;
+ });
  } else {
  pendingPhoto = file;
- image = URL.createObjectURL(file); // vista previa local
  }
  }
 
@@ -125,67 +145,127 @@
  };
  }
 
- async function save(e) {
+ function save(e) {
  e.preventDefault();
  error = '';
- busy = true;
- try {
- let saved = item;
- if (item?.id) {
- saved = await api.patch(`/api/home/${item.id}`, body());
- } else {
- saved = await api.post('/api/home', body());
+ if (item?.id && isTemp(item.id)) {
+ error = 'Espera un momento: guardando el registro…';
+ return;
  }
- if (pendingPhoto) {
+ const payload = body();
+ const created = !item?.id;
+ const meta = CAT_META[category] ?? { label: category, icon: 'house' };
+ const member = members.find((m) => m.id === payload.member_id);
+ // Fila optimista: se pinta en Casa antes de que conteste el servidor
+ const optimistic = {
+ ...(item ?? {}),
+ id: item?.id ?? tempId('home'),
+ ...payload,
+ category_label: item?.category_label ?? meta.label,
+ icon: item?.icon ?? meta.icon,
+ image: image || item?.image || '',
+ member_name: member?.name ?? item?.member_name ?? null,
+ member_color: member?.color ?? item?.member_color ?? null,
+ records: [...records],
+ };
+ if (autoEnd) {
+ if (category === 'suscripcion') optimistic.cycle_end = autoEnd.date;
+ if (category === 'poliza') optimistic.warranty_end = autoEnd.date;
+ }
+ const photo = photoTask;
+ const photoFile = pendingPhoto;
+ const pending = (async () => {
+ let saved = created
+ ? await api.post('/api/home', payload)
+ : await api.patch(`/api/home/${item.id}`, payload);
+ if (photo) {
+ try {
+ const up = await photo;
+ saved = { ...saved, image: up.image };
+ } catch { /* el error de la foto ya se mostró */ }
+ }
+ if (photoFile) {
+ try {
  const form = new FormData();
- form.append('file', pendingPhoto);
+ form.append('file', photoFile);
  saved = await api.postForm(`/api/home/${saved.id}/photo`, form);
+ } catch (err) {
+ alert(`No se pudo subir la foto: ${err.message}`);
+ }
  pendingPhoto = null;
  }
- onclose(saved);
- } catch (err) {
- error = err.message;
- } finally {
- busy = false;
- }
+ return saved;
+ })();
+ onclose(optimistic, { created, pending });
  }
 
- async function remove() {
- busy = true;
- try {
- await api.del(`/api/home/${item.id}`);
- onclose();
- } catch (err) {
- error = err.message;
- busy = false;
+ function remove() {
+ if (!item?.id) return;
+ if (isTemp(item.id)) {
+ onclose(null, { deletedId: item.id });
+ return;
  }
+ error = '';
+ // Optimista: se quita de Casa al instante; si falla, vuelve
+ const pending = api.del(`/api/home/${item.id}`);
+ onclose(null, { deletedId: item.id, pending });
+ }
+
+ // Inserta por día descendente, como el backend
+ function insertByDay(row) {
+ const at = records.findIndex((r) => (r.day ?? '') < (row.day ?? ''));
+ records.splice(at === -1 ? records.length : at, 0, row);
  }
 
  async function addRecord() {
  if (!recTitle.trim()) return;
+ if (!item?.id || isTemp(item.id)) {
+ error = 'Espera un momento: guardando el registro…';
+ return;
+ }
  error = '';
- try {
- const res = await api.post(`/api/home/${item.id}/records`, {
+ const row = {
+ id: tempId('rec'),
  kind: recKind || RECORD_KINDS[category][0].key,
  title: recTitle.trim(),
  day: recDay || null,
  amount: recAmount === '' ? null: parseFloat(String(recAmount).replace(',', '.')),
  notes: recNotes.trim(),
- });
- records = [res.records[0],...records];
+ };
+ // Optimista: aparece ya y el formulario se limpia
+ insertByDay(row);
  recTitle = recDay = recAmount = recNotes = '';
+ try {
+ const res = await api.post(`/api/home/${item.id}/records`, {
+ kind: row.kind,
+ title: row.title,
+ day: row.day,
+ amount: row.amount,
+ notes: row.notes,
+ });
+ const saved =
+ (res.records ?? []).find((r) => !records.some((x) => x.id === r.id)) ?? row;
+ reconcile(records, row.id, saved);
  if (res.last_service_at) lastServiceAt = res.last_service_at;
  } catch (err) {
  error = err.message;
+ takeById(records, row.id);
  }
  }
 
  async function delRecord(id) {
+ error = '';
+ if (isTemp(id)) {
+ takeById(records, id);
+ return;
+ }
+ // Optimista: desaparece ya; si falla vuelve a su sitio
+ const gone = takeById(records, id);
  try {
  await api.del(`/api/home/records/${id}`);
- records = records.filter((r) => r.id !== id);
  } catch (err) {
  error = err.message;
+ if (gone) insertAt(records, gone.index, gone.value);
  }
  }
 

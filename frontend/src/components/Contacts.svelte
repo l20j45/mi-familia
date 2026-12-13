@@ -1,6 +1,7 @@
 <script>
  import { api } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
+ import { isTemp, reconcile, takeById, insertAt } from '../lib/optimistic.js';
  import ContactModal from './ContactModal.svelte';
 
  let { shared = null } = $props();
@@ -60,18 +61,76 @@
  $effect(() => {
  load();
  const off = on('*', (m) => {
- if (m.type.startsWith('contact.')) load();
+ if (!m.type.startsWith('contact.')) return;
+ if (m.type === 'contact.deleted') {
+ contacts = contacts.filter((c) => c.id !== m.payload.id);
+ return;
+ }
+ // contacto.created / contact.updated: insertar o reemplazar por id
+ const row = m.payload;
+ const i = contacts.findIndex((c) => c.id === row.id);
+ if (i === -1) contacts = sortContacts([...contacts, row]);
+ else contacts = sortContacts(contacts.map((c) => (c.id === row.id ? row : c)));
  });
  return off;
  });
 
+ function sortContacts(list) {
+ return [...list].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', 'es'));
+ }
+
+ // El modal avisa al instante con la fila optimista; la petición viaja detrás.
+ function handleSaved(saved, meta = {}) {
+ editing = null;
+ if (!saved || saved.id == null) return;
+ error = '';
+ const before = meta.created ? null : contacts.find((c) => c.id === saved.id);
+ if (meta.created) {
+ contacts = sortContacts([saved, ...contacts]);
+ } else {
+ const i = contacts.findIndex((c) => c.id === saved.id);
+ if (i === -1) contacts = sortContacts([saved, ...contacts]);
+ else contacts = sortContacts(contacts.map((c) => (c.id === saved.id ? saved : c)));
+ }
+ if (!meta.pending) return;
+ meta.pending
+ .then((row) => {
+ if (meta.created) {
+ reconcile(contacts, saved.id, row);
+ } else {
+ const i = contacts.findIndex((c) => c.id === row.id);
+ contacts =
+ i === -1
+ ? sortContacts([...contacts, row])
+ : sortContacts(contacts.map((c) => (c.id === row.id ? row : c)));
+ }
+ })
+ .catch((err) => {
+ error = err.message;
+ if (before) {
+ const i = contacts.findIndex((c) => c.id === saved.id);
+ if (i === -1) contacts = sortContacts([before, ...contacts]);
+ else contacts[i] = before;
+ } else {
+ takeById(contacts, saved.id);
+ }
+ });
+ }
+
  async function remove(contact) {
  if (!confirm(`¿Eliminar el contacto "${contact.name}"?`)) return;
+ if (isTemp(contact.id)) {
+ error = 'Espera un momento: guardando el contacto…';
+ return;
+ }
  error = '';
+ // Optimista: desaparece ya; si falla vuelve a su sitio
+ const gone = takeById(contacts, contact.id);
  try {
  await api.del(`/api/contacts/${contact.id}`);
  } catch (err) {
  error = err.message;
+ if (gone) insertAt(contacts, gone.index, gone.value);
  }
  }
 </script>
@@ -112,7 +171,7 @@
 </div>
 
 {#if editing}
- <ContactModal contact={editing} onclose={() => (editing = null)} />
+ <ContactModal contact={editing} onclose={handleSaved} />
 {/if}
 
 <style>

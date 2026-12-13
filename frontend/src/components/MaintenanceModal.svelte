@@ -3,7 +3,7 @@
   import Icon from './Icon.svelte';
  import { api } from '../lib/api.svelte.js';
 
- let { item = null, members = [], onclose } = $props();
+ let { item = null, members = [], onclose, onsave = null, onremove = null } = $props();
 
  const CATEGORIES = [
  { key: 'casa', label: 'Casa' },
@@ -39,8 +39,6 @@
  async function save(e) {
  e.preventDefault();
  error = '';
- busy = true;
- try {
  const body = {
  title: title.trim(),
  category,
@@ -51,6 +49,14 @@
  member_id: memberId ? Number(memberId): null,
  notes: notes.trim(),
  };
+ // Con el padre al mando el modal se cierra ya; la petición viaja por detrás.
+ if (onsave) {
+ onsave(body, item?.id ? item: null);
+ onclose();
+ return;
+ }
+ busy = true;
+ try {
  if (item?.id) {
  await api.patch(`/api/maintenance/${item.id}`, body);
  } else {
@@ -66,6 +72,11 @@
 
  async function remove() {
  if (!confirm(`¿Eliminar "${item.title}" y su historial?`)) return;
+ if (onremove) {
+ onremove(item);
+ onclose();
+ return;
+ }
  busy = true;
  try {
  await api.del(`/api/maintenance/${item.id}`);

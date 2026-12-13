@@ -2,6 +2,7 @@
  import { api, session } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
  import { createRecorder } from '../lib/voice.js';
+ import { tempId, reconcile } from '../lib/optimistic.js';
  import { Mic, Square, Loader2 } from 'lucide-svelte';
 
  let messages = $state([]);
@@ -86,14 +87,25 @@
  const t = text.trim();
  if (!t) return;
  text = '';
+ error = '';
  busy = true;
+ // Optimista: el mensaje aparece al instante
+ const tmp = {
+ id: tempId('msg'),
+ member_id: session.member.id,
+ to_id: to?.id ?? null,
+ text: t,
+ member_name: session.member.name,
+ member_color: session.member.color,
+ member_avatar: session.member.avatar ?? '',
+ created_at: new Date().toISOString(),
+ };
+ messages = [...messages, tmp];
  try {
- await api.post('/api/chat', { text: t, to_id: to?.id ?? null });
- // The broadcast adds it to the list; if WS lags, refetch as a fallback.
- setTimeout(() => {
- if (!messages.some((x) => x.text === t)) load();
- }, 800);
+ const saved = await api.post('/api/chat', { text: t, to_id: to?.id ?? null });
+ reconcile(messages, tmp.id, saved);
  } catch (err) {
+ messages = messages.filter((m) => m.id !== tmp.id);
  error = err.message;
  text = t; // restore so nothing is lost
  } finally {
@@ -102,10 +114,14 @@
  }
 
  async function remove(msg) {
+ error = '';
+ const at = messages.findIndex((m) => m.id === msg.id);
+ const gone = at === -1 ? null : messages.splice(at, 1)[0];
  try {
  await api.del(`/api/chat/${msg.id}`);
  } catch (err) {
  error = err.message;
+ if (gone) messages.splice(at, 0, gone);
  }
  }
 

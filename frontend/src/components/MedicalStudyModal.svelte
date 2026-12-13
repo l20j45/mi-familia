@@ -2,7 +2,7 @@
   import { backguard } from '../lib/backguard.js';
  import { api } from '../lib/api.svelte.js';
 
- let { memberId, onclose } = $props();
+ let { memberId, onclose, onsave = null } = $props();
 
  const KINDS = [
  { key: 'analisis', label: ' Análisis de laboratorio' },
@@ -35,8 +35,6 @@
  error = 'Elige el archivo del estudio (PDF o foto).';
  return;
  }
- busy = true;
- try {
  const form = new FormData();
  form.append('file', file);
  form.append('member_id', String(memberId));
@@ -45,6 +43,14 @@
  form.append('day', day || '');
  form.append('provider', provider.trim());
  form.append('notes', notes.trim());
+ // Con el padre al mando el modal se cierra ya; la subida viaja por detrás.
+ if (onsave) {
+ onsave({ form, file, kind, title: title.trim(), day: day || null, provider: provider.trim(), notes: notes.trim() });
+ onclose();
+ return;
+ }
+ busy = true;
+ try {
  await api.postForm('/api/medical/studies', form);
  onclose();
  } catch (err) {

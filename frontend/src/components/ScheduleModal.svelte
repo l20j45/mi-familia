@@ -1,6 +1,6 @@
 <script>
   import { backguard } from '../lib/backguard.js';
-  import { api } from '../lib/api.svelte.js';
+  import { tempId, isTemp } from '../lib/optimistic.js';
 
   let { entry = null, members = [], defaultDay = 0, onclose } = $props();
 
@@ -11,6 +11,9 @@
     { key: 'B', label: 'Semana B' },
   ];
 
+  // Un bloque recién creado puede seguir pendiente con id temporal.
+  const existing = $derived(!!entry?.id && !isTemp(entry.id));
+
   let title = $state(entry?.title ?? '');
   let weekday = $state(entry?.weekday ?? defaultDay);
   let startTime = $state(entry?.start_time ?? '08:00');
@@ -20,53 +23,42 @@
   let place = $state(entry?.place ?? '');
   let notes = $state(entry?.notes ?? '');
   let error = $state('');
-  let busy = $state(false);
 
-  async function save(e) {
+  // Cierra al instante y entrega la fila al padre, que pinta y pide.
+  function save(e) {
     e.preventDefault();
     error = '';
     if (!title.trim()) {
       error = 'Pon un título.';
       return;
     }
-    busy = true;
-    const body = {
-      member_id: memberId ? Number(memberId) : null,
+    const member = memberId ? members.find((m) => m.id === Number(memberId)) : null;
+    onclose({
+      id: existing ? entry.id : tempId(),
+      member_id: member?.id ?? null,
+      member_name: member?.name ?? null,
+      member_color: member?.color ?? null,
       week,
       weekday: Number(weekday),
+      day_name: DAYS[Number(weekday)],
       start_time: startTime || '08:00',
       end_time: endTime || '',
       title: title.trim(),
       place: place.trim(),
       notes: notes.trim(),
-    };
-    try {
-      if (entry?.id) await api.patch(`/api/schedule/${entry.id}`, body);
-      else await api.post('/api/schedule', body);
-      onclose();
-    } catch (err) {
-      error = err.message;
-    } finally {
-      busy = false;
-    }
+    });
   }
 
-  async function remove() {
+  function remove() {
+    if (!existing) return onclose();
     if (!confirm(`¿Eliminar "${entry.title}" del horario?`)) return;
-    busy = true;
-    try {
-      await api.del(`/api/schedule/${entry.id}`);
-      onclose();
-    } catch (err) {
-      error = err.message;
-      busy = false;
-    }
+    onclose(entry, { deleted: true });
   }
 </script>
 
 <div class="overlay" use:backguard={onclose} role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
   <form class="modal" onsubmit={save}>
-    <h3>{entry?.id ? 'Editar bloque' : 'Nuevo bloque'}</h3>
+    <h3>{existing ? 'Editar bloque' : 'Nuevo bloque'}</h3>
 
     <input type="text" placeholder="Asignatura o actividad" bind:value={title} required />
 
@@ -115,12 +107,12 @@
     {#if error}<p class="error">{error}</p>{/if}
 
     <div class="actions">
-      {#if entry?.id}
-        <button type="button" class="danger" onclick={remove} disabled={busy}>Eliminar</button>
+      {#if existing}
+        <button type="button" class="danger" onclick={remove}>Eliminar</button>
       {/if}
       <span class="spacer"></span>
       <button type="button" onclick={onclose}>Cancelar</button>
-      <button type="submit" class="primary" disabled={busy}>{entry?.id ? 'Guardar' : 'Añadir'}</button>
+      <button type="submit" class="primary">{existing ? 'Guardar' : 'Añadir'}</button>
     </div>
   </form>
 </div>

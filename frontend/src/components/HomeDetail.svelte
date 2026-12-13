@@ -1,6 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
  import { api, money, session } from '../lib/api.svelte.js';
+ import { tempId, isTemp, reconcile, takeById, insertAt } from '../lib/optimistic.js';
 
  let { item, onclose, onedit } = $props();
 
@@ -41,36 +42,68 @@
  tabRecords.reduce((acc, r) => acc + (r.amount ?? 0), 0)
 );
 
+ // Inserta por día descendente, como el backend
+ function insertByDay(row) {
+ const at = records.findIndex((r) => (r.day ?? '') < (row.day ?? ''));
+ records.splice(at === -1 ? records.length : at, 0, row);
+ }
+
  async function add(e) {
  e.preventDefault();
- if (!rTitle.trim()) return;
+ const title = rTitle.trim();
+ if (!title) return;
+ if (isTemp(item.id)) {
+ error = 'Espera un momento: guardando la ficha…';
+ return;
+ }
  error = '';
- busy = true;
- try {
- const res = await api.post(`/api/home/${item.id}/records`, {
+ // Optimista: la fila aparece ya, el formulario se limpia y la petición va detrás
+ const row = {
+ id: tempId('rec'),
  kind: tab,
- title: rTitle.trim(),
+ title,
  day: rDay || null,
  amount: rAmount === '' ? null: parseFloat(String(rAmount).replace(',', '.')),
  notes: rNotes.trim(),
- });
- records = res.records;
+ };
+ insertByDay(row);
  rTitle = '';
  rAmount = '';
  rNotes = '';
+ busy = true;
+ try {
+ const res = await api.post(`/api/home/${item.id}/records`, {
+ kind: row.kind,
+ title: row.title,
+ day: row.day,
+ amount: row.amount,
+ notes: row.notes,
+ });
+ const saved =
+ (res.records ?? []).find((r) => !records.some((x) => x.id === r.id)) ?? row;
+ reconcile(records, row.id, saved);
  } catch (err) {
  error = err.message;
+ takeById(records, row.id);
+ rTitle = title;
  } finally {
  busy = false;
  }
  }
 
  async function del(id) {
+ error = '';
+ if (isTemp(id)) {
+ takeById(records, id);
+ return;
+ }
+ // Optimista: desaparece ya; si falla vuelve a su sitio
+ const gone = takeById(records, id);
  try {
  await api.del(`/api/home/records/${id}`);
- records = records.filter((r) => r.id !== id);
  } catch (err) {
  error = err.message;
+ if (gone) insertAt(records, gone.index, gone.value);
  }
  }
 

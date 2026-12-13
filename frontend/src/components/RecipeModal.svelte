@@ -1,59 +1,44 @@
 <script>
   import { backguard } from '../lib/backguard.js';
   import Icon from './Icon.svelte';
- import { api } from '../lib/api.svelte.js';
+  import { tempId, isTemp } from '../lib/optimistic.js';
 
- let { recipe, onclose } = $props();
+  let { recipe, onclose } = $props();
 
- let title = $state(recipe?.title ?? '');
- let ingredients = $state((recipe?.ingredients ?? []).join('\n'));
- let steps = $state(recipe?.steps ?? '');
- let error = $state('');
- let busy = $state(false);
+  // Una receta recién creada puede seguir con id temporal.
+  const existing = $derived(!!recipe?.id && !isTemp(recipe.id));
 
- async function save(e) {
+  let title = $state(recipe?.title ?? '');
+  let ingredients = $state((recipe?.ingredients ?? []).join('\n'));
+  let steps = $state(recipe?.steps ?? '');
+  let error = $state('');
+
+  // Cierra al instante y entrega la receta al padre, que pinta y pide.
+  function save(e) {
  e.preventDefault();
  error = '';
  if (!title.trim()) {
  error = 'Ponle un título a la receta.';
  return;
  }
- busy = true;
- try {
- const body = {
+ onclose({
+ id: existing ? recipe.id : tempId(),
  title: title.trim(),
  ingredients: ingredients.split('\n').map((l) => l.trim()).filter(Boolean),
  steps,
- };
- if (recipe?.id) {
- await api.patch(`/api/recipes/${recipe.id}`, body);
- } else {
- await api.post('/api/recipes', body);
- }
- onclose();
- } catch (err) {
- error = err.message;
- } finally {
- busy = false;
- }
- }
+ });
+  }
 
- async function remove() {
- busy = true;
- try {
- await api.del(`/api/recipes/${recipe.id}`);
- onclose();
- } catch (err) {
- error = err.message;
- busy = false;
- }
- }
+  function remove() {
+ if (!existing) return onclose();
+ onclose(recipe, { deleted: true });
+  }
 </script>
 
 <!-- unslop-anything-ignore clickable-div -->
 <div class="overlay" use:backguard={onclose} role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
  <form class="modal" onsubmit={save}>
- <h3>{recipe?.id ? 'Editar receta': 'Nueva receta'}</h3>
+ <h3>{existing ? 'Editar receta': 'Nueva receta'}</h3>
 
  <input type="text" placeholder="Título (Ej. Pasta boloñesa)" aria-label="Título (Ej. Pasta boloñesa)" bind:value={title} required />
 
@@ -70,12 +55,12 @@
  {#if error}<p class="error">{error}</p>{/if}
 
  <div class="actions">
- {#if recipe?.id}
- <button type="button" class="danger" onclick={remove} disabled={busy}><Icon name="trash" size={15} /></button>
+ {#if existing}
+ <button type="button" class="danger" onclick={remove}><Icon name="trash" size={15} /></button>
  {/if}
  <span class="spacer"></span>
  <button type="button" onclick={onclose}>Cancelar</button>
- <button type="submit" class="primary" disabled={busy}>{recipe?.id ? 'Guardar': 'Crear'}</button>
+ <button type="submit" class="primary">{existing ? 'Guardar': 'Crear'}</button>
  </div>
  </form>
 </div>

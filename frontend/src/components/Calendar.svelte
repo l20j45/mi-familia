@@ -2,7 +2,7 @@
  import { api } from '../lib/api.svelte.js';
  import EventModal from './EventModal.svelte';
 
- let { events, members } = $props();
+ let { events, members, onsave = null, ondelete = null } = $props();
 
  const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
  'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -170,10 +170,18 @@
 
 {#if editing}
  <EventModal
- date={editing.date}
- event={editing.event}
+ date={editing?.date ?? null}
+ event={editing?.event ?? null}
  {members}
  onclose={() => (editing = null)}
+ onsaved={(entry, opts) => {
+ onsave?.(entry, opts);
+ editing = null;
+ }}
+ ondelete={(id) => {
+ ondelete?.(id);
+ editing = null;
+ }}
  />
 {/if}
 

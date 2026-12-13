@@ -1,6 +1,8 @@
 <script>
   import Icon from './Icon.svelte';
  import { api, session } from '../lib/api.svelte.js';
+ import { on } from '../lib/realtime.js';
+ import { tempId, reconcile, takeById, insertAt, isTemp } from '../lib/optimistic.js';
  import MedicalEntryModal from './MedicalEntryModal.svelte';
  import MedicalStudyModal from './MedicalStudyModal.svelte';
 
@@ -14,12 +16,40 @@
  { kind: 'nota', icon: 'file', label: 'Notas' },
  ];
 
+ const KIND_LABEL = {
+ alergia: 'Alergias',
+ condicion: 'Condiciones',
+ medicacion: 'Medicación',
+ vacuna: 'Vacunas',
+ nota: 'Notas',
+ };
+
+ const STUDY_LABEL = {
+ analisis: 'Análisis',
+ radiografia: 'Radiografía',
+ ecografia: 'Ecografía',
+ resonancia: 'Resonancia',
+ tomografia: 'Tomografía',
+ otro: 'Otro',
+ };
+
+ const STUDY_ICON = {
+ analisis: 'flask-conical',
+ radiografia: 'bone',
+ ecografia: 'scan',
+ resonancia: 'layers',
+ tomografia: 'layers',
+ otro: 'file',
+ };
+
  let entries = $state([]);
  let vitals = $state([]);
  let studies = $state([]);
  let editing = $state(null);
  let studying = $state(false);
  let error = $state('');
+
+ const todayIso = new Date().toISOString().slice(0, 10);
 
  async function load() {
  try {
@@ -36,7 +66,71 @@
 
  $effect(() => {
  load();
+ // El WS se aplica en local, con dedupe por id.
+ const off = on('*', (m) => {
+ const p = m.payload ?? {};
+ if (!m.type.startsWith('medical.')) return;
+ if (m.type === 'medical.vital') {
+ if (p.deleted) {
+ takeById(vitals, p.id);
+ return;
+ }
+ if (p.member_id !== member.member_id) return;
+ if (p.id == null) return;
+ const i = vitals.findIndex((v) => v.id === p.id);
+ if (i === -1) vitals.unshift(p);
+ else vitals[i] = p;
+ vitals.sort((a, b) => (b.day ?? '').localeCompare(a.day ?? ''));
+ return;
+ }
+ if (m.type === 'medical.study') {
+ if (p.deleted) {
+ takeById(studies, p.id);
+ return;
+ }
+ if (p.member_id !== member.member_id || p.id == null) return;
+ const i = studies.findIndex((s) => s.id === p.id);
+ if (i === -1) studies.unshift(p);
+ else studies[i] = p;
+ sortStudies();
+ return;
+ }
+ // expediente: alta, cambio o borrado de una entrada
+ if (p.deleted) {
+ const i = entries.findIndex((e) => e.id === p.id);
+ if (i !== -1) entries.splice(i, 1);
+ return;
+ }
+ if (p.id == null) return;
+ if (p.member_id !== member.member_id) {
+ takeById(entries, p.id); // se ha movido a otro expediente
+ return;
+ }
+ const i = entries.findIndex((e) => e.id === p.id);
+ if (i === -1) entries.unshift(p);
+ else entries[i] = p;
+ sortEntries();
  });
+ return off;
+ });
+
+ function byDayThenId(a, b) {
+ const x = a.day ?? '';
+ const y = b.day ?? '';
+ if (x !== y) return y.localeCompare(x);
+ if (typeof a.id === 'number' && typeof b.id === 'number') return b.id - a.id;
+ return 0;
+ }
+
+ function sortEntries() {
+ entries.sort((a, b) =>
+ a.kind === b.kind ? byDayThenId(a, b): String(a.kind ?? '').localeCompare(String(b.kind ?? ''))
+ );
+ }
+
+ function sortStudies() {
+ studies.sort(byDayThenId);
+ }
 
  function fmtDate(iso) {
  return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`: '';
@@ -86,20 +180,124 @@
 
  async function delEntry(entry) {
  if (!confirm(`¿Eliminar "${entry.title}"?`)) return;
+ if (isTemp(entry.id)) {
+ error = 'Espera a que se guarde la entrada.';
+ return;
+ }
+ error = '';
+ // Optimista: desaparece ya; vuelve si el servidor falla
+ const gone = takeById(entries, entry.id);
  try {
  await api.del(`/api/medical/records/${entry.id}`);
- load();
+ } catch (err) {
+ error = err.message;
+ if (gone) insertAt(entries, gone.index, gone.value);
+ }
+ }
+
+ // Alta y edición desde el modal: el expediente cambia antes del await.
+ async function saveEntry(body, existing) {
+ error = '';
+ if (existing?.id && isTemp(existing.id)) {
+ error = 'Espera a que se guarde la entrada.';
+ return;
+ }
+ const other = body.member_id !== member.member_id;
+ const row = {
+ ...body,
+ member_name: other ? (members.find((m) => m.id === body.member_id)?.name ?? '?') : member.name,
+ member_color: other ? (members.find((m) => m.id === body.member_id)?.color ?? '#64748b') : member.color,
+ kind_label: KIND_LABEL[body.kind] ?? '',
+ active: body.kind === 'medicacion' ? body.end_date === null || body.end_date >= todayIso: null,
+ };
+ if (existing?.id) {
+ // Pasa a otro expediente: sale de este y el WS avisará al otro
+ const gone = other ? takeById(entries, existing.id): null;
+ if (!other) {
+ const i = entries.findIndex((e) => e.id === existing.id);
+ if (i !== -1) entries[i] = { ...existing, ...row };
+ }
+ try {
+ const saved = await api.patch(`/api/medical/records/${existing.id}`, body);
+ if (!other) applyEntry(saved);
+ } catch (err) {
+ error = err.message;
+ if (gone) insertAt(entries, gone.index, gone.value);
+ else applyEntry(existing);
+ }
+ return;
+ }
+ if (!other) {
+ const tmp = { id: tempId('entry'), ...row };
+ entries.unshift(tmp);
+ sortEntries();
+ try {
+ const saved = await api.post('/api/medical/records', body);
+ reconcile(entries, tmp.id, saved);
+ sortEntries();
+ } catch (err) {
+ error = err.message;
+ takeById(entries, tmp.id);
+ }
+ return;
+ }
+ // Entrada de otro miembro: se guarda sin tocar este expediente
+ try {
+ await api.post('/api/medical/records', body);
  } catch (err) {
  error = err.message;
  }
  }
 
- async function delVital(v) {
+ function applyEntry(data) {
+ if (!data || data.id == null) return;
+ const i = entries.findIndex((e) => e.id === data.id);
+ if (i === -1) entries.unshift(data);
+ else entries[i] = data;
+ sortEntries();
+ }
+
+ // Estudio escaneado: la fila aparece mientras se sube a Papra.
+ async function saveStudy(p) {
+ error = '';
+ const tmp = {
+ id: tempId('study'),
+ member_id: member.member_id,
+ kind: p.kind,
+ kind_label: STUDY_LABEL[p.kind] ?? 'Otro',
+ icon: STUDY_ICON[p.kind] ?? 'file',
+ title: p.title || p.file?.name || 'Estudio',
+ day: p.day || todayIso,
+ provider: p.provider,
+ notes: p.notes,
+ filename: p.file?.name ?? '',
+ papra_id: null,
+ url: '',
+ };
+ studies.unshift(tmp);
+ sortStudies();
  try {
- await api.del(`/api/medical/vitals/${v.id}`);
- load();
+ const saved = await api.postForm('/api/medical/studies', p.form);
+ reconcile(studies, tmp.id, saved);
+ sortStudies();
  } catch (err) {
  error = err.message;
+ takeById(studies, tmp.id);
+ }
+ }
+
+ async function delVital(v) {
+ if (isTemp(v.id)) {
+ error = 'Espera a que se guarde la medición.';
+ return;
+ }
+ error = '';
+ const gone = takeById(vitals, v.id);
+ try {
+ await api.del(`/api/medical/vitals/${v.id}`);
+ } catch (err) {
+ error = err.message;
+ if (gone) insertAt(vitals, gone.index, gone.value);
  }
  }
 
@@ -124,11 +322,17 @@
 
  async function delStudy(s) {
  if (!confirm(`¿Eliminar el estudio "${s.title}"? También se borra de Papra.`)) return;
+ if (isTemp(s.id)) {
+ error = 'Espera a que termine de subirse el estudio.';
+ return;
+ }
+ error = '';
+ const gone = takeById(studies, s.id);
  try {
  await api.del(`/api/medical/studies/${s.id}`);
- load();
  } catch (err) {
  error = err.message;
+ if (gone) insertAt(studies, gone.index, gone.value);
  }
  }
 </script>
@@ -276,20 +480,17 @@
  entry={editing.id ? editing: null}
  memberId={editing.member_id}
  members={members}
- onclose={() => {
- editing = null;
- load();
- }}
+ onsave={saveEntry}
+ onremove={delEntry}
+ onclose={() => (editing = null)}
  />
 {/if}
 
 {#if studying}
  <MedicalStudyModal
  memberId={member.member_id}
- onclose={() => {
- studying = false;
- load();
- }}
+ onsave={saveStudy}
+ onclose={() => (studying = false)}
  />
 {/if}
 

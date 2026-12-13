@@ -1,6 +1,7 @@
 <script>
- import { api, money } from '../lib/api.svelte.js';
+ import { api, money, session } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
+ import { tempId, reconcile, takeById, insertAt, isTemp } from '../lib/optimistic.js';
 
  let { members = [] } = $props();
 
@@ -34,6 +35,73 @@
 
  // edición de límites por categoría
  let limitDrafts = $state({});
+
+ // --- actualizaciones optimistas ---
+ const round2 = (n) => Math.round(n * 100) / 100;
+ const round1 = (n) => Math.round(n * 10) / 10;
+
+ const monthKey = () => `${year}-${String(month + 1).padStart(2, '0')}`;
+ const inView = (iso) => !!iso && iso.slice(0, 7) === monthKey();
+ const inYear = (iso) => !!iso && iso.slice(0, 4) === String(year);
+
+ function bump(map, key, delta) {
+ const v = round2((map[key] ?? 0) + delta);
+ if (Math.abs(v) < 0.005) delete map[key];
+ else map[key] = v;
+ }
+
+ // Un gasto toca el listado, los totales del mes, su límite y la gráfica anual
+ function applyExpense(exp, sign) {
+ const amt = round2(exp.amount * sign);
+ if (inView(exp.day)) {
+ data.total = round2(data.total + amt);
+ bump(data.by_category, exp.category, amt);
+ if (exp.member_name) bump(data.by_member, exp.member_name, amt);
+ summary.expense = round2(summary.expense + amt);
+ summary.balance = round2(summary.income - summary.expense);
+ bump(summary.by_category, exp.category, amt);
+ const spent = round2(summary.by_category[exp.category] ?? 0);
+ summary.limits = summary.limits.map((l) =>
+ l.category === exp.category
+ ? { ...l, spent, pct: l.limit ? round1((spent / l.limit) * 100) : 0, over: spent > l.limit }
+ : l
+ );
+ }
+ if (inYear(exp.day)) {
+ const m = Number(exp.day.slice(5, 7));
+ yearData.months = yearData.months.map((x) =>
+ x.month === m ? { ...x, expense: round2(x.expense + amt) } : x
+ );
+ yearData.expense = round2(yearData.expense + amt);
+ }
+ }
+
+ // Un ingreso toca el balance del mes y la gráfica anual
+ function applyIncome(inc, sign) {
+ const amt = round2(inc.amount * sign);
+ if (inView(inc.day)) {
+ summary.income = round2(summary.income + amt);
+ summary.balance = round2(summary.income - summary.expense);
+ }
+ if (inYear(inc.day)) {
+ const m = Number(inc.day.slice(5, 7));
+ yearData.months = yearData.months.map((x) =>
+ x.month === m ? { ...x, income: round2(x.income + amt) } : x
+ );
+ yearData.income = round2(yearData.income + amt);
+ }
+ }
+
+ // Las filas van por día descendente: busca dónde encaja la nueva
+ function insertByDay(list, row) {
+ const i = list.findIndex((x) => x.day < row.day);
+ insertAt(list, i === -1 ? list.length : i, row);
+ }
+
+ // El límite de una categoría va por PUT (upsert)
+ async function putLimit(body) {
+ return api.put('/api/finance/limits', body);
+ }
 
  async function load() {
  try {
@@ -75,20 +143,45 @@
  error = 'Pon concepto e importe válidos.';
  return;
  }
- busy = true;
- try {
- await api.post('/api/budget', {
+ const body = {
  title: title.trim(),
  amount: value,
  category,
  day,
  member_id: paidBy ? Number(paidBy): null,
- });
+ };
+ const member = members.find((m) => m.id === body.member_id);
+ // Optimista: entra en la lista y en los totales antes de la petición
+ const tmp = {
+ id: tempId('exp'),
+ title: body.title,
+ amount: round2(value),
+ category: body.category,
+ day: body.day,
+ member_id: body.member_id,
+ member_name: member?.name ?? null,
+ member_color: member?.color ?? null,
+ };
+ const shown = inView(tmp.day);
+ if (shown) {
+ insertByDay(data.expenses, tmp);
+ applyExpense(tmp, 1);
+ }
+ // el formulario se limpia ya, sin esperar al servidor
  title = amount = '';
  paidBy = '';
  day = new Date().toISOString().slice(0, 10);
+ busy = true;
+ try {
+ const saved = await api.post('/api/budget', body);
+ reconcile(data.expenses, tmp.id, saved);
  } catch (err) {
  error = err.message;
+ if (shown && takeById(data.expenses, tmp.id)) applyExpense(tmp, -1);
+ title = body.title;
+ amount = String(value);
+ day = body.day;
+ paidBy = String(body.member_id ?? '');
  } finally {
  busy = false;
  }
@@ -102,50 +195,116 @@
  error = 'Pon concepto e importe válidos para el ingreso.';
  return;
  }
- busy = true;
- try {
- await api.post('/api/finance/incomes', {
+ const body = {
  title: inTitle.trim(),
  amount: value,
  day: inDay,
  member_id: paidBy ? Number(paidBy): null,
- });
+ };
+ const member = members.find((m) => m.id === body.member_id);
+ // Optimista: el ingreso aparece y sube el balance antes de la petición
+ const tmp = {
+ id: tempId('inc'),
+ title: body.title,
+ amount: round2(value),
+ day: body.day,
+ member_id: body.member_id,
+ member_name: member?.name ?? null,
+ member_color: member?.color ?? null,
+ };
+ const shown = inView(tmp.day);
+ if (shown) {
+ insertByDay(incomes, tmp);
+ applyIncome(tmp, 1);
+ }
  inTitle = inAmount = '';
  inDay = new Date().toISOString().slice(0, 10);
+ busy = true;
+ try {
+ const saved = await api.post('/api/finance/incomes', body);
+ reconcile(incomes, tmp.id, saved);
  } catch (err) {
  error = err.message;
+ if (shown && takeById(incomes, tmp.id)) applyIncome(tmp, -1);
+ inTitle = body.title;
+ inAmount = String(value);
+ inDay = body.day;
  } finally {
  busy = false;
  }
  }
 
  async function remove(exp) {
+ if (isTemp(exp.id)) return; // todavía no existe en el servidor
+ error = '';
+ // Optimista: desaparece de la lista y de los totales ya
+ const gone = takeById(data.expenses, exp.id);
+ const shown = !!gone && inView(exp.day);
+ if (shown) applyExpense(exp, -1);
  try {
  await api.del(`/api/budget/${exp.id}`);
  } catch (err) {
  error = err.message;
+ if (gone) {
+ insertAt(data.expenses, gone.index, gone.value);
+ if (shown) applyExpense(exp, 1);
+ }
  }
  }
 
  async function removeIncome(inc) {
+ if (isTemp(inc.id)) return; // todavía no existe en el servidor
+ error = '';
+ // Optimista: desaparece de la lista y del balance ya
+ const gone = takeById(incomes, inc.id);
+ const shown = !!gone && inView(inc.day);
+ if (shown) applyIncome(inc, -1);
  try {
  await api.del(`/api/finance/incomes/${inc.id}`);
  } catch (err) {
  error = err.message;
+ if (gone) {
+ insertAt(incomes, gone.index, gone.value);
+ if (shown) applyIncome(inc, 1);
+ }
  }
  }
 
  async function saveLimit(cat) {
+ error = '';
  const raw = limitDrafts[cat];
  const value = parseFloat(String(raw).replace(',', '.'));
- try {
+ const previous = summary.limits;
+ const prev = previous.find((l) => l.category === cat) ?? null;
+ const spent = round2(summary.by_category?.[cat] ?? 0);
  if (!value || value <= 0) {
+ // Optimista: la categoría se queda sin límite
+ summary.limits = previous.filter((l) => l.category !== cat);
+ try {
  await api.del(`/api/finance/limits/${encodeURIComponent(cat)}`);
- } else {
- await api.put('/api/finance/limits', { category: cat, monthly_amount: value });
- }
  } catch (err) {
  error = err.message;
+ summary.limits = previous;
+ limitDrafts = { ...limitDrafts, [cat]: prev ? String(prev.limit): '' };
+ }
+ return;
+ }
+ const limit = round2(value);
+ const next = {
+ category: cat,
+ limit,
+ spent,
+ pct: round1((spent / limit) * 100),
+ over: spent > limit,
+ };
+ // Optimista: la barra usa el límite nuevo al instante
+ summary.limits = [...previous.filter((l) => l.category !== cat), next].sort((a, b) => b.pct - a.pct);
+ try {
+ await putLimit({ category: cat, monthly_amount: limit });
+ } catch (err) {
+ error = err.message;
+ summary.limits = previous;
+ limitDrafts = { ...limitDrafts, [cat]: prev ? String(prev.limit): String(limit) };
  }
  }
 
@@ -294,7 +453,7 @@
  <small class="muted">{fmtDay(exp.day)}</small>
  <span class="txt">{exp.title} <small class="muted">· {exp.category}{exp.member_name ? ` · ${exp.member_name}`: ''}</small></span>
  <span class="amt">{money(exp.amount)}</span>
- <button class="ghost danger" onclick={() => remove(exp)}>✕</button>
+ <button class="ghost danger" onclick={() => remove(exp)} disabled={isTemp(exp.id)}>✕</button>
  </div>
  {:else}
  <p class="empty">Sin gastos este mes.</p>
@@ -308,7 +467,7 @@
  <small class="muted">{fmtDay(inc.day)}</small>
  <span class="txt">{inc.title}{inc.member_name ? ` <small class="muted">· ${inc.member_name}</small>`: ''}</span>
  <span class="amt inc-amt">+{money(inc.amount)}</span>
- <button class="ghost danger" onclick={() => removeIncome(inc)}>✕</button>
+ <button class="ghost danger" onclick={() => removeIncome(inc)} disabled={isTemp(inc.id)}>✕</button>
  </div>
  {:else}
  <p class="empty">Sin ingresos este mes.</p>

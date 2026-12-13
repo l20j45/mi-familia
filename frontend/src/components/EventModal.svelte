@@ -2,8 +2,9 @@
   import { backguard } from '../lib/backguard.js';
   import Icon from './Icon.svelte';
  import { api } from '../lib/api.svelte.js';
+ import { tempId } from '../lib/optimistic.js';
 
- let { date, event, members = [], onclose } = $props();
+ let { date, event, members = [], onclose, onsaved = null, ondelete = null } = $props();
 
  let title = $state(event?.title ?? '');
  let notes = $state(event?.notes ?? '');
@@ -24,8 +25,6 @@
  error = 'Ponle un título al evento.';
  return;
  }
- busy = true;
- try {
  const start = allDay ? startDate: `${startDate}T${startTime}`;
  const end = allDay ? endDate: `${endDate}T${endTime}`;
  const body = {
@@ -37,14 +36,44 @@
  member_id: memberId,
  recurrence,
  };
- if (event) {
- await api.patch(`/api/events/${event.base_id ?? event.id}`, body);
- } else {
- await api.post('/api/events', body);
- }
+ const original = event;
+ const wasEditing = !!original;
+ const targetId = wasEditing ? (original.base_id ?? original.id) : null;
+ // Las series se dejan al servidor: expandirlas en local no es fiable
+ const canOptimistic = !!onsaved && !recurrence && !event?.recurrence;
+ const temp = tempId('ev');
+ if (canOptimistic) {
+ const optimistic = {
+ id: original?.id ?? temp,
+ base_id: original?.base_id ?? original?.id ?? null,
+ title: body.title,
+ notes: body.notes,
+ start,
+ end,
+ all_day: allDay,
+ member_id: memberId,
+ member_name: members.find((m) => m.id === memberId)?.name ?? null,
+ recurrence: '',
+ recurring: false,
+ };
+ onsaved(optimistic, {});
  onclose();
+ }
+ busy = true;
+ try {
+ const saved = wasEditing
+ ? await api.patch(`/api/events/${targetId}`, body)
+ : await api.post('/api/events', body);
+ if (canOptimistic) onsaved(saved, wasEditing ? {} : { replaceId: temp });
+ else onclose();
  } catch (err) {
+ if (canOptimistic) {
+ if (wasEditing) onsaved(original, {});
+ else onsaved(null, { removeId: temp });
+ alert(err.message);
+ } else {
  error = err.message;
+ }
  } finally {
  busy = false;
  }
@@ -52,12 +81,23 @@
 
  async function remove() {
  busy = true;
- try {
- await api.del(`/api/events/${event.base_id ?? event.id}`);
+ const original = event;
+ const id = original.base_id ?? original.id;
+ if (ondelete) {
+ ondelete(id);
  onclose();
+ }
+ try {
+ await api.del(`/api/events/${id}`);
+ if (!ondelete) onclose();
  } catch (err) {
+ if (ondelete) {
+ onsaved(original, {}); // restaura el evento que se había quitado
+ alert(err.message);
+ } else {
  error = err.message;
  busy = false;
+ }
  }
  }
 </script>

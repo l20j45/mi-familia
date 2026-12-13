@@ -4,6 +4,7 @@
  import { on } from '../lib/realtime.js';
  import { createRecorder } from '../lib/voice.js';
  import { parseIntent, executeIntent } from '../lib/assistant.js';
+ import { tempId } from '../lib/optimistic.js';
  import { Mic, Square, Loader2 } from 'lucide-svelte';
   import Icon from './Icon.svelte';
 
@@ -78,9 +79,23 @@
  if (!t) return;
  draft = '';
  posting = true;
+ // Optimista: la publicación aparece ya en el muro
+ const tmp = {
+ id: tempId('feed'),
+ type: 'message',
+ text: t,
+ member_id: session.member.id,
+ member_name: session.member.name,
+ member_color: session.member.color,
+ member_avatar: session.member.avatar ?? '',
+ created_at: new Date().toISOString(),
+ };
+ feed = [tmp, ...feed];
  try {
- await api.post('/api/chat', { text: t });
+ const saved = await api.post('/api/chat', { text: t });
+ feed = feed.map((f) => (f.id === tmp.id ? {...f, id: saved.id } : f));
  } catch (err) {
+ feed = feed.filter((f) => f.id !== tmp.id);
  draft = t;
  alert(err.message);
  } finally {
@@ -124,18 +139,7 @@
 
  async function post(e) {
  e.preventDefault();
- const text = draft.trim();
- if (!text) return;
- draft = '';
- posting = true;
- try {
- await api.post('/api/chat', { text });
- } catch (err) {
- draft = text;
- alert(err.message);
- } finally {
- posting = false;
- }
+ await publishText();
  }
 
  function ago(iso) {
@@ -150,7 +154,7 @@
  }
 
  function initials(name) {
- return name.trim().slice(0, 1).toUpperCase();
+ return (name ?? '').trim().slice(0, 1).toUpperCase() || '·';
  }
 
  function fmtEventDate(iso) {
@@ -204,8 +208,8 @@
 
  const shopping = $derived(
  lists
-.filter((l) => l.kind === 'shopping')
-.flatMap((l) => l.items.filter((i) => !i.done).map((i) => ({...i, list_name: l.name })))
+.filter((l) => l && l.kind === 'shopping')
+.flatMap((l) => (l.items ?? []).filter((i) => !i.done).map((i) => ({...i, list_name: l.name })))
 );
 
  let monthTotal = $state(null);
@@ -282,8 +286,8 @@
 
  const todos = $derived(
  lists
-.filter((l) => l.kind === 'todo')
-.flatMap((l) => l.items.filter((i) => !i.done).map((i) => ({...i, list_name: l.name })))
+.filter((l) => l && l.kind === 'todo')
+.flatMap((l) => (l.items ?? []).filter((i) => !i.done).map((i) => ({...i, list_name: l.name })))
 );
 
  const in3 = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);

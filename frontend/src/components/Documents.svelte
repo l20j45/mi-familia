@@ -1,6 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
  import { api, session } from '../lib/api.svelte.js';
+ import { tempId, reconcile, takeById, insertAt, patchById, isTemp } from '../lib/optimistic.js';
 
  let docs = $state([]);
  let fileInput = $state(null);
@@ -30,37 +31,67 @@
  if (!files.length) return;
  uploading = true;
  error = '';
+ const tag = uploadTag.trim();
+ // Optimista: cada archivo aparece como fila "Subiendo…" antes de viajar.
+ const pending = files.map((file) => {
+ const tmp = {
+ id: tempId('doc'),
+ name: file.name,
+ size: file.size,
+ mime_type: file.type,
+ created_at: new Date().toISOString(),
+ tags: tag && tag.toLowerCase() !== 'family' ? ['family', tag]: ['family'],
+ subiendo: true,
+ estado: 'En cola',
+ };
+ docs = [tmp,...docs];
+ return { file, tmp };
+ });
  try {
- for (const file of files) {
+ for (const { file, tmp } of pending) {
+ patchById(docs, tmp.id, { estado: 'Subiendo…' });
  const form = new FormData();
  form.append('file', file);
- if (uploadTag.trim()) form.append('tag', uploadTag.trim());
+ if (tag) form.append('tag', tag);
+ try {
  const res = await fetch('/api/papra/documents', {
  method: 'POST',
  headers: { Authorization: `Bearer ${session.token}` },
  body: form,
  });
- if (!res.ok) {
  const body = await res.json().catch(() => ({}));
+ if (!res.ok) {
+ // 409: Papra ya tiene ese nombre; si el backend devuelve el
+ // documento existente, la fila temporal se convierte en él.
+ const dup = body.document ?? (body.id && body.name ? body: null);
+ if (res.status === 409 && dup) {
+ reconcile(docs, tmp.id, dup);
+ continue;
+ }
  throw new Error(body.detail ?? `Error subiendo ${file.name}`);
  }
- }
- await load();
+ reconcile(docs, tmp.id, body);
  } catch (err) {
+ takeById(docs, tmp.id);
  error = err.message;
+ }
+ }
  } finally {
  uploading = false;
  }
  }
 
  async function remove(doc) {
+ if (isTemp(doc.id)) return;
  if (!confirm(`¿Eliminar "${doc.name}"? Irá a la papelera de Papra.`)) return;
  error = '';
+ // Optimista: la fila desaparece ya y vuelve si el servidor falla.
+ const gone = takeById(docs, doc.id);
  try {
  await api.del(`/api/papra/documents/${doc.id}`);
- await load();
  } catch (err) {
  error = err.message;
+ if (gone) insertAt(docs, gone.index, gone.value);
  }
  }
 
@@ -152,8 +183,13 @@
  {#each sorted as doc (doc.id)}
  <div class="doc">
  <span class="icon"><Icon name={icon(doc.name)} size={16} /></span>
- <button class="name" onclick={() => download(doc)} title="Descargar">
- {doc.name}
+ <button
+ class="name"
+ onclick={() => !doc.subiendo && download(doc)}
+ title={doc.subiendo ? 'Subiendo…': 'Descargar'}
+ disabled={doc.subiendo}
+ >
+ {doc.subiendo ? `${doc.estado} ${doc.name}`: doc.name}
  </button>
  <small class="meta">
  {fmtDate(doc.created_at)} · {fmtSize(doc.size)}
@@ -161,8 +197,10 @@
  <span class="tag-chip" class:family={t.toLowerCase() === 'family'}>{t}</span>
  {/each}
  </small>
+ {#if !doc.subiendo}
  {#if downloading === doc.id}<span class="muted"></span>{/if}
  <button class="ghost danger" onclick={() => remove(doc)} title="Eliminar"></button>
+ {/if}
  </div>
  {:else}
  <p class="empty">

@@ -1,8 +1,9 @@
 <script>
   import Icon from './Icon.svelte';
  import { api, money } from '../lib/api.svelte.js';
+ import { tempId, isTemp } from '../lib/optimistic.js';
 
- let { item, onclose, onedit } = $props();
+ let { item, onclose, onedit, onsaved = null } = $props();
 
  let error = $state('');
  let busy = $state(false);
@@ -15,30 +16,97 @@
  return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`: '';
  }
 
+ function todayIso() {
+ return isoDay(new Date());
+ }
+
+ function isoDay(d) {
+ const pad = (n) => String(n).padStart(2, '0');
+ return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+ }
+
+ // Próxima fecha y días restantes, igual que los calcula el backend.
+ function dueFrom(day, interval) {
+ if (!day) return { next_due: null, days_left: null, overdue: false, soon: false };
+ const due = new Date(`${day}T00:00:00`);
+ due.setDate(due.getDate() + (Number(interval) || 30));
+ const left = Math.round((due.getTime() - new Date(`${todayIso()}T00:00:00`).getTime()) / 86400000);
+ return {
+ next_due: isoDay(due),
+ days_left: left,
+ overdue: left < 0,
+ soon: left >= 0 && left <= 7,
+ };
+ }
+
+ function totalOf(logs) {
+ return Math.round(logs.reduce((acc, l) => acc + (l.cost ?? 0), 0) * 100) / 100;
+ }
+
+ // La respuesta del servidor manda: se vuelca en la fila y en la lista.
+ function applySaved(saved) {
+ if (!saved || saved.id == null) return;
+ Object.assign(item, saved);
+ onsaved?.(saved);
+ }
+
  async function markDone(e) {
  e.preventDefault();
  error = '';
- busy = true;
- try {
- await api.post(`/api/maintenance/${item.id}/done`, {
- day: doneDay || null,
- cost: doneCost === '' ? null: parseFloat(String(doneCost).replace(',', '.')),
- notes: doneNotes.trim(),
+ if (isTemp(item.id)) {
+ error = 'Espera a que se guarde la tarea.';
+ return;
+ }
+ const day = doneDay || todayIso();
+ const cost = doneCost === '' ? null: parseFloat(String(doneCost).replace(',', '.'));
+ const notes = doneNotes.trim();
+ const before = { ...item, logs: [...(item.logs ?? [])] };
+ // Optimista: el registro entra en el historial y la tarea se reprograma
+ Object.assign(item, {
+ last_done: day,
+ ...dueFrom(day, item.interval_days),
+ cost: cost ?? item.cost,
+ logs: [{ id: tempId('log'), day, cost, notes }, ...(item.logs ?? [])],
+ total_cost: Math.round(((item.total_cost ?? 0) + (cost ?? 0)) * 100) / 100,
  });
  doneCost = '';
  doneNotes = '';
+ busy = true;
+ try {
+ const saved = await api.post(`/api/maintenance/${item.id}/done`, { day, cost, notes });
+ applySaved(saved);
  } catch (err) {
  error = err.message;
+ Object.assign(item, before);
  } finally {
  busy = false;
  }
  }
 
  async function delLog(id) {
+ if (isTemp(id)) {
+ error = 'Espera a que se guarde el registro.';
+ return;
+ }
+ error = '';
+ const before = { ...item, logs: [...(item.logs ?? [])] };
+ const logs = item.logs ?? [];
+ const at = logs.findIndex((l) => l.id === id);
+ if (at === -1) return;
+ logs.splice(at, 1);
+ // La última realización pasa a ser la más reciente que quede
+ const last = logs[0]?.day ?? null;
+ Object.assign(item, {
+ last_done: last,
+ ...dueFrom(last, item.interval_days),
+ total_cost: totalOf(logs),
+ });
  try {
- await api.del(`/api/maintenance/logs/${id}`);
+ const saved = await api.del(`/api/maintenance/logs/${id}`);
+ if (saved && saved.id != null) applySaved(saved);
  } catch (err) {
  error = err.message;
+ Object.assign(item, before);
  }
  }
 
@@ -46,12 +114,25 @@
  const file = e.currentTarget.files?.[0];
  e.currentTarget.value = '';
  if (!file) return;
+ error = '';
+ if (isTemp(item.id)) {
+ error = 'Espera a que se guarde la tarea.';
+ return;
+ }
+ // Optimista: se ve la foto elegida mientras se sube
+ const preview = URL.createObjectURL(file);
+ const previous = item.image;
+ item.image = preview;
  try {
  const form = new FormData();
  form.append('file', file);
- await api.postForm(`/api/maintenance/${item.id}/photo`, form);
+ const saved = await api.postForm(`/api/maintenance/${item.id}/photo`, form);
+ applySaved(saved);
  } catch (err) {
  error = err.message;
+ item.image = previous;
+ } finally {
+ URL.revokeObjectURL(preview);
  }
  }
 </script>

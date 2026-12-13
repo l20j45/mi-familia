@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte';
   import PasswordModal from './PasswordModal.svelte';
  import { api, session, settings, updateSessionMember } from '../lib/api.svelte.js';
+ import { tempId } from '../lib/optimistic.js';
 
  let { members, onadded, onremoved } = $props();
 
@@ -20,10 +21,12 @@
   regError = '';
   regBusy = true;
   const next = !settings.allow_registration;
+  settings.allow_registration = next; // optimista
   try {
   const data = await api.patch('/api/settings', { allow_registration: next });
   settings.allow_registration = data.allow_registration;
   } catch (err) {
+  settings.allow_registration = !next;
   regError = err.message;
   } finally {
   regBusy = false;
@@ -41,15 +44,17 @@
  e.preventDefault();
  profileMsg = '';
  profileBusy = true;
+ const before = { name: session.member.name, last_name: session.member.last_name };
+ const next = { name: myName.trim(), last_name: myLastName.trim() };
+ // Optimista: el menú y el chat ya muestran el nombre nuevo
+ updateSessionMember({ ...session.member, ...next });
  try {
- const updated = await api.patch('/api/auth/profile', {
- name: myName.trim(),
- last_name: myLastName.trim(),
- });
+ const updated = await api.patch('/api/auth/profile', next);
  updateSessionMember(updated);
- profileMsg = 'Perfil guardado ';
+ profileMsg = 'Perfil guardado';
  setTimeout(() => (profileMsg = ''), 2500);
  } catch (err) {
+ updateSessionMember({ ...session.member, ...before });
  error = err.message;
  } finally {
  profileBusy = false;
@@ -62,6 +67,10 @@
  if (!file) return;
  profileMsg = '';
  profileBusy = true;
+ const before = session.member.avatar;
+ const preview = URL.createObjectURL(file);
+ // Optimista: la foto se ve ya mientras se sube
+ updateSessionMember({ ...session.member, avatar: preview });
  try {
  const form = new FormData();
  form.append('file', file);
@@ -77,18 +86,23 @@
  const updated = await res.json();
  updateSessionMember(updated);
  } catch (err) {
+ updateSessionMember({ ...session.member, avatar: before });
  error = err.message;
  } finally {
+ URL.revokeObjectURL(preview);
  profileBusy = false;
  }
  }
 
  async function removePhoto() {
+ const before = session.member.avatar;
+ updateSessionMember({ ...session.member, avatar: '' }); // optimista
  profileBusy = true;
  try {
  const updated = await api.del('/api/auth/profile/photo');
  updateSessionMember(updated);
  } catch (err) {
+ updateSessionMember({ ...session.member, avatar: before });
  error = err.message;
  } finally {
  profileBusy = false;
@@ -119,15 +133,33 @@
  e.preventDefault();
  error = '';
  busy = true;
+ // Optimista: aparece ya en la familia
+ const tmp = {
+ id: tempId('m'),
+ name: name.trim(),
+ username: username.trim().toLowerCase(),
+ color: '#94a3b8',
+ is_admin: false,
+ birthday: null,
+ avatar: '',
+ };
+ const typedName = name;
+ const typedUser = username;
+ const typedPwd = password;
+ onadded(tmp);
+ name = username = password = '';
  try {
  const created = await api.post('/api/auth/members', {
- name: name.trim(),
- username: username.trim(),
- password,
+ name: tmp.name,
+ username: tmp.username,
+ password: typedPwd,
  });
+ onremoved(tmp.id);
  onadded(created);
- name = username = password = '';
  } catch (err) {
+ onremoved(tmp.id);
+ name = typedName;
+ username = typedUser;
  error = err.message;
  } finally {
  busy = false;
@@ -137,18 +169,23 @@
  async function removeMember(m) {
  if (!confirm(`¿Quitar a ${m.name} de la familia? Sus eventos pasarán a ser de toda la familia.`)) return;
  error = '';
+ const gone = { ...m };
+ onremoved(m.id); // optimista
  try {
  await api.del(`/api/auth/members/${m.id}`);
- onremoved(m.id);
  } catch (err) {
+ onadded(gone);
  error = err.message;
  }
  }
  async function setBirthday(m, value) {
  error = '';
+ const before = m.birthday;
+ m.birthday = value; // optimista
  try {
  await api.patch(`/api/auth/members/${m.id}`, { birthday: value });
  } catch (err) {
+ m.birthday = before;
  error = err.message;
  }
  }

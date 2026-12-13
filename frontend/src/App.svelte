@@ -157,7 +157,7 @@
  else kinds.push(k);
  }
  for (const l of lists) {
- if (!kinds.includes(l.kind)) kinds.push(l.kind);
+ if (l && l.kind && !kinds.includes(l.kind)) kinds.push(l.kind);
  }
  const LABELS = {
  shopping: { icon: ShoppingCart, label: 'Compras' },
@@ -266,6 +266,7 @@
  connectWS();
  loadMembers();
  loadEvents();
+ loadLists();
  loadSettings();
  // PWA: register the service worker for install + offline + push.
  if ('serviceWorker' in navigator) {
@@ -330,6 +331,33 @@
  return () => window.removeEventListener('keydown', onKey);
  });
 
+ function removeEvent(id) {
+ events = events.filter((e) => e.id !== id && e.base_id !== id);
+ }
+
+ function applyEvent(entry, opts = {}) {
+ if (!entry) {
+ if (opts.removeId) events = events.filter((e) => e.id !== opts.removeId);
+ return;
+ }
+ if (opts.replaceId) {
+ const i = events.findIndex((e) => e.id === opts.replaceId);
+ const j = events.findIndex((e) => e.id === entry.id);
+ if (i !== -1) {
+ events[i] = entry;
+ if (j !== -1 && j !== i) events.splice(j, 1);
+ } else if (j === -1) {
+ events = [...events, entry];
+ }
+ return;
+ }
+ if (events.some((e) => e.id === entry.id)) {
+ events = events.map((e) => (e.id === entry.id ? entry: e));
+ } else {
+ events = [...events, entry];
+ }
+ }
+
  async function loadEvents() {
  // Wide window around today; the calendar filters client-side.
  const now = new Date();
@@ -353,33 +381,37 @@
  settings.currency = e.payload.currency;
  settings.theme = e.payload.theme;
  settings.allow_registration = e.payload.allow_registration ?? false;
+ settings.reminder_days = e.payload.reminder_days ?? 7;
  });
  on('list.created', (e) => {
- if (!lists.some((l) => l.id === e.payload.id)) lists = [...lists, e.payload];
+ const l = e.payload;
+ if (!l || l.id == null) return;
+ if (!lists.some((x) => x.id === l.id)) lists.push(l);
  }); on('list.deleted', (e) => {
- lists = lists.filter((l) => l.id !== e.payload.id);
+ const i = lists.findIndex((l) => l.id === e.payload.id);
+ if (i >= 0) lists.splice(i, 1);
  });
  on('item.created', (e) => {
- // dedupe: Lists ya agrega el ítem localmente al crearlo
- lists = lists.map((l) =>
- l.id === e.payload.list_id
- ? {...l, items: l.items.some((x) => x.id === e.payload.id) ? l.items: [...l.items, e.payload] }
-: l
-);
+ const it = e.payload;
+ if (!it || it.id == null) return;
+ const l = lists.find((x) => x.id === it.list_id);
+ if (!l) return;
+ if (!l.items) l.items = [];
+ if (!l.items.some((x) => x.id === it.id)) l.items.push(it);
  });
  on('item.updated', (e) => {
- lists = lists.map((l) =>
- l.id === e.payload.list_id
- ? {...l, items: l.items.map((i) => (i.id === e.payload.id ? e.payload: i)) }
-: l
-);
+ const it = e.payload;
+ if (!it || it.id == null) return;
+ const l = lists.find((x) => x.id === it.list_id);
+ if (!l || !l.items) return;
+ const i = l.items.findIndex((x) => x.id === it.id);
+ if (i >= 0) l.items[i] = it;
  });
  on('item.deleted', (e) => {
- lists = lists.map((l) =>
- l.id === e.payload.list_id
- ? {...l, items: l.items.filter((i) => i.id !== e.payload.id) }
-: l
-);
+ const l = lists.find((x) => x.id === e.payload.list_id);
+ if (!l || !l.items) return;
+ const i = l.items.findIndex((x) => x.id === e.payload.id);
+ if (i >= 0) l.items.splice(i, 1);
  });
 
  async function loadMembers() {
@@ -392,7 +424,8 @@
 
  async function loadLists() {
  try {
- lists = await api.get('/api/lists');
+ const data = await api.get('/api/lists');
+ lists = Array.isArray(data) ? data.filter((l) => l && l.kind) : [];
  } catch {
  /* handled by 401 redirect */
  }
@@ -567,7 +600,7 @@
  {#if view === 'dashboard'}
  <Dashboard {events} {members} {lists} goto={switchView} />
  {:else if view === 'calendar'}
- <Calendar {events} {members} />
+ <Calendar {events} {members} onsave={applyEvent} ondelete={removeEvent} />
  {:else if view === 'schedule'}
  <Schedule {members} />
  {:else if view === 'map'}
@@ -603,7 +636,7 @@
  {:else}
  <Members
  {members}
- onadded={(m) => (members = [...members, m])}
+ onadded={(m) => (members = members.some((x) => x.id === m.id) ? members: [...members, m])}
  onremoved={(id) => (members = members.filter((m) => m.id !== id))}
  />
  {/if}

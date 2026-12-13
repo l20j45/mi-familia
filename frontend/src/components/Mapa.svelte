@@ -71,15 +71,29 @@
     busy = true;
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
+        // Optimista: mi punto aparece en el mapa al instante
+        const before = points;
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const mine = {
+          member_id: session.member.id,
+          member_name: session.member.name,
+          member_color: session.member.color,
+          lat,
+          lng,
+          label: '',
+          minutes_ago: 0,
+        };
+        points = points.some((p) => p.member_id === session.member.id)
+          ? points.map((p) => (p.member_id === session.member.id ? mine : p))
+          : [...points, mine];
+        draw();
         try {
-          await api.post('/api/map/me', {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            label: '',
-          });
+          await api.post('/api/map/me', { lat, lng, label: '' });
           msg = 'Ubicación compartida con la familia.';
-          load();
         } catch (err) {
+          points = before;
+          draw();
           error = err.message;
         } finally {
           busy = false;
@@ -97,11 +111,15 @@
   }
 
   async function stop() {
+    const before = points;
+    points = points.filter((p) => p.member_id !== session.member.id);
+    draw();
     try {
       await api.del('/api/map/me');
       msg = 'Has dejado de compartir tu ubicación.';
-      load();
     } catch (err) {
+      points = before;
+      draw();
       error = err.message;
     }
   }

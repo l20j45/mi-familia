@@ -2,8 +2,9 @@
   import { backguard } from '../lib/backguard.js';
   import Icon from './Icon.svelte';
  import { api } from '../lib/api.svelte.js';
+ import { tempId, reconcile, takeById, patchById } from '../lib/optimistic.js';
 
- let { debt = null, members = [], onclose } = $props();
+ let { debt = null, members = [], debts = [], onsync = () => {}, onclose } = $props();
 
  const KINDS = [
  { key: 'familiar', label: ' Familiar' },
@@ -22,6 +23,31 @@
  let error = $state('');
  let busy = $state(false);
 
+ const round2 = (n) => Math.round(n * 100) / 100;
+
+ function kindLabel(key) {
+ return (KINDS.find((k) => k.key === key)?.label ?? key).trim();
+ }
+
+ function pctOf(paid, total) {
+ return total ? Math.min(100, Math.round((paid / total) * 1000) / 10) : 0;
+ }
+
+ function dueFlags(iso) {
+ if (!iso) return { overdue: null, due_soon: null };
+ const today = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00`);
+ const days = Math.round((new Date(`${iso}T00:00:00`).getTime() - today.getTime()) / 86400000);
+ return { overdue: days < 0, due_soon: days >= 0 && days <= 7 };
+ }
+
+ // Sustituye la deuda guardada en el array del padre y refresca su resumen
+ function replace(saved) {
+ if (!saved || saved.id == null) return;
+ const i = debts.findIndex((d) => d.id === saved.id);
+ if (i !== -1) debts[i] = saved;
+ onsync();
+ }
+
  async function save(e) {
  e.preventDefault();
  error = '';
@@ -38,30 +64,86 @@
  error = 'Pon un importe válido.';
  return;
  }
+ const body = {
+ description: description.trim(),
+ kind,
+ notes: notes.trim(),
+ due_date: dueDate || null,
+ amount: round2(value),
+ };
  busy = true;
- try {
+
  if (debt?.id) {
- await api.patch(`/api/debts/${debt.id}`, {
- description: description.trim(),
- kind,
- notes: notes.trim(),
- due_date: dueDate || null,
- amount: value,
+ // Optimista: la ficha y el listado cambian ya; si falla se restaura
+ const before = { ...debt };
+ const paid = round2(before.paid ?? 0);
+ const remaining = before.settled ? 0 : round2(Math.max(0, body.amount - paid));
+ patchById(debts, debt.id, {
+ description: body.description,
+ kind: body.kind,
+ kind_label: kindLabel(body.kind),
+ notes: body.notes,
+ due_date: body.due_date,
+ amount: body.amount,
+ remaining,
+ pct: pctOf(paid, body.amount),
+ ...(before.settled ? { overdue: null, due_soon: null } : dueFlags(body.due_date)),
  });
- } else {
- await api.post('/api/debts', {
- lender_id: Number(lenderId),
- debtor_id: Number(debtorId),
- amount: value,
- description: description.trim(),
- kind,
- notes: notes.trim(),
- due_date: dueDate || null,
- });
- }
+ onsync();
+ try {
+ const saved = await api.patch(`/api/debts/${debt.id}`, body);
+ replace(saved);
  onclose();
  } catch (err) {
  error = err.message;
+ patchById(debts, debt.id, before);
+ onsync();
+ } finally {
+ busy = false;
+ }
+ return;
+ }
+
+ // Optimista: la deuda nueva aparece en el listado antes de la petición
+ const lender = members.find((m) => m.id === Number(lenderId));
+ const debtor = members.find((m) => m.id === Number(debtorId));
+ const tmp = {
+ id: tempId('debt'),
+ lender_id: Number(lenderId),
+ lender_name: lender?.name ?? '?',
+ lender_color: lender?.color ?? '#64748b',
+ debtor_id: Number(debtorId),
+ debtor_name: debtor?.name ?? '?',
+ debtor_color: debtor?.color ?? '#64748b',
+ amount: body.amount,
+ paid: 0,
+ remaining: body.amount,
+ pct: 0,
+ description: body.description,
+ kind: body.kind,
+ kind_label: kindLabel(body.kind),
+ notes: body.notes,
+ due_date: body.due_date,
+ settled: false,
+ day: new Date().toISOString().slice(0, 10),
+ payments: [],
+ ...dueFlags(body.due_date),
+ };
+ debts.unshift(tmp);
+ onsync();
+ try {
+ const saved = await api.post('/api/debts', {
+ lender_id: tmp.lender_id,
+ debtor_id: tmp.debtor_id,
+ ...body,
+ });
+ reconcile(debts, tmp.id, saved);
+ onsync();
+ onclose();
+ } catch (err) {
+ error = err.message;
+ takeById(debts, tmp.id);
+ onsync();
  } finally {
  busy = false;
  }
@@ -69,13 +151,21 @@
 
  async function remove() {
  if (!confirm('¿Eliminar esta deuda y todos sus abonos?')) return;
+ error = '';
  busy = true;
+ // Optimista: desaparece del listado y del resumen ya
+ const gone = takeById(debts, debt.id);
+ onsync();
  try {
  await api.del(`/api/debts/${debt.id}`);
  onclose();
  } catch (err) {
  error = err.message;
  busy = false;
+ if (gone) {
+ debts.splice(Math.min(gone.index, debts.length), 0, gone.value);
+ onsync();
+ }
  }
  }
 </script>

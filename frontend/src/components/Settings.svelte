@@ -66,17 +66,29 @@
  e.preventDefault();
  error = saved = '';
  busy = true;
- try {
- await api.patch('/api/settings', {
+ const before = {
+ family_name: settings.family_name,
+ currency: settings.currency,
+ theme: settings.theme,
+ allow_registration: settings.allow_registration,
+ reminder_days: settings.reminder_days,
+ };
+ const next = {
  family_name: familyName,
  currency,
  theme,
  allow_registration: allowRegistration,
  reminder_days: Number(reminderDays),
- });
- saved = 'Ajustes guardados ';
+ };
+ // Optimista: el nombre, la moneda y el tema cambian al instante
+ Object.assign(settings, next);
+ try {
+ const data = await api.patch('/api/settings', next);
+ Object.assign(settings, data);
+ saved = 'Ajustes guardados';
  setTimeout(() => (saved = ''), 2500);
  } catch (err) {
+ Object.assign(settings, before);
  error = err.message;
  } finally {
  busy = false;

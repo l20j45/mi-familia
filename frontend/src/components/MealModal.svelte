@@ -1,62 +1,55 @@
 <script>
   import { backguard } from '../lib/backguard.js';
- import { api } from '../lib/api.svelte.js';
+  import { tempId, isTemp } from '../lib/optimistic.js';
 
- let { date, slot, entry, recipes = [], onclose } = $props();
+  let { date, slot, entry, recipes = [], onclose } = $props();
 
- const SLOT_NAMES = { breakfast: 'Desayuno', lunch: 'Comida', dinner: 'Cena' };
+  const SLOT_NAMES = { breakfast: 'Desayuno', lunch: 'Comida', dinner: 'Cena' };
 
- let mode = $state(
+  // Una celda recién guardada puede seguir con id temporal.
+  const canRemove = $derived(!!entry && !isTemp(entry.id));
+  // Las recetas aún sin id del servidor no se pueden elegir.
+  const pickable = $derived(recipes.filter((r) => !isTemp(r.id)));
+
+  let mode = $state(
  entry?.recipe_id ? 'recipe': entry?.note ? 'note': 'recipe'
 );
- let recipeId = $state(entry?.recipe_id ?? '');
- let note = $state(entry?.note ?? '');
- let error = $state('');
- let busy = $state(false);
+  let recipeId = $state(entry?.recipe_id ?? '');
+  let note = $state(entry?.note ?? '');
+  let error = $state('');
 
- const [y, m, d] = $derived(date.split('-').map(Number));
+  const [y, m, d] = $derived(date.split('-').map(Number));
 
- async function save(e) {
+  // Cierra al instante y entrega la celda al padre, que pinta y pide.
+  function save(e) {
  e.preventDefault();
  error = '';
- busy = true;
- try {
- const body = {
+ const rid = mode === 'recipe' && recipeId ? Number(recipeId): null;
+ const text = mode === 'note' ? note.trim(): '';
+ if (mode === 'recipe' && !rid) {
+ error = 'Elige una receta o cambia a "Texto libre".';
+ return;
+ }
+ if (mode === 'note' && !text) {
+ error = 'Escribe qué se va a comer.';
+ return;
+ }
+ const recipe = rid ? pickable.find((r) => r.id === rid) : null;
+ onclose({
+ id: tempId(),
  date,
  slot,
- recipe_id: mode === 'recipe' && recipeId ? Number(recipeId): null,
- note: mode === 'note' ? note.trim(): '',
- };
- if (mode === 'recipe' && !body.recipe_id) {
- error = 'Elige una receta o cambia a "Texto libre".';
- busy = false;
- return;
- }
- if (mode === 'note' && !body.note) {
- error = 'Escribe qué se va a comer.';
- busy = false;
- return;
- }
- await api.post('/api/plan', body);
- onclose();
- } catch (err) {
- error = err.message;
- } finally {
- busy = false;
- }
- }
+ recipe_id: rid,
+ recipe_title: recipe?.title ?? null,
+ note: text,
+ label: recipe?.title ?? text,
+ });
+  }
 
- async function remove() {
- if (!entry) return onclose();
- busy = true;
- try {
- await api.del(`/api/plan/${entry.id}`);
- onclose();
- } catch (err) {
- error = err.message;
- busy = false;
- }
- }
+  function remove() {
+ if (!canRemove) return onclose();
+ onclose(entry, { deleted: true });
+  }
 </script>
 
 <!-- unslop-anything-ignore clickable-div -->
@@ -82,14 +75,14 @@
  </div>
 
  {#if mode === 'recipe'}
- {#if recipes.length === 0}
+ {#if pickable.length === 0}
  <p class="empty">No hay recetas todavía — usa "Texto libre" o crea recetas en el recetario.</p>
  {:else}
  <label>
  Receta
  <select bind:value={recipeId}>
  <option value="">Elige una receta…</option>
- {#each recipes as r (r.id)}
+ {#each pickable as r (r.id)}
  <option value={r.id}>{r.title}</option>
  {/each}
  </select>
@@ -102,12 +95,12 @@
  {#if error}<p class="error">{error}</p>{/if}
 
  <div class="actions">
- {#if entry}
- <button type="button" class="danger" onclick={remove} disabled={busy}> Quitar</button>
+ {#if canRemove}
+ <button type="button" class="danger" onclick={remove}> Quitar</button>
  {/if}
  <span class="spacer"></span>
  <button type="button" onclick={onclose}>Cancelar</button>
- <button type="submit" class="primary" disabled={busy}>Guardar</button>
+ <button type="submit" class="primary">Guardar</button>
  </div>
  </form>
 </div>

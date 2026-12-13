@@ -1,5 +1,6 @@
 <script>
  import { api } from '../lib/api.svelte.js';
+ import { tempId, reconcile, takeById, isTemp } from '../lib/optimistic.js';
 
  let { lists, members, kind = null } = $props();
 
@@ -25,9 +26,12 @@
  if (!tab && kinds.length) tab = kinds[0].kind;
  });
 
+ // Las filas sin datos (p. ej. de una respuesta vieja) no deben romper la vista
+ const safeLists = $derived(lists.filter((l) => l && l.kind));
+
  const kinds = $derived.by(() => {
  const out = [];
- for (const k of ['shopping', 'todo',...new Set(lists.map((l) => l.kind))]) {
+ for (const k of ['shopping', 'todo',...new Set(safeLists.map((l) => l.kind))]) {
  if (!out.some((x) => x.kind === k)) {
  out.push({
  kind: k,
@@ -38,7 +42,7 @@
  return out;
  });
 
- const visibleLists = $derived(lists.filter((l) => l.kind === tab));
+ const visibleLists = $derived(safeLists.filter((l) => l.kind === tab));
  const activeList = $derived(
  visibleLists.find((l) => l.id === activeListId) ?? visibleLists[0] ?? null
 );
@@ -49,7 +53,8 @@
  }
 
  async function createList() {
- if (!newListName.trim()) return;
+ const name = newListName.trim();
+ if (!name) return;
  error = '';
  let cat;
  if (newListKindChoice === '__new__') {
@@ -61,23 +66,27 @@
  } else {
  cat = newListKindChoice || tab || 'shopping';
  }
- try {
- const data = await api.post('/api/lists', {
- name: newListName.trim(),
- kind: cat,
- rotates: false,
- });
- // actualización optimista: aparece al instante
- if (!lists.some((l) => l.id === data.id)) lists.push(data);
+
+ // Optimista: la lista aparece antes de que conteste el servidor
+ const tmp = { id: tempId('list'), name, kind: cat, rotates: false, items: [] };
+ lists.push(tmp);
  newListName = '';
  newListKindCustom = '';
  creating = false;
  tab = cat;
- activeListId = data.id;
- toast = ` Lista "${data.name}" creada en la categoría ${cat.charAt(0).toUpperCase() + cat.slice(1)}`;
+ activeListId = tmp.id;
+ toast = `Lista "${name}" creada en la categoría ${cat.charAt(0).toUpperCase() + cat.slice(1)}`;
  setTimeout(() => (toast = ''), 3000);
+
+ try {
+ const data = await api.post('/api/lists', { name, kind: cat, rotates: false });
+ reconcile(lists, tmp.id, data);
+ if (activeListId === tmp.id) activeListId = data.id;
  } catch (err) {
  error = err.message;
+ takeById(lists, tmp.id);
+ newListName = name;
+ creating = true;
  }
  }
 
@@ -95,45 +104,90 @@
  async function deleteList(lst) {
  if (!confirm(`¿Eliminar la lista "${lst.name}"?`)) return;
  error = '';
+ // Optimista: desaparece ya
+ const gone = takeById(lists, lst.id);
+ if (activeListId === lst.id) activeListId = null;
  try {
  await api.del(`/api/lists/${lst.id}`);
  } catch (err) {
  error = err.message;
+ if (gone) lists.splice(gone.index, 0, gone.value);
  }
  }
 
  async function addItem() {
  if (!newText.trim() || !activeList) return;
+ if (isTemp(activeList.id)) {
+ error = 'Creando la lista… prueba en un segundo.';
+ return;
+ }
  error = '';
  const text = newText.trim();
  newText = '';
+ // Optimista: la fila aparece con un id temporal
+ const tmp = {
+ id: tempId('item'),
+ list_id: activeList.id,
+ text,
+ done: false,
+ member_id: null,
+ member_color: null,
+ };
+ activeList.items.push(tmp);
  try {
  const data = await api.post(`/api/lists/${activeList.id}/items`, { text });
- // dedupe: App añade por WS con su propio guard
- if (!activeList.items.some((x) => x.id === data.id)) activeList.items.push(data);
+ reconcile(activeList.items, tmp.id, data);
  } catch (err) {
  error = err.message;
+ takeById(activeList.items, tmp.id);
  newText = text;
  }
  }
 
  // --- conversiones ---
- const todoList = $derived(lists.find((l) => l.kind === 'todo'));
+ const todoList = $derived(safeLists.find((l) => l.kind === 'todo'));
 
  async function toTask(item) {
  error = toast = '';
- try {
+ const from = activeList;
+ if (!from) return;
+ const at = from.items.findIndex((x) => x.id === item.id);
+ if (at === -1) return;
+
+ // Sin lista de Tareas todavía: se crea antes (solo pasa una vez)
  let target = todoList;
+ if (target && isTemp(target.id)) {
+ error = 'Creando la lista de tareas… prueba en un segundo.';
+ return;
+ }
  if (!target) {
+ try {
  target = await api.post('/api/lists', { name: 'Tareas', kind: 'todo' });
  if (!lists.some((l) => l.id === target.id)) lists.push(target);
- }
- await api.post(`/api/lists/${target.id}/items`, { text: item.text });
- await api.del(`/api/lists/items/${item.id}`);
- toast = ` "${item.text}" ahora es una tarea`;
- setTimeout(() => (toast = ''), 3000);
  } catch (err) {
  error = err.message;
+ return;
+ }
+ }
+
+ // Optimista: sale de esta lista y aparece en Tareas al instante
+ const [moved] = from.items.splice(at, 1);
+ const tmp = { ...moved, id: tempId('item'), done: false };
+ target.items.push(tmp);
+ toast = `"${item.text}" ahora es una tarea`;
+ setTimeout(() => (toast = ''), 3000);
+
+ try {
+ const created = await api.post(`/api/lists/${target.id}/items`, {
+ text: moved.text,
+ member_id: moved.member_id ?? null,
+ });
+ reconcile(target.items, tmp.id, created);
+ await api.del(`/api/lists/items/${moved.id}`);
+ } catch (err) {
+ error = err.message;
+ takeById(target.items, tmp.id);
+ from.items.splice(at, 0, moved);
  }
  }
 
@@ -156,34 +210,48 @@
  }
 
  async function toggle(item) {
+ const before = item.done;
+ item.done = !item.done; // optimista
  try {
- await api.patch(`/api/lists/items/${item.id}`, { done: !item.done });
+ await api.patch(`/api/lists/items/${item.id}`, { done: item.done });
  } catch (err) {
+ item.done = before;
  error = err.message;
  }
  }
 
  async function assign(item, memberId) {
+ const beforeId = item.member_id;
+ const beforeColor = item.member_color;
+ const id = memberId ? Number(memberId) : null;
+ const member = members.find((m) => m.id === id);
+ item.member_id = id;
+ item.member_color = member?.color ?? null;
  try {
- await api.patch(`/api/lists/items/${item.id}`, { member_id: memberId ? Number(memberId): null });
+ await api.patch(`/api/lists/items/${item.id}`, { member_id: id });
  } catch (err) {
+ item.member_id = beforeId;
+ item.member_color = beforeColor;
  error = err.message;
  }
  }
 
  async function removeItem(item) {
+ error = '';
+ const gone = activeList ? takeById(activeList.items, item.id) : null;
  try {
  await api.del(`/api/lists/items/${item.id}`);
  } catch (err) {
  error = err.message;
+ if (gone && activeList) activeList.items.splice(gone.index, 0, gone.value);
  }
  }
 
  const pending = $derived(
- activeList ? activeList.items.filter((i) => !i.done): []
+ activeList ? (activeList.items ?? []).filter((i) => !i.done): []
 );
  const doneItems = $derived(
- activeList ? activeList.items.filter((i) => i.done): []
+ activeList ? (activeList.items ?? []).filter((i) => i.done): []
 );
 </script>
 
@@ -241,7 +309,7 @@
  onclick={() => (activeListId = lst.id)}
  >
  {lst.name}
- <span class="count">{lst.items.filter((i) => !i.done).length}</span>
+ <span class="count">{(lst.items ?? []).filter((i) => !i.done).length}</span>
  </button>
  {:else}
  <p class="empty">No hay listas en esta categoría.<br />Usa “+ Lista” para crear una.</p>

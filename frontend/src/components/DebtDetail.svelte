@@ -1,13 +1,55 @@
 <script>
  import { api, money } from '../lib/api.svelte.js';
+ import { tempId, patchById, isTemp } from '../lib/optimistic.js';
 
- let { debt, onclose, onedit } = $props();
+ let { debt, debts = [], onsync = () => {}, onclose, onedit } = $props();
 
  let error = $state('');
  let busy = $state(false);
  let payAmount = $state('');
  let payDay = $state(new Date().toISOString().slice(0, 10));
  let payNotes = $state('');
+
+ const round2 = (n) => Math.round(n * 100) / 100;
+
+ function pctOf(paid, total) {
+ return total ? Math.min(100, Math.round((paid / total) * 1000) / 10) : 0;
+ }
+
+ function dueFlags(iso) {
+ if (!iso) return { overdue: null, due_soon: null };
+ const today = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00`);
+ const days = Math.round((new Date(`${iso}T00:00:00`).getTime() - today.getTime()) / 86400000);
+ return { overdue: days < 0, due_soon: days >= 0 && days <= 7 };
+ }
+
+ // Aplica el cambio ya sobre el array del padre: el detalle se refresca en el
+ // sitio (misma deuda, mismo id) y no parpadea
+ function patch(p) {
+ patchById(debts, debt.id, p);
+ onsync();
+ }
+
+ // Sustituye la deuda por la que devolvió el servidor
+ function replace(saved) {
+ if (!saved || saved.id == null) return;
+ const i = debts.findIndex((d) => d.id === saved.id);
+ if (i === -1) return;
+ debts[i] = saved;
+ onsync();
+ }
+
+ function snapshot() {
+ return {
+ payments: debt.payments,
+ paid: debt.paid,
+ remaining: debt.remaining,
+ pct: debt.pct,
+ settled: debt.settled,
+ overdue: debt.overdue,
+ due_soon: debt.due_soon,
+ };
+ }
 
  function fmtDate(iso) {
  return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`: '';
@@ -21,43 +63,116 @@
  error = 'Pon un importe de abono válido.';
  return;
  }
- busy = true;
- try {
- await api.post(`/api/debts/${debt.id}/payments`, {
- amount: value,
+ if (isTemp(debt.id)) return;
+ const body = {
+ amount: round2(value),
  day: payDay || null,
  notes: payNotes.trim(),
+ };
+ const before = snapshot();
+ // Optimista: el abono aparece y lo pendiente baja antes de la petición
+ const tmp = {
+ id: tempId('pay'),
+ amount: body.amount,
+ day: body.day ?? new Date().toISOString().slice(0, 10),
+ notes: body.notes,
+ };
+ const paid = round2(debt.paid + body.amount);
+ const remaining = round2(Math.max(0, debt.amount - paid));
+ const closed = debt.settled || remaining <= 0.005;
+ patch({
+ payments: [tmp, ...(debt.payments ?? [])],
+ paid: closed ? debt.amount : paid,
+ remaining: closed ? 0 : remaining,
+ pct: closed ? 100 : pctOf(paid, debt.amount),
+ settled: closed,
+ ...(closed ? { overdue: null, due_soon: null } : {}),
  });
  payAmount = '';
  payNotes = '';
+ busy = true;
+ try {
+ const saved = await api.post(`/api/debts/${debt.id}/payments`, body);
+ replace(saved);
  } catch (err) {
  error = err.message;
+ patch(before);
+ payAmount = String(value);
+ payNotes = body.notes;
  } finally {
  busy = false;
  }
  }
 
  async function delPayment(id) {
+ if (isTemp(id)) return;
+ error = '';
+ const payments = debt.payments ?? [];
+ const removed = payments.find((p) => p.id === id);
+ if (!removed) return;
+ const before = snapshot();
+ // Optimista: el abono desaparece y la deuda vuelve a estar pendiente
+ const paid = round2(Math.max(0, debt.paid - removed.amount));
+ const remaining = round2(Math.max(0, debt.amount - paid));
+ patch({
+ payments: payments.filter((p) => p.id !== id),
+ paid,
+ remaining,
+ pct: pctOf(paid, debt.amount),
+ settled: false,
+ ...dueFlags(debt.due_date),
+ });
  try {
- await api.del(`/api/debts/payments/${id}`);
+ const saved = await api.del(`/api/debts/payments/${id}`);
+ replace(saved);
  } catch (err) {
  error = err.message;
+ patch(before);
  }
  }
 
  async function settle() {
+ if (isTemp(debt.id)) return;
+ error = '';
+ const before = snapshot();
+ // Optimista: la deuda queda liquidada ya
+ patch({
+ settled: true,
+ paid: debt.amount,
+ remaining: 0,
+ pct: 100,
+ overdue: null,
+ due_soon: null,
+ });
  try {
- await api.post(`/api/debts/${debt.id}/settle`);
+ const saved = await api.post(`/api/debts/${debt.id}/settle`);
+ replace(saved);
  } catch (err) {
  error = err.message;
+ patch(before);
  }
  }
 
  async function reopen() {
+ if (isTemp(debt.id)) return;
+ error = '';
+ const before = snapshot();
+ const paid = round2((debt.payments ?? []).reduce((sum, p) => sum + p.amount, 0));
+ const remaining = round2(Math.max(0, debt.amount - paid));
+ // Optimista: vuelve a pendiente ya
+ patch({
+ settled: false,
+ paid,
+ remaining,
+ pct: pctOf(paid, debt.amount),
+ ...dueFlags(debt.due_date),
+ });
  try {
- await api.post(`/api/debts/${debt.id}/reopen`);
+ const saved = await api.post(`/api/debts/${debt.id}/reopen`);
+ replace(saved);
  } catch (err) {
  error = err.message;
+ patch(before);
  }
  }
 </script>
@@ -135,7 +250,7 @@
  {#if p.notes}<small class="muted">{p.notes}</small>{/if}
  </div>
  <small class="muted">{fmtDate(p.day)}</small>
- <button class="ghost danger" onclick={() => delPayment(p.id)} title="Quitar abono">✕</button>
+ <button class="ghost danger" onclick={() => delPayment(p.id)} disabled={isTemp(p.id)} title="Quitar abono">✕</button>
  </div>
  {:else}
  <p class="empty">Sin abonos todavía.</p>

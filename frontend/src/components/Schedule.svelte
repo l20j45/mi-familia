@@ -1,6 +1,7 @@
 <script>
   import { api } from '../lib/api.svelte.js';
   import { on } from '../lib/realtime.js';
+  import { reconcile, takeById, insertAt, isTemp } from '../lib/optimistic.js';
   import ScheduleModal from './ScheduleModal.svelte';
   import Icon from './Icon.svelte';
 
@@ -22,10 +23,103 @@
   $effect(() => {
     load();
     const off = on('*', (m) => {
-      if (m.type === 'schedule.updated') load();
+      if (m.type !== 'schedule.updated') return;
+      const data = m.payload ?? {};
+      if (data.deleted) {
+        if (data.id != null) takeById(entries, data.id);
+        return;
+      }
+      if (data.id == null) return;
+      // Dedupe por id: el aviso del WebSocket no vuelve a pedir la lista.
+      const i = entries.findIndex((e) => e.id === data.id);
+      if (!inWeek(data)) {
+        if (i !== -1) entries.splice(i, 1);
+        return;
+      }
+      if (i !== -1) entries[i] = data;
+      else place(data);
     });
     return off;
   });
+
+  // El servidor solo devuelve los bloques que entran en la semana abierta.
+  function inWeek(e) {
+    return week === 'all' || e.week === 'all' || e.week === week;
+  }
+
+  function orderOf(e) {
+    return `${e.weekday}|${e.start_time}|${e.end_time}`;
+  }
+
+  function place(e) {
+    const at = entries.findIndex((x) => orderOf(x) > orderOf(e));
+    insertAt(entries, at === -1 ? entries.length : at, e);
+  }
+
+  function bodyOf(e) {
+    return {
+      member_id: e.member_id ?? null,
+      week: e.week,
+      weekday: e.weekday,
+      start_time: e.start_time,
+      end_time: e.end_time,
+      title: e.title,
+      place: e.place ?? '',
+      notes: e.notes ?? '',
+    };
+  }
+
+  // El modal avisa al guardar o borrar: la vista cambia antes de la petición.
+  async function closeModal(saved, opts = {}) {
+    editing = null;
+    if (!saved) return;
+    error = '';
+
+    if (opts.deleted) {
+      if (!saved.id || isTemp(saved.id)) return;
+      const gone = takeById(entries, saved.id);
+      try {
+        await api.del(`/api/schedule/${saved.id}`);
+      } catch (err) {
+        error = err.message;
+        if (gone) insertAt(entries, gone.index, gone.value);
+      }
+      return;
+    }
+
+    const isNew = isTemp(saved.id);
+    const at = isNew ? -1 : entries.findIndex((e) => e.id === saved.id);
+    const before = at === -1 ? null : entries[at];
+    if (isNew) {
+      if (inWeek(saved)) place(saved);
+    } else if (at !== -1) {
+      entries[at] = saved;
+      if (!inWeek(saved)) entries.splice(at, 1);
+    }
+
+    try {
+      const data = isNew
+        ? await api.post('/api/schedule', bodyOf(saved))
+        : await api.patch(`/api/schedule/${saved.id}`, bodyOf(saved));
+      if (isNew) {
+        if (entries.some((e) => e.id === saved.id)) reconcile(entries, saved.id, data);
+        else if (inWeek(data)) place(data);
+      } else if (inWeek(data)) {
+        const i = entries.findIndex((e) => e.id === data.id);
+        if (i !== -1) entries[i] = data;
+        else place(data);
+      }
+    } catch (err) {
+      error = err.message;
+      if (isNew) {
+        takeById(entries, saved.id);
+      } else {
+        const i = entries.findIndex((e) => e.id === saved.id);
+        if (i !== -1) entries.splice(i, 1);
+        if (before && inWeek(before)) insertAt(entries, at, before);
+      }
+    }
+  }
 
   function byDay(day) {
     return entries.filter((e) => e.weekday === day);
@@ -63,7 +157,7 @@
           <button
             class="block"
             style={`border-left-color:${e.member_color ?? 'var(--border-strong)'}`}
-            onclick={() => (editing = e)}
+            onclick={() => { if (!isTemp(e.id)) editing = e; }}
             title={e.notes || e.title}
           >
             <span class="time">{e.start_time}{e.end_time ? `–${e.end_time}` : ''}</span>
@@ -87,10 +181,7 @@
     entry={editing.id ? editing : null}
     defaultDay={editing.weekday ?? 0}
     {members}
-    onclose={() => {
-      editing = null;
-      load();
-    }}
+    onclose={closeModal}
   />
 {/if}
 

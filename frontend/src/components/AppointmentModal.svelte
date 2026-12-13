@@ -3,7 +3,7 @@
   import Icon from './Icon.svelte';
  import { api } from '../lib/api.svelte.js';
 
- let { appt, members = [], onclose } = $props();
+ let { appt, members = [], onclose, onsave = null, onremove = null } = $props();
 
  let memberId = $state(appt?.member_id ?? (members[0]?.id ?? ''));
  let title = $state(appt?.title ?? '');
@@ -22,8 +22,6 @@
  error = 'Elige la persona y el motivo de la cita.';
  return;
  }
- busy = true;
- try {
  const body = {
  member_id: Number(memberId),
  title: title.trim(),
@@ -33,6 +31,14 @@
  status: appt?.status ?? 'scheduled',
  notes: notes.trim(),
  };
+ // Con el padre al mando el modal se cierra ya; la petición viaja por detrás.
+ if (onsave) {
+ onsave(body, appt?.id ? appt: null);
+ onclose();
+ return;
+ }
+ busy = true;
+ try {
  if (appt?.id) {
  await api.patch(`/api/medical/appointments/${appt.id}`, body);
  } else {
@@ -47,6 +53,11 @@
  }
 
  async function remove() {
+ if (onremove) {
+ onremove(appt);
+ onclose();
+ return;
+ }
  busy = true;
  try {
  await api.del(`/api/medical/appointments/${appt.id}`);

@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte';
  import { api, money } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
+ import { isTemp, reconcile, takeById, insertAt } from '../lib/optimistic.js';
  import HomeItemModal from './HomeItemModal.svelte';
  import HomeDetail from './HomeDetail.svelte';
 
@@ -41,27 +42,89 @@
  $effect(() => {
  load();
  const off = on('*', (m) => {
- if (m.type.startsWith('home.')) {
- load();
- // refrescar el mini-perfil abierto con los datos del broadcast
- if (m.type === 'home.updated' && detail && m.payload.id === detail.id) {
- detail = m.payload;
+ if (!m.type.startsWith('home.')) return;
+ if (m.type === 'home.deleted') {
+ const id = m.payload.id;
+ items = items.filter((x) => x.id !== id);
+ if (detail?.id === id) detail = null;
+ return;
  }
- if (m.type === 'home.deleted' && detail && m.payload.id === detail.id) {
- detail = null;
- }
- }
+ // home.created / home.updated: insertar o reemplazar por id (sin GET)
+ const row = m.payload;
+ if (detail?.id === row.id) detail = row;
+ const i = items.findIndex((x) => x.id === row.id);
+ if (i === -1) items = [...items, row];
+ else items[i] = row;
  });
  return off;
  });
 
  async function remove(item) {
  if (!confirm(`¿Eliminar "${item.title}"?`)) return;
+ if (isTemp(item.id)) {
+ error = 'Espera un momento: guardando el registro…';
+ return;
+ }
+ error = '';
+ // Optimista: desaparece ya; si falla vuelve a su sitio
+ const gone = takeById(items, item.id);
+ if (detail?.id === item.id) detail = null;
  try {
  await api.del(`/api/home/${item.id}`);
  } catch (err) {
  error = err.message;
+ if (gone) insertAt(items, gone.index, gone.value);
  }
+ }
+
+ // El modal avisa al instante con la fila optimista; la petición viaja detrás.
+ function onItemClose(saved, meta = {}) {
+ editing = null;
+ if (meta.deletedId != null) {
+ const id = meta.deletedId;
+ const gone = takeById(items, id);
+ if (detail?.id === id) detail = null;
+ meta.pending?.catch((err) => {
+ error = err.message;
+ if (gone) insertAt(items, gone.index, gone.value);
+ });
+ return;
+ }
+ if (!saved || saved.id == null) return;
+ error = '';
+ const before = meta.created ? null : items.find((x) => x.id === saved.id);
+ if (meta.created) {
+ items = [saved, ...items];
+ } else {
+ const i = items.findIndex((x) => x.id === saved.id);
+ if (i === -1) items = [saved, ...items];
+ else items[i] = saved;
+ }
+ if (detail?.id === saved.id) detail = saved;
+
+ if (!meta.pending) return;
+ meta.pending
+ .then((row) => {
+ if (detail?.id === row.id) detail = row;
+ if (meta.created) {
+ reconcile(items, saved.id, row);
+ } else {
+ const i = items.findIndex((x) => x.id === row.id);
+ if (i === -1) items = [...items, row];
+ else items[i] = row;
+ }
+ })
+ .catch((err) => {
+ error = err.message;
+ if (before) {
+ const i = items.findIndex((x) => x.id === saved.id);
+ if (i === -1) items = [before, ...items];
+ else items[i] = before;
+ if (detail?.id === before.id) detail = before;
+ } else {
+ takeById(items, saved.id);
+ }
+ });
  }
 
  function expiryInfo(item) {
@@ -191,7 +254,7 @@
 </div>
 
 {#if editing}
- <HomeItemModal item={editing} {members} onclose={() => (editing = null)} />
+ <HomeItemModal item={editing} {members} onclose={onItemClose} />
 {/if}
 
 <style>
