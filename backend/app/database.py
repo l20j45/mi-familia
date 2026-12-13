@@ -25,7 +25,12 @@ def _migrate() -> None:
     """Lightweight column additions for tables created by older versions."""
     added = {
         "event": {"recurrence": "VARCHAR"},
-        "tasklist": {"rotates": "BOOLEAN", "rotation_index": "INTEGER"},
+        "tasklist": {
+            "rotates": "BOOLEAN",
+            "rotation_index": "INTEGER",
+            "position": "INTEGER NOT NULL DEFAULT 0",
+            "updated_at": "DATETIME",
+        },
         "photo": {"thumb": "VARCHAR"},
     }
     with engine.connect() as conn:
@@ -36,6 +41,14 @@ def _migrate() -> None:
             for col, sqltype in cols.items():
                 if col not in present:
                     conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {col} {sqltype}")
+        # tasklist.updated_at en instalaciones viejas: arrancar desde created_at
+        tasklist_cols = {
+            row[1] for row in conn.exec_driver_sql("PRAGMA table_info(tasklist)")
+        }
+        if "updated_at" in tasklist_cols:
+            conn.exec_driver_sql(
+                "UPDATE tasklist SET updated_at = created_at WHERE updated_at IS NULL"
+            )
         # member.birthday / last_name / avatar (older installs)
         member_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(member)")}
         if member_cols:
@@ -58,6 +71,10 @@ def _migrate() -> None:
         if setting_cols and "allow_registration" not in setting_cols:
             conn.exec_driver_sql(
                 "ALTER TABLE setting ADD COLUMN allow_registration BOOLEAN NOT NULL DEFAULT 0"
+            )
+        if setting_cols and "list_reminder_day" not in setting_cols:
+            conn.exec_driver_sql(
+                "ALTER TABLE setting ADD COLUMN list_reminder_day VARCHAR NOT NULL DEFAULT ''"
             )
         # home_item: campos detallados por categoría (foto, préstamos, servicio,
         # garantía, ciclo de suscripción…)

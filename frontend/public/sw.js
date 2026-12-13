@@ -3,7 +3,11 @@ const APP_SHELL = 'app-shell-v1';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(APP_SHELL).then((c) => c.add('/')));
-  self.skipWaiting();
+});
+
+// La versión nueva espera hasta que el usuario pulse "Recargar".
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {

@@ -1,9 +1,12 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
 from app.models import ListItem, Member, TaskList
+from app.routers import push as push_utils
 from app.ws import manager
 
 router = APIRouter(prefix="/api/lists", tags=["lists"])
@@ -26,6 +29,15 @@ class ItemPatch(BaseModel):
     member_id: int | None = None
 
 
+class OrderInput(BaseModel):
+    ids: list[int]
+
+
+def _touch(lst: TaskList) -> None:
+    """Marca la lista como movida (alimenta el recordatorio de lista parada)."""
+    lst.updated_at = datetime.now(timezone.utc)
+
+
 def _serialize_list(lst: TaskList, session: SessionDep) -> dict:
     items = session.exec(
         select(ListItem)
@@ -37,6 +49,7 @@ def _serialize_list(lst: TaskList, session: SessionDep) -> dict:
         "name": lst.name,
         "kind": lst.kind,
         "rotates": lst.rotates,
+        "position": lst.position,
         "items": [_serialize_item(i, session) for i in items],
     }
 
@@ -56,7 +69,8 @@ def _serialize_item(item: ListItem, session: SessionDep) -> dict:
 
 @router.get("")
 def list_lists(session: SessionDep, _: CurrentMember) -> list[dict]:
-    return [_serialize_list(lst, session) for lst in session.exec(select(TaskList)).all()]
+    lists = session.exec(select(TaskList).order_by(TaskList.position, TaskList.id)).all()
+    return [_serialize_list(lst, session) for lst in lists]
 
 
 @router.post("")
@@ -65,13 +79,44 @@ async def create_list(
 ) -> dict:
     if not body.kind.strip() or len(body.kind.strip()) > 24:
         raise HTTPException(status_code=422, detail="Tipo de lista inválido")
-    lst = TaskList(name=body.name.strip(), kind=body.kind.strip().lower(), rotates=body.rotates, created_by=member.id)
+    positions = [lst.position for lst in session.exec(select(TaskList)).all()]
+    lst = TaskList(
+        name=body.name.strip(),
+        kind=body.kind.strip().lower(),
+        rotates=body.rotates,
+        position=(max(positions) + 1) if positions else 0,
+        created_by=member.id,
+    )
     session.add(lst)
     session.commit()
     session.refresh(lst)
     data = _serialize_list(lst, session)
     await manager.broadcast("list.created", data)
     return data
+
+
+@router.patch("/order")
+async def reorder_lists(
+    body: OrderInput, session: SessionDep, _: CurrentMember
+) -> dict:
+    """Orden manual de las listas: el índice del array pasa a ser la posición."""
+    ids = list(body.ids)
+    if len(set(ids)) != len(ids):
+        raise HTTPException(status_code=422, detail="Hay listas repetidas")
+    existing = session.exec(select(TaskList).where(TaskList.id.in_(ids))).all()
+    found = {lst.id: lst for lst in existing}
+    missing = [i for i in ids if i not in found]
+    if missing:
+        raise HTTPException(
+            status_code=404, detail=f"Lista no encontrada: {missing[0]}"
+        )
+    for index, list_id in enumerate(ids):
+        lst = found[list_id]
+        lst.position = index
+        session.add(lst)
+    session.commit()
+    await manager.broadcast("lists.reordered", {"ids": ids})
+    return {"ok": True}
 
 
 @router.delete("/{list_id}")
@@ -106,11 +151,20 @@ async def add_item(
         position=count,
         created_by=member.id,
     )
+    _touch(lst)
+    session.add(lst)
     session.add(item)
     session.commit()
     session.refresh(item)
     data = _serialize_item(item, session)
     await manager.broadcast("item.created", data)
+    if lst.kind == "shopping":
+        try:
+            push_utils.notify_all_except(
+                member.id, lst.name, f"{member.name} añadió: {item.text}"
+            )
+        except Exception:  # el aviso es best-effort: nunca rompe la petición
+            pass
     return data
 
 
@@ -139,6 +193,7 @@ async def rotate_list(
         session.add(item)
         assigned += 1
     lst.rotation_index = idx + 1
+    _touch(lst)
     session.add(lst)
     session.commit()
     for item in pending:
@@ -164,6 +219,10 @@ async def patch_item(
     if body.member_id is not None or "member_id" in body.model_fields_set:
         item.member_id = body.member_id
     session.add(item)
+    parent = session.get(TaskList, item.list_id)
+    if parent is not None:
+        _touch(parent)
+        session.add(parent)
     session.commit()
     session.refresh(item)
     data = _serialize_item(item, session)
@@ -176,6 +235,10 @@ async def delete_item(item_id: int, session: SessionDep, _: CurrentMember) -> di
     item = session.get(ListItem, item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Elemento no encontrado")
+    lst = session.get(TaskList, item.list_id)
+    if lst is not None:
+        _touch(lst)
+        session.add(lst)
     session.delete(item)
     session.commit()
     await manager.broadcast("item.deleted", {"id": item_id, "list_id": item.list_id})

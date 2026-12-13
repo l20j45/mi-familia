@@ -3,8 +3,13 @@
 import { session, clearSession } from "./api.svelte.js";
 
 const handlers = new Map();
+const reconnectHandlers = [];
 let socket = null;
 let reconnectDelay = 1000;
+
+export function onReconnect(fn) {
+  reconnectHandlers.push(fn);
+}
 
 export function on(type, fn) {
   if (!handlers.has(type)) handlers.set(type, []);
@@ -35,7 +40,9 @@ export function connectWS() {
     }
   };
   socket.onopen = () => {
+    const wasDown = reconnectDelay > 1000;
     reconnectDelay = 1000;
+    if (wasDown) for (const fn of reconnectHandlers) fn();
   };
   socket.onclose = async (ev) => {
     socket = null;

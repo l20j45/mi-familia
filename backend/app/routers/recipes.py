@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
-from app.models import ListItem, Recipe, TaskList
+from app.models import ListItem, Recipe, TaskList, utcnow
 from app.ws import manager
 
 router = APIRouter(prefix="/api/recipes", tags=["recipes"])
@@ -106,20 +106,25 @@ async def add_to_list(
         if lst is None or lst.kind != "shopping":
             raise HTTPException(status_code=404, detail="Lista de compras no encontrada")
     else:
+        all_lists = session.exec(select(TaskList)).all()
         lst = next(
             (
-                l for l in session.exec(select(TaskList)).all()
+                l for l in all_lists
                 if l.kind == "shopping" and l.name.lower() == body.list_name.lower()
             ),
             None,
         )
         if lst is None:
-            lst = TaskList(name=body.list_name, kind="shopping", created_by=member.id)
+            next_pos = max((l.position or 0) for l in all_lists) + 1 if all_lists else 0
+            lst = TaskList(
+                name=body.list_name, kind="shopping", created_by=member.id, position=next_pos
+            )
             session.add(lst)
             session.commit()
             session.refresh(lst)
             await manager.broadcast("list.created", {
-                "id": lst.id, "name": lst.name, "kind": lst.kind, "items": [],
+                "id": lst.id, "name": lst.name, "kind": lst.kind,
+                "position": lst.position, "items": [],
             })
 
     ingredients = [line.strip() for line in recipe.ingredients.splitlines() if line.strip()]
@@ -129,6 +134,7 @@ async def add_to_list(
         item = ListItem(
             list_id=lst.id, text=ingredient, position=position, created_by=member.id
         )
+        lst.updated_at = utcnow()
         session.add(item)
         session.commit()
         session.refresh(item)

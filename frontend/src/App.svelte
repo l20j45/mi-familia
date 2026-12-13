@@ -7,8 +7,9 @@
  ShoppingCart, ListTodo, Tag,
  } from 'lucide-svelte';
  import { api, session, settings, loadSettings, clearSession } from './lib/api.svelte.js';
- import { connectWS, disconnectWS, on } from './lib/realtime.js';
+ import { connectWS, disconnectWS, on, onReconnect } from './lib/realtime.js';
  import { pushLayer, setSectionUrl, hasLayers } from './lib/overlay.js';
+ import { initOutbox, outbox, flushOutbox, onOutboxDropped } from './lib/outbox.svelte.js';
  import Calendar from './components/Calendar.svelte';
  import Lists from './components/Lists.svelte';
  import Members from './components/Members.svelte';
@@ -106,6 +107,8 @@
 
  // Sin conexión: la app sigue usable con lo cargado, pero hay que decirlo.
  let online = $state(navigator.onLine);
+ let updateReady = $state(false);
+ let applyingUpdate = false;
 
  // Al volver a la app tras un rato, los datos pueden estar viejos: se
  // remonta la vista activa para que se recargue (salvo chat y kiosco, que
@@ -261,6 +264,51 @@
  let events = $state([]);
  let lists = $state([]);
 
+ // Aviso de versión nueva: el service worker espera a que el usuario recargue.
+ function registerServiceWorker() {
+ if (!('serviceWorker' in navigator)) return;
+ navigator.serviceWorker
+ .register('/sw.js')
+ .then((reg) => {
+ const mark = () => {
+ if (navigator.serviceWorker.controller) updateReady = true;
+ };
+ if (reg.waiting) mark();
+ reg.addEventListener('updatefound', () => {
+ const worker = reg.installing;
+ worker?.addEventListener('statechange', () => {
+ if (worker.state === 'installed') mark();
+ });
+ });
+ reg.update().catch(() => {});
+ })
+ .catch(() => {});
+ navigator.serviceWorker.addEventListener('controllerchange', () => {
+ if (applyingUpdate) location.reload();
+ });
+ }
+
+ function applyUpdate() {
+ applyingUpdate = true;
+ navigator.serviceWorker
+ .getRegistration()
+ .then((reg) => {
+ reg?.waiting?.postMessage({ type: 'SKIP_WAITING' });
+ setTimeout(() => location.reload(), 1200);
+ })
+ .catch(() => location.reload());
+ }
+
+ // Recarga los datos y la vista activa (al volver la red o si algo se rechazó).
+ function refreshData() {
+ if (!session.token) return;
+ flushOutbox();
+ loadEvents();
+ loadMembers();
+ loadLists();
+ if (!hasLayers()) refreshKey += 1;
+ }
+
  $effect(() => {
  if (session.token) {
  connectWS();
@@ -268,10 +316,8 @@
  loadEvents();
  loadLists();
  loadSettings();
- // PWA: register the service worker for install + offline + push.
- if ('serviceWorker' in navigator) {
- navigator.serviceWorker.register('/sw.js').catch(() => {});
- }
+ registerServiceWorker();
+ initOutbox();
  }
  return () => disconnectWS();
  });
@@ -303,6 +349,7 @@
  }
  if (!session.token) return;
  connectWS();
+ flushOutbox();
  if (hiddenAt && Date.now() - hiddenAt > 60_000 && !hasLayers() && !['chat', 'kiosk'].includes(view)) {
  refreshKey += 1;
  loadEvents();
@@ -413,6 +460,15 @@
  const i = l.items.findIndex((x) => x.id === e.payload.id);
  if (i >= 0) l.items.splice(i, 1);
  });
+ on('lists.reordered', (e) => {
+ const ids = e.payload?.ids ?? [];
+ if (!ids.length) return;
+ const pos = new Map(ids.map((id, i) => [id, i]));
+ lists.sort((a, b) => (pos.get(a.id) ?? 1e9) - (pos.get(b.id) ?? 1e9));
+ });
+
+ onReconnect(refreshData);
+ onOutboxDropped(refreshData);
 
  async function loadMembers() {
  try {
@@ -644,9 +700,23 @@
  </div>
  </main>
 
+ {#if !online || updateReady || outbox.notice}
+ <div class="notices" aria-live="polite">
+ {#if updateReady}
+ <div class="notice update" role="status">
+ Hay una versión nueva
+ <button class="ghost" onclick={applyUpdate}>Recargar</button>
+ </div>
+ {/if}
  {#if !online}
- <div class="offline-banner" role="status" aria-live="polite">
- <WifiOff size={14} strokeWidth={1.5} /> Sin conexión · reintentando…
+ <div class="notice" role="status">
+ <WifiOff size={14} strokeWidth={1.5} />
+ Sin conexión{outbox.count ? ` · ${outbox.count} cambios en espera`: ' · reintentando…'}
+ </div>
+ {/if}
+ {#if outbox.notice}
+ <div class="notice error" role="alert">{outbox.notice}</div>
+ {/if}
  </div>
  {/if}
 
@@ -706,15 +776,21 @@
  display: none;
  }
 
-.offline-banner {
+.notices {
  position: fixed;
  left: 50%;
  transform: translateX(-50%);
- width: max-content;
- max-width: calc(100vw - 2rem);
- white-space: nowrap;
  bottom: calc(1rem + env(safe-area-inset-bottom));
  z-index: 46;
+ display: flex;
+ flex-direction: column;
+ align-items: center;
+ gap: 0.4rem;
+ width: max-content;
+ max-width: calc(100vw - 2rem);
+ }
+
+.notice {
  display: flex;
  align-items: center;
  gap: 6px;
@@ -725,6 +801,23 @@
  color: var(--warn);
  font-size: 0.8rem;
  box-shadow: var(--shadow);
+ white-space: nowrap;
+ }
+
+.notice.update {
+ color: var(--text);
+ }
+
+.notice.error {
+ color: var(--danger);
+ }
+
+.notice button {
+ padding: 0.15rem 0.5rem;
+ font-size: 0.78rem;
+ color: var(--primary);
+ border-color: transparent;
+ background: var(--primary-soft);
  }
 
 .rail {
@@ -1341,7 +1434,7 @@
  background: var(--primary-soft);
  }
 
- .offline-banner {
+ .notices {
  bottom: calc(4.9rem + env(safe-area-inset-bottom));
  }
 

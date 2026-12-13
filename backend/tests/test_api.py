@@ -99,6 +99,39 @@ def test_lists_flow(client, admin):
     assert client.delete(f"/api/lists/items/{item.json()['id']}", headers=admin).status_code == 200
 
 
+def test_lists_reorder_and_position(client, admin):
+    ids = []
+    for name in ("Compra", "Tareas", "Viaje"):
+        r = client.post("/api/lists", headers=admin, json={"name": name, "kind": "todo"})
+        assert r.status_code == 200
+        ids.append(r.json()["id"])
+        assert r.json()["position"] >= 0
+    lists = client.get("/api/lists", headers=admin).json()
+    assert [l["id"] for l in lists] == ids  # las nuevas van al final
+    assert [l["position"] for l in lists] == sorted(l["position"] for l in lists)
+
+    nuevo = list(reversed(ids))
+    r = client.patch("/api/lists/order", headers=admin, json={"ids": nuevo})
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    lists = client.get("/api/lists", headers=admin).json()
+    assert [l["id"] for l in lists] == nuevo
+    assert [l["position"] for l in lists] == [0, 1, 2]
+
+
+def test_lists_reorder_unknown_or_bad_ids(client, admin):
+    lid = client.post(
+        "/api/lists", headers=admin, json={"name": "Compra", "kind": "shopping"}
+    ).json()["id"]
+    missing = client.patch("/api/lists/order", headers=admin, json={"ids": [lid, 9999]})
+    assert missing.status_code == 404
+    bad = client.patch("/api/lists/order", headers=admin, json={"ids": "no"})
+    assert bad.status_code == 422
+    dup = client.patch("/api/lists/order", headers=admin, json={"ids": [lid, lid]})
+    assert dup.status_code == 422
+    # el orden no cambió tras los intentos inválidos
+    assert [l["id"] for l in client.get("/api/lists", headers=admin).json()] == [lid]
+
+
 def test_events_create(client, admin):
     r = client.post(
         "/api/events",

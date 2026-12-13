@@ -128,6 +128,11 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   accesos (Inicio, Calendario, Listas, Chat, Más), botón atrás de Android
   cierra menú/buscador/modales (`lib/overlay.js` + acción `backguard`), sin
   scroll de fondo y con áreas seguras (`env(safe-area-inset-*)`).
+- Listas: orden manual persistido (`position` + `PATCH /api/lists/order`),
+  buscador, deshacer borrados y "vaciar hechos". Al añadir a la compra se avisa
+  por push a los demás; si una lista lleva 5 días parada se recuerda una vez al día.
+- PWA: aviso de "versión nueva" con recarga (`SKIP_WAITING`) y cola offline
+  (`lib/outbox.svelte.js`) que guarda las escrituras y las reenvía al volver la red.
 
 ## Verificación obligatoria
 

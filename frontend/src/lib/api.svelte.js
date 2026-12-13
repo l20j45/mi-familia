@@ -1,5 +1,8 @@
 // Tiny API client + auth state shared across the app.
 
+import { enqueue } from "./outbox.svelte.js";
+import { tempId } from "./optimistic.js";
+
 const TOKEN_KEY = "fw_token";
 const MEMBER_KEY = "fw_member";
 
@@ -60,7 +63,28 @@ export function money(amount) {
 async function request(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...options.headers };
   if (session.token) headers.Authorization = `Bearer ${session.token}`;
-  const res = await fetch(path, { ...options, headers });
+  let res;
+  try {
+    res = await fetch(path, { ...options, headers });
+  } catch (err) {
+    // Sin red: las escrituras JSON se guardan y se reenvían al volver.
+    const method = (options.method ?? "GET").toUpperCase();
+    const queueable =
+      method !== "GET" &&
+      typeof options.body === "string" &&
+      !path.startsWith("/api/auth/");
+    if (!queueable) throw err;
+    enqueue({ method, path, body: options.body });
+    let body = {};
+    try {
+      body = JSON.parse(options.body);
+    } catch {
+      /* cuerpo no JSON */
+    }
+    return method === "DELETE"
+      ? { ok: true, queued: true }
+      : { ...body, id: tempId("off"), queued: true };
+  }
   if (res.status === 401) {
     clearSession();
     throw new Error("Sesión expirada");

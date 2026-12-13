@@ -1,7 +1,8 @@
 <script>
  import { api } from '../lib/api.svelte.js';
  import { tempId, reconcile, takeById, isTemp } from '../lib/optimistic.js';
- import { Trash2, CalendarPlus, ListChecks } from 'lucide-svelte';
+ import { Trash2, CalendarPlus, ListChecks, ChevronLeft, ChevronRight } from 'lucide-svelte';
+ import { onDestroy } from 'svelte';
 
  let { lists, members, kind = null } = $props();
 
@@ -14,7 +15,52 @@
  let creating = $state(false);
  let error = $state('');
  let toast = $state('');
+ let canUndo = $state(false);
+ let search = $state('');
  let sideEl = $state(null);
+ let pendingCommit = null; // borrado en espera (5 s para deshacer)
+ let toastTimer = null;
+
+ function showToast(text, undoable = false) {
+ clearTimeout(toastTimer);
+ toast = text;
+ canUndo = undoable;
+ toastTimer = setTimeout(() => {
+ toast = '';
+ canUndo = false;
+ }, undoable ? 5000 : 3000);
+ }
+
+ // El borrado se manda a los 5 s: mientras tanto se puede deshacer.
+ function commitPending() {
+ if (!pendingCommit) return;
+ const { timer, run, undo } = pendingCommit;
+ clearTimeout(timer);
+ pendingCommit = null;
+ canUndo = false;
+ toast = '';
+ run().catch((err) => {
+ error = err.message;
+ undo();
+ });
+ }
+
+ function stashDelete(label, run, undo) {
+ commitPending();
+ pendingCommit = { run, undo, timer: setTimeout(commitPending, 5000) };
+ showToast(label, true);
+ }
+
+ function undoDelete() {
+ if (!pendingCommit) return;
+ clearTimeout(pendingCommit.timer);
+ pendingCommit.undo();
+ pendingCommit = null;
+ canUndo = false;
+ toast = '';
+ }
+
+ onDestroy(commitPending);
 
  const KIND_LABELS = { shopping: ' Compras', todo: ' Tareas' };
 
@@ -44,7 +90,46 @@
  return out;
  });
 
- const visibleLists = $derived(safeLists.filter((l) => l.kind === tab));
+ const visibleLists = $derived(
+ safeLists.filter(
+ (l) =>
+ l.kind === tab &&
+ (!search.trim() || l.name.toLowerCase().includes(search.trim().toLowerCase())),
+ ),
+ );
+
+ function canMove(dir) {
+ if (!activeList) return false;
+ const arr = safeLists;
+ const i = arr.findIndex((l) => l.id === activeList.id);
+ if (i === -1) return false;
+ let j = i + dir;
+ while (j >= 0 && j < arr.length && arr[j].kind !== activeList.kind) j += dir;
+ return j >= 0 && j < arr.length;
+ }
+
+ async function moveList(dir) {
+ if (!activeList) return;
+ const arr = safeLists;
+ const i = arr.findIndex((l) => l.id === activeList.id);
+ if (i === -1) return;
+ let j = i + dir;
+ while (j >= 0 && j < arr.length && arr[j].kind !== activeList.kind) j += dir;
+ if (j < 0 || j >= arr.length) return;
+ error = '';
+ const before = [...lists];
+ const next = [...arr];
+ [next[i], next[j]] = [next[j], next[i]];
+ // Se reordena en local y se guarda el orden completo por detrás
+ lists.splice(0, lists.length, ...next);
+ next.forEach((l, k) => (l.position = k));
+ try {
+ await api.patch('/api/lists/order', { ids: next.map((l) => l.id) });
+ } catch (err) {
+ error = err.message;
+ lists.splice(0, lists.length, ...before);
+ }
+ }
 
  // La lista activa siempre a la vista (también cuando la fila va en horizontal)
  $effect(() => {
@@ -77,15 +162,15 @@
  }
 
  // Optimista: la lista aparece antes de que conteste el servidor
- const tmp = { id: tempId('list'), name, kind: cat, rotates: false, items: [] };
+ const nextPos = safeLists.reduce((m, l) => Math.max(m, l.position ?? 0), 0) + 1;
+ const tmp = { id: tempId('list'), name, kind: cat, rotates: false, position: nextPos, items: [] };
  lists.push(tmp);
  newListName = '';
  newListKindCustom = '';
  creating = false;
  tab = cat;
  activeListId = tmp.id;
- toast = `Lista "${name}" creada en la categoría ${cat.charAt(0).toUpperCase() + cat.slice(1)}`;
- setTimeout(() => (toast = ''), 3000);
+ showToast(`Lista "${name}" creada en la categoría ${cat.charAt(0).toUpperCase() + cat.slice(1)}`);
 
  try {
  const data = await api.post('/api/lists', { name, kind: cat, rotates: false });
@@ -103,25 +188,19 @@
  error = toast = '';
  try {
  const res = await api.post(`/api/lists/${lst.id}/rotate`);
- toast = ` Turno asignado a ${res.assigned_to} (${res.count} tareas)`;
- setTimeout(() => (toast = ''), 3500);
+ showToast(`Turno asignado a ${res.assigned_to} (${res.count} tareas)`);
  } catch (err) {
  error = err.message;
  }
  }
 
- async function deleteList(lst) {
- if (!confirm(`¿Eliminar la lista "${lst.name}"?`)) return;
+ function deleteList(lst) {
  error = '';
- // Optimista: desaparece ya
  const gone = takeById(lists, lst.id);
  if (activeListId === lst.id) activeListId = null;
- try {
- await api.del(`/api/lists/${lst.id}`);
- } catch (err) {
- error = err.message;
+ stashDelete(`Lista "${lst.name}" eliminada`, () => api.del(`/api/lists/${lst.id}`), () => {
  if (gone) lists.splice(gone.index, 0, gone.value);
- }
+ });
  }
 
  async function addItem() {
@@ -183,8 +262,7 @@
  const [moved] = from.items.splice(at, 1);
  const tmp = { ...moved, id: tempId('item'), done: false };
  target.items.push(tmp);
- toast = `"${item.text}" ahora es una tarea`;
- setTimeout(() => (toast = ''), 3000);
+ showToast(`"${item.text}" ahora es una tarea`);
 
  try {
  const created = await api.post(`/api/lists/${target.id}/items`, {
@@ -211,8 +289,7 @@
  end: today,
  member_id: null,
  });
- toast = ` Recordatorio creado hoy en el calendario`;
- setTimeout(() => (toast = ''), 3000);
+ showToast('Recordatorio creado hoy en el calendario');
  } catch (err) {
  error = err.message;
  }
@@ -245,15 +322,30 @@
  }
  }
 
- async function removeItem(item) {
+ function removeItem(item) {
+ if (!activeList) return;
  error = '';
- const gone = activeList ? takeById(activeList.items, item.id) : null;
- try {
- await api.del(`/api/lists/items/${item.id}`);
- } catch (err) {
- error = err.message;
- if (gone && activeList) activeList.items.splice(gone.index, 0, gone.value);
+ const list = activeList;
+ const at = list.items.findIndex((x) => x.id === item.id);
+ if (at === -1) return;
+ const gone = list.items.splice(at, 1)[0];
+ stashDelete(`"${item.text}" eliminado`, () => api.del(`/api/lists/items/${item.id}`), () => {
+ list.items.splice(at, 0, gone);
+ });
  }
+
+ function clearDone() {
+ if (!activeList || !doneItems.length) return;
+ error = '';
+ const list = activeList;
+ const snapshot = [...list.items];
+ const done = list.items.filter((i) => i.done);
+ list.items = list.items.filter((i) => !i.done);
+ stashDelete(
+ `${done.length} ${done.length === 1 ? 'hecho eliminado': 'hechos eliminados'}`,
+ () => Promise.all(done.map((i) => api.del(`/api/lists/items/${i.id}`))),
+ () => (list.items = snapshot),
+ );
  }
 
  const pending = $derived(
@@ -307,6 +399,10 @@
  </div>
  {/if}
 
+ <div class="search-row">
+ <input type="search" placeholder="Buscar lista…" aria-label="Buscar lista" bind:value={search} />
+ </div>
+
  {#if error}<p class="error">{error}</p>{/if}
 
  <div class="board">
@@ -335,6 +431,12 @@
  Rotar turno
  </button>
  {/if}
+ <button class="ghost" onclick={() => moveList(-1)} disabled={!canMove(-1)} title="Mover antes" aria-label="Mover la lista antes">
+ <ChevronLeft size={16} strokeWidth={1.5} />
+ </button>
+ <button class="ghost" onclick={() => moveList(1)} disabled={!canMove(1)} title="Mover después" aria-label="Mover la lista después">
+ <ChevronRight size={16} strokeWidth={1.5} />
+ </button>
  <button class="ghost danger" onclick={() => deleteList(activeList)} title="Eliminar la lista" aria-label={`Eliminar la lista ${activeList.name}`}>
  <Trash2 size={16} strokeWidth={1.5} />
  </button>
@@ -387,7 +489,10 @@
  {/each}
 
  {#if doneItems.length}
+ <div class="done-head">
  <h4>Comprado / hecho</h4>
+ <button class="ghost" onclick={clearDone}>Vaciar</button>
+ </div>
  {#each doneItems as item (item.id)}
  <div class="item done">
  <input type="checkbox" checked onchange={() => toggle(item)} />
@@ -407,7 +512,12 @@
  </div>
 
  {#if toast}
- <div class="toast">{toast}</div>
+ <div class="toast">
+ <span>{toast}</span>
+ {#if canUndo}
+ <button class="ghost" onclick={undoDelete}>Deshacer</button>
+ {/if}
+ </div>
  {/if}
 </div>
 
@@ -597,6 +707,47 @@
  font-size: 0.88rem;
  box-shadow: 0 8px 30px rgb(15 23 42 / 0.25);
  z-index: 70;
+ display: flex;
+ align-items: center;
+ gap: 0.6rem;
+ max-width: calc(100vw - 2rem);
+ }
+
+.toast button {
+ color: var(--primary);
+ font-weight: 600;
+ padding: 0.15rem 0.45rem;
+ border: none;
+ background: var(--primary-soft);
+ }
+
+.done-head {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 0.5rem;
+ margin-top: 0.6rem;
+ }
+
+.done-head h4 {
+ margin: 0;
+ }
+
+.done-head button {
+ font-size: 0.78rem;
+ padding: 0.2rem 0.5rem;
+ }
+
+.search-row {
+ margin-bottom: 0.4rem;
+ }
+
+.search-row input {
+ max-width: 18rem;
+ }
+
+.head-actions button:disabled {
+ opacity: 0.35;
  }
 /* En el móvil la lista ocupa el ancho completo y las listas van en fila */
 @media (max-width: 760px) {
@@ -616,6 +767,10 @@
  flex: 0 0 auto;
  white-space: nowrap;
  max-width: 70vw;
+ }
+
+ .toast {
+ bottom: calc(4.6rem + env(safe-area-inset-bottom));
  }
 }
 </style>

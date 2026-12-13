@@ -26,7 +26,7 @@ export function reconcile(list, temp, saved) {
   if (i === -1) return;
   const j = list.findIndex((x) => x.id === saved.id);
   if (j === -1) {
-    list[i] = saved;
+    list[i] = { ...list[i], ...saved };
     return;
   }
   // El WebSocket ya insertó la fila real: se conserva la posición de la

@@ -240,8 +240,10 @@ class TaskList(SQLModel, table=True):
     kind: str = "todo"  # "shopping" | "todo"
     rotates: bool = False  # chore rotation: "rotate shift" assigns pending to next member
     rotation_index: int = 0
+    position: int = 0  # orden manual en el menú de listas
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)  # última actividad (recordatorio)
 
 
 class ListItem(SQLModel, table=True):
@@ -352,6 +354,7 @@ class Setting(SQLModel, table=True):
     theme: str = "dark"  # "dark" | "light"
     allow_registration: bool = False  # admin can open self-registration for members
     reminder_days: int = 7  # avisar de vencimientos con esta antelacion
+    list_reminder_day: str = ""  # YYYY-MM-DD del último aviso de lista parada
 
 
 

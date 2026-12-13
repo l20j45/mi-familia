@@ -4,13 +4,24 @@ Cada ejecucion revisa lo que vence dentro de `reminder_days` (configurable en
 Ajustes) y avisa una sola vez por elemento y fecha, guardando la marca en
 NotificationLog.
 """
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from sqlmodel import select
 
 from app.database import get_session
-from app.models import Appointment, HomeItem, Member, NotificationLog, Setting
+from app.models import (
+    Appointment,
+    HomeItem,
+    ListItem,
+    Member,
+    NotificationLog,
+    PushSubscription,
+    Setting,
+    TaskList,
+)
 from app.routers import push as push_utils
+
+IDLE_SHOPPING_DAYS = 5
 
 
 def _days_ahead(session) -> int:
@@ -37,6 +48,66 @@ def _when_text(days: int) -> str:
     if days == 1:
         return "mañana"
     return f"en {days} días"
+
+
+def _idle_days(stamp, now: datetime) -> int:
+    """Días transcurridos desde `stamp` (tolera valores nulos o sin zona)."""
+    if stamp is None:
+        return 0
+    if isinstance(stamp, str):
+        try:
+            stamp = datetime.fromisoformat(stamp)
+        except ValueError:
+            return 0
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return max(0, (now - stamp).days)
+
+
+def _check_idle_shopping(session, today: date) -> int:
+    """Aviso de lista de la compra parada: una sola vez por día natural.
+
+    Solo para listas de tipo "shopping" con ítems pendientes y sin cambios en
+    los últimos IDLE_SHOPPING_DAYS días. La marca del día vive en
+    Setting.list_reminder_day, así que un segundo chequeo no repite el aviso.
+    """
+    lists = session.exec(select(TaskList).where(TaskList.kind == "shopping")).all()
+    if not lists:
+        return 0
+    setting = session.exec(select(Setting)).first()
+    if setting is None or setting.list_reminder_day == today.isoformat():
+        return 0
+    recipients = sorted(
+        {sub.member_id for sub in session.exec(select(PushSubscription)).all()}
+    )
+    if not recipients:
+        return 0
+    now = datetime.now(timezone.utc)
+    sent = 0
+    for lst in lists:
+        pending = session.exec(
+            select(ListItem).where(
+                ListItem.list_id == lst.id,
+                ListItem.done == False,  # noqa: E712
+            )
+        ).all()
+        if not pending:
+            continue
+        idle = _idle_days(lst.updated_at or lst.created_at, now)
+        if idle < IDLE_SHOPPING_DAYS:
+            continue
+        push_utils.notify(
+            recipients,
+            lst.name or "Lista de la compra",
+            f"La lista de la compra lleva {idle} días sin moverse "
+            f"({len(pending)} pendientes)",
+        )
+        sent += 1
+    if sent:
+        setting.list_reminder_day = today.isoformat()
+        session.add(setting)
+        session.commit()
+    return sent
 
 
 def check_reminders() -> dict:
@@ -85,6 +156,9 @@ def check_reminders() -> dict:
             )
             _mark(session, key)
             sent += 1
+
+        # lista de la compra parada (si sigue con pendientes)
+        sent += _check_idle_shopping(session, today)
 
     return {"sent": sent, "days_ahead": days}
 
