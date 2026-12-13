@@ -1,6 +1,7 @@
 <script>
  import { api } from '../lib/api.svelte.js';
  import { tempId, reconcile, takeById, isTemp } from '../lib/optimistic.js';
+ import { Trash2, CalendarPlus, ListChecks } from 'lucide-svelte';
 
  let { lists, members, kind = null } = $props();
 
@@ -13,6 +14,7 @@
  let creating = $state(false);
  let error = $state('');
  let toast = $state('');
+ let sideEl = $state(null);
 
  const KIND_LABELS = { shopping: ' Compras', todo: ' Tareas' };
 
@@ -43,6 +45,13 @@
  });
 
  const visibleLists = $derived(safeLists.filter((l) => l.kind === tab));
+
+ // La lista activa siempre a la vista (también cuando la fila va en horizontal)
+ $effect(() => {
+ if (!activeListId || !sideEl) return;
+ const el = sideEl.querySelector('.list-btn.active');
+ el?.scrollIntoView({ block: 'nearest', inline: 'center' });
+ });
  const activeList = $derived(
  visibleLists.find((l) => l.id === activeListId) ?? visibleLists[0] ?? null
 );
@@ -301,7 +310,7 @@
  {#if error}<p class="error">{error}</p>{/if}
 
  <div class="board">
- <nav class="sidebar">
+ <nav class="sidebar" bind:this={sideEl}>
  {#each visibleLists as lst (lst.id)}
  <button
  class="list-btn"
@@ -326,7 +335,9 @@
  Rotar turno
  </button>
  {/if}
- <button class="ghost danger" onclick={() => deleteList(activeList)}></button>
+ <button class="ghost danger" onclick={() => deleteList(activeList)} title="Eliminar la lista" aria-label={`Eliminar la lista ${activeList.name}`}>
+ <Trash2 size={16} strokeWidth={1.5} />
+ </button>
  </div>
  </header>
 
@@ -343,13 +354,15 @@
  class="ghost"
  onclick={() => toCalendar(item)}
  title="Convertir en recordatorio para el calendario (hoy)"
- ></button>
+ aria-label={`Convertir ${item.text} en recordatorio`}
+ ><CalendarPlus size={15} strokeWidth={1.5} /></button>
  {#if activeList.kind !== 'todo'}
  <button
  class="ghost"
  onclick={() => toTask(item)}
  title="Convertir en tarea (se mueve a Tareas)"
- ></button>
+ aria-label={`Convertir ${item.text} en tarea`}
+ ><ListChecks size={15} strokeWidth={1.5} /></button>
  {/if}
  <select
  class="assign"
@@ -365,7 +378,9 @@
  {#if item.member_color}
  <span class="dot" style={`background:${item.member_color}`}></span>
  {/if}
- <button class="ghost" onclick={() => removeItem(item)}>✕</button>
+ <button class="ghost" onclick={() => removeItem(item)} title="Quitar elemento" aria-label={`Quitar ${item.text}`}>
+ <Trash2 size={15} strokeWidth={1.5} />
+ </button>
  </div>
  {:else}
  <p class="empty">Nada pendiente</p>
@@ -377,7 +392,9 @@
  <div class="item done">
  <input type="checkbox" checked onchange={() => toggle(item)} />
  <span class="text">{item.text}</span>
- <button class="ghost" onclick={() => removeItem(item)}>✕</button>
+ <button class="ghost" onclick={() => removeItem(item)} title="Quitar elemento" aria-label={`Quitar ${item.text}`}>
+ <Trash2 size={15} strokeWidth={1.5} />
+ </button>
  </div>
  {/each}
  {/if}
@@ -515,25 +532,37 @@
 .item {
  display: flex;
  align-items: center;
- gap: 0.55rem;
- padding: 0.35rem 0.2rem;
+ gap: 0.4rem;
+ padding: 0.35rem 0.1rem;
  border-bottom: 1px solid var(--border);
+ flex-wrap: wrap;
  }
 
-.item.text {
- flex: 1;
+.item .text {
+ flex: 1 1 7rem;
  min-width: 0;
  overflow: hidden;
  text-overflow: ellipsis;
  white-space: nowrap;
  }
 
-.item.done.text {
+.item.done .text {
  text-decoration: line-through;
  color: var(--muted);
  }
 
+.item button.ghost {
+ padding: 0.3rem;
+ min-width: 2rem;
+ min-height: 2rem;
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ }
+
 .assign {
+ max-width: 8.5rem;
+ min-width: 0;
  font-size: 0.8rem;
  padding: 0.2rem 0.3rem;
  }
@@ -569,4 +598,24 @@
  box-shadow: 0 8px 30px rgb(15 23 42 / 0.25);
  z-index: 70;
  }
+/* En el móvil la lista ocupa el ancho completo y las listas van en fila */
+@media (max-width: 760px) {
+ .board {
+ grid-template-columns: 1fr;
+ }
+
+ .sidebar {
+ flex-direction: row;
+ overflow-x: auto;
+ gap: 0.4rem;
+ padding-bottom: 0.35rem;
+ scrollbar-width: thin;
+ }
+
+ .list-btn {
+ flex: 0 0 auto;
+ white-space: nowrap;
+ max-width: 70vw;
+ }
+}
 </style>
