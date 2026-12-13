@@ -87,10 +87,11 @@
  allowRegistration = e.currentTarget.checked;
  error = saved = '';
  try {
- await api.patch('/api/settings', { allow_registration: allowRegistration });
+ const data = await api.patch('/api/settings', { allow_registration: allowRegistration });
+ settings.allow_registration = data.allow_registration;
  saved = allowRegistration
  ? 'Registro abierto: cualquiera con la dirección puede crear una cuenta de miembro.'
-: 'Registro cerrado ';
+: 'Registro cerrado: solo tú puedes añadir miembros.';
  setTimeout(() => (saved = ''), 3500);
  } catch (err) {
  error = err.message;

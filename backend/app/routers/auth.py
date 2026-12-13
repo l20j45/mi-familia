@@ -137,7 +137,7 @@ def register(body: RegisterInput, session: SessionDep) -> TokenResponse:
         if not get_or_create(session).allow_registration:
             raise HTTPException(
                 status_code=403,
-                detail="El registro está cerrado. Pide al administrador que añada miembros.",
+                detail="El registro está cerrado. El administrador puede abrirlo en Familia → Inscripciones.",
             )
         username = body.username.lower().strip()
         if session.exec(select(Member).where(Member.username == username)).first():

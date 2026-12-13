@@ -117,7 +117,8 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   (vehículos/inventario/suscripciones/pólizas/mascotas), mantenimiento con
   historial y costes, contactos, documentos en Papra, buscador global (incluye
   Papra FTS), muro con widgets configurables, asistente de voz, PWA Android
-  (share target, push), registro controlado por admin.
+  (share target, push), registro controlado por admin (interruptor de
+  inscripciones en Familia; el primer usuario es el administrador).
 
 - Móvil: menú lateral como drawer con grupos plegados, barra inferior de
   accesos (Inicio, Calendario, Listas, Chat, Más), botón atrás de Android

@@ -12,7 +12,11 @@
   $effect(() => {
     api
       .get('/api/settings/public')
-      .then((s) => (publicInfo = s))
+      .then((s) => {
+        publicInfo = s;
+        // Sin miembros no hay familia todavía: la primera cuenta es la del admin.
+        if (!s.has_members) mode = 'register';
+      })
       .catch(() => {});
   });
 
@@ -87,15 +91,25 @@
     {/if}
 
     <button class="primary" type="submit" disabled={busy}>
-      {busy ? 'Un momento…' : mode === 'register' ? 'Crear familia' : 'Entrar'}
+      {busy
+        ? 'Un momento…'
+        : mode === 'register'
+          ? publicInfo.has_members
+            ? 'Crear cuenta'
+            : 'Crear familia'
+          : 'Entrar'}
     </button>
 
-    {#if !publicInfo.has_members || publicInfo.allow_registration}
+    {#if canRegister}
       <button type="button" class="ghost switch" onclick={() => (mode = mode === 'login' ? 'register' : 'login')}>
-        {mode === 'register' ? 'Ya tengo cuenta: iniciar sesión' : 'Primera vez: crear la familia'}
+        {mode === 'register'
+          ? 'Ya tengo cuenta: iniciar sesión'
+          : publicInfo.has_members
+            ? 'Crear una cuenta de miembro'
+            : 'Primera vez: crear la familia'}
       </button>
     {:else}
-      <p class="hint">Registro cerrado — el administrador añade miembros desde la app.</p>
+      <p class="hint">Registro cerrado. Pide al administrador que lo abra en Familia → Inscripciones.</p>
     {/if}
   </form>
 </div>

@@ -1,7 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
   import PasswordModal from './PasswordModal.svelte';
- import { api, session, updateSessionMember } from '../lib/api.svelte.js';
+ import { api, session, settings, updateSessionMember } from '../lib/api.svelte.js';
 
  let { members, onadded, onremoved } = $props();
 
@@ -11,6 +11,24 @@
  let error = $state('');
  let pwdMember = $state(null);
  let busy = $state(false);
+ let regError = $state('');
+ let regBusy = $state(false);
+
+ // El admin abre o cierra las inscripciones: abiertas, cada persona crea su
+ // cuenta; cerradas, solo él añade miembros desde el formulario de abajo.
+ async function toggleRegistration() {
+  regError = '';
+  regBusy = true;
+  const next = !settings.allow_registration;
+  try {
+  const data = await api.patch('/api/settings', { allow_registration: next });
+  settings.allow_registration = data.allow_registration;
+  } catch (err) {
+  regError = err.message;
+  } finally {
+  regBusy = false;
+  }
+ }
 
  // --- own profile ---
  let myName = $state(session.member.name);
@@ -197,6 +215,34 @@
  {/each}
  </div>
 
+ {#if session.member.is_admin}
+ <div class="card inscriptions">
+ <div class="reg-row">
+ <div class="reg-text">
+ <h3>Inscripciones {settings.allow_registration ? 'abiertas' : 'cerradas'}</h3>
+ <p class="hint">
+ {settings.allow_registration
+ ? 'Quien tenga el enlace puede crear su cuenta de miembro. No tienes que añadir a nadie.'
+ : 'Solo tú puedes añadir miembros. Ábrelas si prefieres que cada persona cree su cuenta.'}
+ </p>
+ </div>
+ <button
+ type="button"
+ class="switch"
+ class:on={settings.allow_registration}
+ role="switch"
+ aria-checked={settings.allow_registration}
+ aria-label="Permitir que las personas nuevas se registren solas"
+ onclick={toggleRegistration}
+ disabled={regBusy}
+ >
+ <span class="knob"></span>
+ </button>
+ </div>
+ {#if regError}<p class="error">{regError}</p>{/if}
+ </div>
+ {/if}
+
  {#if birthdays.length}
  <div class="card bdays">
  <h3> Próximos cumpleaños</h3>
@@ -276,6 +322,58 @@
  display: flex;
  flex-direction: column;
  gap: 0.6rem;
+ }
+
+.inscriptions .reg-row {
+ display: flex;
+ align-items: flex-start;
+ gap: 1rem;
+ }
+
+.reg-text {
+ flex: 1;
+ min-width: 0;
+ }
+
+.reg-text .hint {
+ margin: 0.25rem 0 0;
+ }
+
+.switch {
+ flex-shrink: 0;
+ width: 48px;
+ height: 28px;
+ padding: 2px;
+ border-radius: 999px;
+ border: 1px solid var(--border-strong);
+ background: var(--surface-2);
+ display: inline-flex;
+ align-items: center;
+ cursor: pointer;
+ transition: background 0.15s ease, border-color 0.15s ease;
+ }
+
+.switch .knob {
+ width: 22px;
+ height: 22px;
+ border-radius: 50%;
+ background: var(--muted);
+ transition: transform 0.15s ease, background 0.15s ease;
+ }
+
+.switch.on {
+ background: var(--primary);
+ border-color: var(--primary);
+ }
+
+.switch.on .knob {
+ transform: translateX(20px);
+ background: #fff;
+ }
+
+.switch:disabled {
+ opacity: 0.6;
+ cursor: default;
  }
 
 .member {
