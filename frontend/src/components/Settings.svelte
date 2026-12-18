@@ -1,4 +1,5 @@
 <script>
+ import { onMount } from 'svelte';
  import { api, session, settings, clearSession } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
  import { isNativeApp, getServerBase } from '../lib/server.js';
@@ -7,6 +8,9 @@
   enableSelfHostedPush,
   disableNativePush,
   getNativePushMode,
+  getNativeAppInfo,
+  checkNativeUpdate,
+  installNativeUpdate,
  } from '../lib/native.js';
 
  const CURRENCIES = [
@@ -37,6 +41,61 @@
  let nativePushBusy = $state(false);
  let nativePushMsg = $state('');
  let nativePushErr = $state('');
+ let appVersion = $state('');
+ let appBuild = $state(0);
+ let updateBusy = $state(false);
+ let installing = $state(false);
+ let updateInfo = $state(null);
+ let updateMsg = $state('');
+ let updateErr = $state('');
+
+ onMount(async () => {
+  const info = await getNativeAppInfo();
+  if (info) {
+   appVersion = info.version;
+   appBuild = info.build;
+  }
+ });
+
+ async function checkUpdate() {
+  if (updateBusy) return;
+  updateBusy = true;
+  updateMsg = '';
+  updateErr = '';
+  updateInfo = null;
+  try {
+   const res = await checkNativeUpdate();
+   if (!res) {
+    updateErr = 'Solo disponible en la app Android.';
+    return;
+   }
+   updateInfo = res;
+   if (res.available) {
+    updateMsg = `Hay una versión nueva: ${res.latest.versionName}.`;
+   } else {
+    updateMsg = `Ya tienes la última versión (${appVersion || res.current?.version || 'actual'}).`;
+   }
+  } catch (err) {
+   updateErr = err?.message ?? String(err);
+  } finally {
+   updateBusy = false;
+  }
+ }
+
+ async function installUpdate() {
+  if (installing || !updateInfo?.latest) return;
+  installing = true;
+  updateMsg = '';
+  updateErr = '';
+  try {
+   await installNativeUpdate(updateInfo.latest);
+   updateMsg = 'Descargando la actualización. Cuando termine, Android abrirá el instalador.';
+  } catch (err) {
+   updateErr = err?.message ?? String(err);
+  } finally {
+   installing = false;
+  }
+ }
 
  async function enableFirebase() {
  if (nativePushBusy) return;
@@ -343,6 +402,35 @@
  <p class="hint">La app móvil está conectada a este servidor.</p>
  <input type="text" readonly value={serverLabel} onclick={(e) => e.currentTarget.select()} />
  <button class="primary" type="button" onclick={changeServer}>Cambiar servidor</button>
+ </div>
+
+ <div class="card">
+ <h3>Actualizaciones</h3>
+ <p class="hint">
+  {#if appVersion}
+   Versión instalada: {appVersion}{#if appBuild} ({appBuild}){/if}.
+  {:else}
+   Versión instalada: sin datos.
+  {/if}
+  La app descarga la nueva versión desde tu servidor familiar sin pasar por tiendas.
+ </p>
+ <button type="button" class="primary" onclick={checkUpdate} disabled={updateBusy}>
+  {updateBusy ? 'Buscando…' : 'Buscar actualización'}
+ </button>
+ {#if updateInfo?.available}
+  <p class="hint">
+   Nueva versión {updateInfo.latest.versionName} ({updateInfo.latest.versionCode}).
+   {#if updateInfo.latest.notes}{updateInfo.latest.notes}{/if}
+  </p>
+  <button type="button" class="primary" onclick={installUpdate} disabled={installing}>
+   {installing ? 'Descargando…' : 'Descargar e instalar'}
+  </button>
+ {/if}
+ {#if updateMsg}<p class="ok">{updateMsg}</p>{/if}
+ {#if updateErr}<p class="error">{updateErr}</p>{/if}
+ <p class="hint">
+  Android pedirá permitir «instalar apps desconocidas» para Mi Familia la primera vez.
+ </p>
  </div>
 
  <div class="card">

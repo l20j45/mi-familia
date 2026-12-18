@@ -5,6 +5,7 @@ import { isNativeApp, getServerBase } from './server.js';
 import { api, session } from './api.svelte.js';
 
 const NativePush = registerPlugin('NativePush');
+const AppUpdater = registerPlugin('AppUpdater');
 const NATIVE_PUSH_KEY = 'fw_native_push';
 const PUSH_MODE_KEY = 'fw_push_mode';
 
@@ -188,4 +189,52 @@ export async function nativePushStatus() {
   } catch {
     return null;
   }
+}
+
+// ---------- Actualizaciones de la APK ----------
+
+export async function getNativeAppInfo() {
+  if (!isNativeApp()) return null;
+  try {
+    const { App } = await import('@capacitor/app');
+    const info = await App.getInfo();
+    return {
+      version: String(info?.version ?? ''),
+      build: Number(info?.build) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function checkNativeUpdate() {
+  if (!isNativeApp()) return null;
+  const current = await getNativeAppInfo();
+  let meta;
+  try {
+    meta = await api.get('/api/app/version');
+  } catch (err) {
+    throw new Error(
+      err?.message === 'No hay actualización publicada en el servidor'
+        ? 'No hay actualización publicada en el servidor.'
+        : err?.message ?? String(err)
+    );
+  }
+  const latestCode = Number(meta?.versionCode) || 0;
+  return {
+    current,
+    latest: meta,
+    available: latestCode > (current?.build ?? 0) && !!meta?.apkAvailable,
+  };
+}
+
+export async function installNativeUpdate(meta) {
+  if (!isNativeApp()) throw new Error('Solo disponible en la app Android');
+  if (!meta?.downloadUrl) throw new Error('El servidor no indicó dónde descargar la actualización.');
+  let url = String(meta.downloadUrl);
+  if (!/^https?:\/\//i.test(url)) {
+    const base = getServerBase();
+    url = base ? `${base}${url.startsWith('/') ? '' : '/'}${url}` : url;
+  }
+  return await AppUpdater.downloadAndInstall({ url });
 }

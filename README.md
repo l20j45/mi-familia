@@ -207,6 +207,24 @@ sale con `pnpm android:release` (requiere `android/keystore.properties`, ignorad
 por git) y queda en
 `frontend/android/app/build/outputs/apk/release/app-release.apk`.
 
+**Actualizaciones desde la app**: en la app Android, Ajustes → Actualizaciones
+consulta `GET /api/app/version`, descarga `GET /api/app/apk` y abre el instalador
+de Android (la primera vez pide permitir instalar apps desconocidas). La APK se
+sirve además en `https://familia.l20j45.us/mi-familia.apk`.
+
+Para publicar una versión nueva: sube `versionCode`/`versionName` en
+`frontend/android/app/build.gradle`, compila la release y ejecuta:
+
+```bash
+cd frontend && pnpm android:release
+scripts/publish-android.sh l20j45@192.168.50.149 "Novedades de la versión"
+```
+
+El script copia la APK y `app-version.json` al volumen `/app/data` del backend
+(donde los lee `routers/app_update.py`) y actualiza la copia pública del frontend.
+Las instalaciones anteriores a la 1.4.0 no tienen aún el botón de actualizar y
+necesitan instalar una vez la APK a mano.
+
 ### Juegos de mesa
 
 Módulo **Juegos** (menú Día a día → Juegos): inventario con estados de
