@@ -1,338 +1,319 @@
-// Rule-based intent parser (Spanish). Understands common family commands and
-// maps them to app actions — all local, no AI service needed.
+// Ejecutor de las acciones del asistente de voz/ texto.
+// El intérprete de frases vive en assistantParse.js; aquí se habla con la API.
 
 import { api, session } from './api.svelte.js';
+import { parseIntent, normalize } from './assistantParse.js';
 
-const WEEKDAYS = {
-  lunes: 1, martes: 2, miércoles: 3, miercoles: 3, jueves: 4,
-  viernes: 5, sábado: 6, sabado: 6, domingo: 0,
-};
+export { parseIntent };
 
-const MONTHS = {
-  enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6,
-  julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10,
-  noviembre: 11, diciembre: 12,
-};
-
-function parseWhen(text, base = new Date()) {
-  const t = text.toLowerCase();
-  let date = null;
-  let matched = '';
-
-  // explicit numeric date: "el 15 de enero", "15/3", "20-01"
-  const md = t.match(
-    /\b(?:el\s+|día\s+)?(\d{1,2})\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\b/
-  );
-  const slash = t.match(/\b(\d{1,2})[\/\-](\d{1,2})\b/);
-  if (md) {
-    const day = +md[1];
-    const month = MONTHS[md[2]];
-    let year = base.getFullYear();
-    date = new Date(year, month - 1, day);
-    if (date < new Date(base.getFullYear(), base.getMonth(), base.getDate())) {
-      date = new Date(year + 1, month - 1, day);
-    }
-    matched = `${day} de ${md[2]}`;
-  } else if (slash) {
-    const day = +slash[1];
-    const month = +slash[2];
-    if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
-      let year = base.getFullYear();
-      date = new Date(year, month - 1, day);
-      if (date < new Date(base.getFullYear(), base.getMonth(), base.getDate())) {
-        date = new Date(year + 1, month - 1, day);
-      }
-      matched = `${day}/${month}`;
-    }
-  } else if (/\bpasado mañana\b/.test(t)) {
-    date = new Date(base); date.setDate(base.getDate() + 2); matched = 'pasado mañana';
-  } else if (/\bmañana\b/.test(t)) {
-    date = new Date(base); date.setDate(base.getDate() + 1); matched = 'mañana';
-  } else if (/\bhoy\b/.test(t)) {
-    date = new Date(base); matched = 'hoy';
-  } else if (/\bla semana que viene\b|\bpróxima semana\b|\bproxima semana\b/.test(t)) {
-    date = new Date(base); date.setDate(base.getDate() + 7); matched = 'la semana que viene';
-  } else if (/\bel fin de semana\b|\bel sábado o domingo\b|\bel sabado o domingo\b/.test(t)) {
-    let diff = (6 - base.getDay() + 7) % 7;
-    if (diff === 0) diff = 7;
-    date = new Date(base); date.setDate(base.getDate() + diff); matched = 'el fin de semana';
-  } else {
-    for (const [name, dow] of Object.entries(WEEKDAYS)) {
-      if (new RegExp(`\\b${name}\\b`).test(t)) {
-        let diff = (dow - base.getDay() + 7) % 7;
-        if (diff === 0) diff = 7;
-        date = new Date(base); date.setDate(base.getDate() + diff);
-        matched = name;
-        break;
-      }
-    }
-  }
-  if (!date) return null;
-  date.setHours(0, 0, 0, 0);
-
-  // time
-  let time = null;
-  const m = t.match(/a las?\s+(\d{1,2})(?:[:.](\d{2}))?/);
-  if (m) {
-    let h = +m[1];
-    const min = m[2] ? +m[2] : 0;
-    if (/(de la tarde|de la noche|por la tarde|por la noche)/.test(t) && h < 12) h += 12;
-    time = `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
-  } else if (/\bmedio\s?d[ií]a\b/.test(t)) {
-    time = '12:00';
-  } else if (/(de la tarde|por la tarde)/.test(t)) {
-    time = '18:00';
-  } else if (/(de la noche|por la noche)/.test(t)) {
-    time = '21:00';
-  } else if (/(de la mañana|por la mañana)/.test(t)) {
-    time = '09:00';
-  }
-
-  // recurrence
-  let recurrence = '';
-  if (/todos los días|todos los dias|cada día|cada dia|a diario/.test(t)) recurrence = 'daily';
-  else if (/cada semana|todas las semanas|semanal/.test(t)) recurrence = 'weekly';
-  else if (/cada 2 semanas|cada dos semanas|quincenal/.test(t)) recurrence = 'biweekly';
-  else if (/cada mes|todos los meses|mensual/.test(t)) recurrence = 'monthly';
-  else if (/cada año|cada ano|todos los años|anual/.test(t)) recurrence = 'yearly';
-  else if (/todos los (lunes|martes|miércoles|miercoles|jueves|viernes|sábados|sabados|domingos)/.test(t)) recurrence = 'weekly';
-
-  // who: "para <nombre>" — resolved later against the member list
-  const pm = text.match(/para\s+([a-záéíóúñ]{3,})\s*$/i);
-  const forName = pm ? pm[1].toLowerCase() : null;
-
-  return { date, time, matched, recurrence, forName };
-}
-
-function cleanTitle(text) {
-  let t = text.trim();
-  t = t.replace(
-    /^(agenda|agéndame|agendame|apunta|apúntame|apuntame|apúntate|apúntale|crea|creame|creáme|recuérdame|recordarme|recuerdame|guarda|guárdame|meteme|méteme|anota|anótame|añade|añádeme)\s+/i,
-    ''
-  );
-  t = t.replace(/^(me\s+)?(una\s+|un\s+|el\s+|la\s+)?(cita|evento|reunión|reunion|reserva)\s+/i, '');
-  t = t.replace(/\s+(con|de|para)\s*$/i, '');
-  t = t.replace(/\b(pasado mañana|mañana|hoy|la semana que viene|próxima semana|proxima semana|el fin de semana)\b/gi, '');
-  t = t.replace(/\b(lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo)\b/gi, '');
-  t = t.replace(/\bel\s+\d{1,2}\s+de\s+\w+\b/gi, '');
-  t = t.replace(/\b\d{1,2}[\/\-]\d{1,2}\b/g, '');
-  t = t.replace(/\ba las?\s+\d{1,2}(?:[:.]\d{2})?\b/gi, '');
-  t = t.replace(/\b(de la|por la)\s+(mañana|tarde|noche)\b/gi, '');
-  t = t.replace(/\bmedio\s?d[ií]a\b/gi, '');
-  t = t.replace(/\b(todos los días|todos los dias|cada día|cada dia|a diario|cada semana|todas las semanas|cada 2 semanas|cada dos semanas|cada mes|cada año|cada ano|semanal|mensual|anual)\b/gi, '');
-  t = t.replace(/\bpara\s+[a-záéíóúñ]+\s*$/i, '');
-  t = t.replace(/\s{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '');
-  return t || text.trim();
-}
-
-function parseDebt(raw, t) {
-  // "le debo 20 a Juan" / "debo 20 euros a Juan" → yo le debo a Juan
-  let m = raw.match(/(?:le\s+)?debo\s+(\d+(?:[.,]\d+)?)\s+a\s+([a-záéíóúñ]{3,})/i);
-  if (m) {
-    return {
-      type: 'debt',
-      iOwe: true,
-      otherName: m[2].toLowerCase(),
-      amount: parseFloat(m[1].replace(',', '.')),
-      description: `Deuda: debes ${m[1]} a ${m[2]}`,
-    };
-  }
-  // "Juan me debe 15" → Juan me debe
-  m = raw.match(/([a-záéíóúñ]{3,})\s+me\s+debe\s+(\d+(?:[.,]\d+)?)/i);
-  if (m) {
-    return {
-      type: 'debt',
-      iOwe: false,
-      otherName: m[1].toLowerCase(),
-      amount: parseFloat(m[2].replace(',', '.')),
-      description: `Deuda: ${m[1]} te debe ${m[2]}`,
-    };
-  }
-  // "me debe 15 Juan"
-  m = raw.match(/me\s+debe\s+(\d+(?:[.,]\d+)?)\s+([a-záéíóúñ]{3,})/i);
-  if (m) {
-    return {
-      type: 'debt',
-      iOwe: false,
-      otherName: m[2].toLowerCase(),
-      amount: parseFloat(m[1].replace(',', '.')),
-      description: `Deuda: ${m[2]} te debe ${m[1]}`,
-    };
-  }
-  return null;
-}
-
-export function parseIntent(text) {
-  const raw = text.trim();
-  if (!raw) return null;
-  const t = raw.toLowerCase();
-
-  // --- medical record: "anota alergia a la penicilina para daniel" ---
-  if (
-    /(alergia|alérgic|alergic|vacuna|medicamento|medicación|medicacion|pastilla|expediente|asma|diabetes|hipertensión|hipertension)/.test(t)
-    && /(anota|añade|agrega|apunta|apúntame|guarda|registrar|registra|expediente|toma|es alérgic|es alergic|es alerg)/.test(t)
-  ) {
-    let kind = 'nota';
-    if (/alergia|alérgic|alergic/.test(t)) kind = 'alergia';
-    else if (/vacuna/.test(t)) kind = 'vacuna';
-    else if (/medicamento|medicación|medicacion|pastilla/.test(t)) kind = 'medicacion';
-    else if (/asma|diabetes|hipertensión|hipertension|condición|condicion/.test(t)) kind = 'condicion';
-    const detailM = raw.match(/cada\s+\d+\s+horas?|cada\s+\d+\s+días?|dosis[:\s].*/i);
-    return {
-      type: 'record',
-      kind,
-      title: cleanTitle(raw),
-      detail: detailM ? detailM[0] : '',
-      forName: raw.match(/para\s+([a-záéíóúñ]+)\s*$/i)?.[1]?.toLowerCase() ?? null,
-      description: `Expediente (${kind}): ${cleanTitle(raw)}`,
-    };
-  }
-
-  // --- expense ---
-  if (/(pagué|pague|gasto|compré|compre|costó|costo|factura)/.test(t)) {
-    const num = t.match(/(\d+(?:[.,]\d+)?)/);
-    if (num) {
-      const amount = parseFloat(num[1].replace(',', '.'));
-      let category = '';
-      const catMap = [
-        ['super', 'Supermercado'], ['gasolin', 'Coche'], ['combustibl', 'Coche'],
-        ['taller', 'Coche'], ['mecánic', 'Coche'], ['mecanic', 'Coche'],
-        ['farmacia', 'Salud'], ['médic', 'Salud'], ['medic', 'Salud'],
-        ['restaur', 'Ocio'], ['cine', 'Ocio'], ['cumpleaños', 'Regalos'],
-        ['regalo', 'Regalos'], ['colegio', 'Colegio'], ['cole ', 'Colegio'],
-      ];
-      for (const [k, cat] of catMap) {
-        if (t.includes(k)) { category = cat; break; }
-      }
-      return {
-        type: 'expense',
-        title: cleanTitle(raw),
-        amount,
-        category,
-        description: `Registrar gasto de ${amount}${category ? ` (${category})` : ''}`,
-      };
-    }
-  }
-
-  // --- debt: "le debo 20 a Juan", "Juan me debe 15" ---
-  const debt = parseDebt(raw, t);
-  if (debt) return debt;
-
-  // --- list item ---
-  const lm = raw.match(
-    /(?:añade|añádeme|apunta|apúntame|anota|méteme|mete)\s+(?:que\s+)?(?:comprar\s+)?(.+?)\s+(?:a\s+la\s+lista|en\s+la\s+lista|al\s+carrito|a\s+las?\s+compras)/i
-  );
-  if (lm) {
-    const kind = /(tareas?|quehacer)/.test(t) ? 'todo' : 'shopping';
-    return {
-      type: 'list',
-      text: lm[1].trim(),
-      kind,
-      forName: raw.match(/para\s+([a-záéíóúñ]+)\s*$/i)?.[1]?.toLowerCase() ?? null,
-      description: `Añadir "${lm[1].trim()}" a ${kind === 'todo' ? 'Tareas' : 'Compras'}`,
-    };
-  }
-
-  // --- pantry: "mete 2 litros de leche en la nevera" ---
-  const pm = raw.match(
-    /(?:mete|méteme|añade|añádeme|apunta|apúntame|anota)\s+(?:que\s+)?(.+?)\s+(?:en|a|al)\s+(?:la\s+|el\s+)?(despensa|nevera|congelador)/i
-  );
-  if (pm) {
-    let name = pm[1].trim();
-    let quantity = '';
-    const qm = name.match(/^(\d+(?:[.,]\d+)?)\s*(l\b|kg\b|g\b|ml\b|litros?|kilos?|gramos?|paquetes?|cajas?|latas?|botellas?|uds?|unidades?)\s+(?:de\s+)?(.+)$/i);
-    if (qm) {
-      quantity = `${qm[1]} ${qm[2]}`.trim();
-      name = qm[3].trim();
-    }
-    const loc = pm[2].toLowerCase();
-    const location = loc === 'nevera' ? 'Nevera' : loc === 'congelador' ? 'Congelador' : 'Despensa';
-    return {
-      type: 'pantry',
-      name,
-      quantity,
-      location,
-      description: `Despensa: ${name}${quantity ? ` (${quantity})` : ''} → ${location}`,
-    };
-  }
-
-  // --- event / appointment ---
-  if (/(cita|agenda|agendar|reunión|reunion|reserva|evento|quedo|partido|entrenamiento|turno|recuérdame el|recordar el)/.test(t)) {
-    const when = parseWhen(t);
-    const title = cleanTitle(raw);
-    if (title) {
-      const isMedical = /(médic|medic|doctor|doctora|dentista|pediatr|analítica|analitica|revisión médica|revision medica|médica)/.test(t);
-      const whenTxt = when ? `${when.matched}${when.time ? ` a las ${when.time}` : ''}` : '';
-      return {
-        type: isMedical ? 'appointment' : 'event',
-        title,
-        when,
-        recurrence: when?.recurrence ?? '',
-        description: isMedical
-          ? `Cita médica: ${title}${whenTxt ? ` — ${whenTxt}` : ''}`
-          : `Evento: ${title}${whenTxt ? ` — ${whenTxt}` : ''}`,
-      };
-    }
-  }
-
-  // --- task: "recuérdame llamar al fontanero", "tengo que pagar el agua" ---
-  const tm = raw.match(
-    /^(?:recuérdame|recuerdame|acuérdame|acuerdame|no olvidar(?:me)?|tengo que|hay que)\s+(?:de\s+)?(.{3,80})$/i
-  );
-  if (tm) {
-    const text = tm[1].replace(/\s*[,;.]$/, '').trim();
-    if (text) {
-      return {
-        type: 'list',
-        kind: 'todo',
-        text,
-        forName: raw.match(/para\s+([a-záéíóúñ]+)\s*$/i)?.[1]?.toLowerCase() ?? null,
-        description: `Nueva tarea: ${text}`,
-      };
-    }
-  }
-
-  // --- restock: "se acabó la leche", "ya no hay papel" → Compras ---
-  const sm = raw.match(
-    /(?:se acab[oó]|se termin[oó]|ya no hay|no queda)\s+(?:el|la|los|las|del|de la)?\s*([a-záéíóúñ][a-záéíóúñ\s]{2,40}?)(?:\s+(?:ni|porque|y ya|,))?\s*$/i
-  );
-  if (sm) {
-    const text = sm[1].toLowerCase();
-    return {
-      type: 'list',
-      kind: 'shopping',
-      text: `comprar ${text}`,
-      forName: null,
-      description: `Reponer "${text}" en Compras`,
-    };
-  }
-
-  // --- direct shopping: "compra pan" (sin cifras ni fechas) ---
-  const cm = raw.match(/^compra(?:r)?\s+([a-záéíóúñ][a-záéíóúñ\s]{1,50})$/i);
-  if (cm && !/\d/.test(cm[1]) && !/(mañana|hoy|lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo|a las|cita)/.test(cm[1])) {
-    const text = cm[1].replace(/\s{2,}/g, ' ').trim();
-    return {
-      type: 'list',
-      kind: 'shopping',
-      text,
-      forName: null,
-      description: `Añadir "${text}" a Compras`,
-    };
-  }
-
-  return null; // plain note → publish as message
+function localDateIso(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 function resolveMember(members, forName) {
-  if (!forName || !members?.length) return null;
-  return members.find(
-    (m) => m.name.toLowerCase().split(' ')[0] === forName
-      || m.username.toLowerCase() === forName
-  ) ?? null;
+  const q = normalize(forName);
+  if (!q || !members?.length) return null;
+  return (
+    members.find((m) => normalize(m.name).split(/\s+/)[0] === q) ||
+    members.find((m) => normalize(m.name) === q) ||
+    members.find((m) => normalize(m.username) === q) ||
+    members.find((m) => normalize(m.name).split(/\s+/).includes(q)) ||
+    null
+  );
 }
 
-export async function executeIntent(intent, text, lists, members = []) {
-  const todayIso = new Date().toISOString().slice(0, 10);
+function tokensOf(text) {
+  return normalize(text)
+    .split(/\s+/)
+    .filter((t) => t.length > 2 && !['del', 'las', 'los', 'con', 'que', 'por', 'para', 'una', 'uno'].includes(t));
+}
+
+function matchesQuery(text, query) {
+  const q = normalize(query);
+  if (!q) return true;
+  const target = normalize(text);
+  if (target === q || target.includes(q) || q.includes(target)) return true;
+  const tokens = tokensOf(query);
+  return tokens.length > 0 && tokens.every((t) => target.includes(t));
+}
+
+function findListItem(lists, query, kindHint) {
+  const q = normalize(query);
+  if (!q) return null;
+  const candidates = [];
+  for (const list of lists ?? []) {
+    if (kindHint && list.kind !== kindHint) continue;
+    for (const item of list.items ?? []) {
+      const text = normalize(item.text);
+      let score = 0;
+      if (text === q) score = 3;
+      else if (text.includes(q) || q.includes(text)) score = 2;
+      else {
+        const tokens = tokensOf(query);
+        if (tokens.length && tokens.every((t) => text.includes(t))) score = 1;
+      }
+      if (score) candidates.push({ list, item, score });
+    }
+  }
+  if (!candidates.length) return null;
+  candidates.sort(
+    (a, b) => Number(a.item.done) - Number(b.item.done) || b.score - a.score
+  );
+  return candidates[0];
+}
+
+async function findPantryItem(name, locationHint = '') {
+  let items = [];
+  try {
+    items = await api.get('/api/pantry');
+  } catch {
+    return null;
+  }
+  const q = normalize(name);
+  const loc = normalize(locationHint);
+  const wantsLoc = loc === 'nevera' ? 'Nevera' : loc === 'congelador' ? 'Congelador' : loc === 'despensa' ? 'Despensa' : '';
+  const scored = (Array.isArray(items) ? items : [])
+    .map((item) => {
+      const text = normalize(item.name);
+      let score = 0;
+      if (text === q) score = 3;
+      else if (text.includes(q) || q.includes(text)) score = 2;
+      else if (tokensOf(name).length && tokensOf(name).every((t) => text.includes(t))) score = 1;
+      if (score && wantsLoc && item.location === wantsLoc) score += 1;
+      return { item, score };
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score);
+  return scored[0]?.item ?? null;
+}
+
+function findEvent(events, intent) {
+  const list = Array.isArray(events) ? events : [];
+  const nowIso = new Date().toISOString();
+  const candidates = list.filter((e) => {
+    if (intent.date && String(e.start || '').slice(0, 10) !== intent.date) return false;
+    return matchesQuery(e.title, intent.query);
+  });
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => {
+    const aFuture = String(a.start || '') >= nowIso ? 0 : 1;
+    const bFuture = String(b.start || '') >= nowIso ? 0 : 1;
+    return aFuture - bFuture || String(a.start || '').localeCompare(String(b.start || ''));
+  });
+  return candidates[0];
+}
+
+async function findAppointment(intent) {
+  let appts = [];
+  try {
+    appts = await api.get('/api/medical/appointments');
+  } catch {
+    return null;
+  }
+  const nowIso = new Date().toISOString();
+  const candidates = (Array.isArray(appts) ? appts : []).filter((a) => {
+    if (intent.date && String(a.at || '').slice(0, 10) !== intent.date) return false;
+    return matchesQuery(a.title, intent.query);
+  });
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => {
+    const aFuture = String(a.at || '') >= nowIso ? 0 : 1;
+    const bFuture = String(b.at || '') >= nowIso ? 0 : 1;
+    return aFuture - bFuture || String(a.at || '').localeCompare(String(b.at || ''));
+  });
+  return candidates[0];
+}
+
+async function findDebt(otherName) {
+  let data = null;
+  try {
+    data = await api.get('/api/debts');
+  } catch {
+    return null;
+  }
+  const debts = Array.isArray(data?.debts) ? data.debts : [];
+  const q = normalize(otherName);
+  const matches = (d) =>
+    normalize(d.lender_name).split(/\s+/)[0] === q ||
+    normalize(d.debtor_name).split(/\s+/)[0] === q ||
+    normalize(d.lender_name).includes(q) ||
+    normalize(d.debtor_name).includes(q);
+  const pending = debts.filter((d) => !d.settled && matches(d));
+  // Primero mis deudas (yo soy quien debe); si no, las que me deben.
+  return (
+    pending.find((d) => d.debtor_id === session.member?.id) ||
+    pending.find((d) => d.lender_id === session.member?.id) ||
+    pending[0] ||
+    null
+  );
+}
+
+async function shareLocation() {
+  const { getCurrentPositionCompat } = await import('./native.js');
+  const pos = await new Promise((resolve, reject) => {
+    getCurrentPositionCompat(resolve, () => reject(new Error('No se pudo obtener la ubicación')), {
+      enableHighAccuracy: true,
+      timeout: 12000,
+      maximumAge: 60000,
+    });
+  });
+  await api.post('/api/map/me', {
+    lat: pos.coords.latitude,
+    lng: pos.coords.longitude,
+    label: 'Compartida por voz',
+  });
+}
+
+export async function executeIntent(intent, text, lists, members = [], opts = {}) {
+  const todayIso = localDateIso();
+
+  if (intent.type === 'note') {
+    await api.post('/api/chat', { text: intent.text });
+    return 'Publicado en el muro';
+  }
+
+  if (intent.type === 'message') {
+    let toMember = null;
+    if (intent.toName) {
+      toMember = resolveMember(members, intent.toName);
+      if (!toMember) return `No encontré a ningún miembro llamado "${intent.toName}"`;
+    }
+    await api.post('/api/chat', {
+      text: intent.text,
+      to_id: toMember?.id ?? null,
+    });
+    return toMember
+      ? `Mensaje enviado a ${toMember.name}`
+      : 'Mensaje enviado al chat familiar';
+  }
+
+  if (intent.type === 'navigate') {
+    if (typeof opts.goto === 'function') opts.goto(intent.view);
+    return `Abriendo ${intent.label}`;
+  }
+
+  if (intent.type === 'location') {
+    await shareLocation();
+    return 'Ubicación compartida con la familia';
+  }
+
+  if (intent.type === 'vital') {
+    const member = resolveMember(members, intent.forName) ?? session.member;
+    await api.post('/api/medical/vitals', {
+      member_id: member.id,
+      kind: intent.kind,
+      value: intent.value,
+      value2: intent.value2,
+      day: todayIso,
+      notes: '',
+    });
+    return `Registrado ${intent.label}: ${intent.value}${intent.value2 ? `/${intent.value2}` : ''} ${intent.unit} (${member.name})`;
+  }
+
+  if (intent.type === 'debt_payment') {
+    const debt = await findDebt(intent.otherName);
+    if (!debt) return `No encontré una deuda pendiente con "${intent.otherName}"`;
+    const updated = await api.post(`/api/debts/${debt.id}/payments`, {
+      amount: intent.amount,
+      day: todayIso,
+      notes: 'Abono por voz',
+    });
+    const rest = updated?.remaining ?? Math.max(0, Number(debt.remaining || 0) - intent.amount);
+    const label = debt.description || `Deuda con ${debt.lender_name === debt.debtor_name ? 'la persona' : ''}`.trim();
+    return `Abono de ${intent.amount} registrado${label ? ` (${label})` : ''}. Queda ${Number(rest).toFixed(2)}`;
+  }
+
+  if (intent.type === 'list_done') {
+    const found = findListItem(lists, intent.query, intent.kindHint);
+    if (!found) return `No encontré "${intent.query}" en las listas`;
+    if (found.item.done) return `Ya estaba hecho: ${found.item.text}`;
+    await api.patch(`/api/lists/items/${found.item.id}`, { done: true });
+    return `Hecho: ${found.item.text}`;
+  }
+
+  if (intent.type === 'list_remove') {
+    const found = findListItem(lists, intent.query, intent.kindHint);
+    if (!found) return `No encontré "${intent.query}" en las listas`;
+    await api.del(`/api/lists/items/${found.item.id}`);
+    return `Quitado de ${found.list.name}: ${found.item.text}`;
+  }
+
+  if (intent.type === 'list_clear_done') {
+    let removed = 0;
+    for (const list of lists ?? []) {
+      if (intent.kindHint && list.kind !== intent.kindHint) continue;
+      for (const item of list.items ?? []) {
+        if (item.done) {
+          await api.del(`/api/lists/items/${item.id}`);
+          removed += 1;
+        }
+      }
+    }
+    return removed ? `Eliminados ${removed} hechos de la lista` : 'No había hechos que eliminar';
+  }
+
+  if (intent.type === 'pantry_consume') {
+    const item = await findPantryItem(intent.name, intent.locationHint);
+    if (!item) return `No encontré "${intent.name}" en la despensa`;
+    await api.post(`/api/pantry/${item.id}/consume`, { member_id: session.member.id });
+    return `Consumido: ${item.name} (${item.location})`;
+  }
+
+  if (intent.type === 'pantry_update') {
+    const item = await findPantryItem(intent.name, intent.locationHint);
+    if (!item) return `No encontré "${intent.name}" en la despensa`;
+    await api.patch(`/api/pantry/${item.id}`, {
+      name: item.name,
+      location: item.location,
+      quantity: intent.quantity,
+      expires: item.expires ?? null,
+    });
+    return `Despensa: ${item.name} → ${intent.quantity}`;
+  }
+
+  if (intent.type === 'plan') {
+    let recipes = [];
+    try {
+      recipes = await api.get('/api/recipes');
+    } catch {
+      /* la nota libre no necesita recetario */
+    }
+    const q = normalize(intent.dish);
+    const recipe = (Array.isArray(recipes) ? recipes : []).find((r) => {
+      const title = normalize(r.title);
+      return title === q || title.includes(q) || q.includes(title);
+    });
+    await api.post('/api/plan', {
+      date: intent.date,
+      slot: intent.slot,
+      recipe_id: recipe?.id ?? null,
+      note: recipe ? '' : intent.dish,
+    });
+    return `Menú anotado: ${recipe?.title ?? intent.dish} — ${intent.date}`;
+  }
+
+  if (intent.type === 'plan_remove') {
+    await api.post('/api/plan', {
+      date: intent.date,
+      slot: intent.slot,
+      recipe_id: null,
+      note: '',
+    });
+    return `Quitado del menú: ${intent.date}`;
+  }
+
+  if (intent.type === 'cancel') {
+    if (intent.kind === 'appointment') {
+      const appt = await findAppointment(intent);
+      if (!appt) return 'No encontré esa cita médica';
+      await api.del(`/api/medical/appointments/${appt.id}`);
+      return `Cita médica eliminada: ${appt.title}`;
+    }
+    const event = findEvent(opts.events ?? [], intent);
+    if (!event) return 'No encontré ese evento';
+    await api.del(`/api/events/${event.base_id ?? event.id}`);
+    return `Evento eliminado: ${event.title}`;
+  }
 
   if (intent.type === 'expense') {
     // Las categorías las define la familia: se elige una existente según la pista
@@ -343,15 +324,14 @@ export async function executeIntent(intent, text, lists, members = []) {
     if (!cats.length) {
       return 'Primero crea una categoría de gasto en Gastos.';
     }
-    const wanted = (intent.category || '').toLowerCase();
+    const wanted = normalize(intent.category || '');
     const hit =
-      cats.find((c) => c.name.toLowerCase() === wanted) ||
+      cats.find((c) => normalize(c.name) === wanted) ||
       (wanted
-        ? cats.find(
-            (c) =>
-              c.name.toLowerCase().includes(wanted) ||
-              wanted.includes(c.name.toLowerCase())
-          )
+        ? cats.find((c) => {
+            const name = normalize(c.name);
+            return name.includes(wanted) || wanted.includes(name);
+          })
         : null) ||
       cats[0];
     await api.post('/api/budget', {
@@ -365,12 +345,27 @@ export async function executeIntent(intent, text, lists, members = []) {
   }
 
   if (intent.type === 'list') {
+    if (intent.fromRestock) {
+      try {
+        const name = intent.text.replace(/^comprar\s+/i, '');
+        const item = await findPantryItem(name);
+        if (item) await api.post(`/api/pantry/${item.id}/consume`, { member_id: session.member.id });
+      } catch {
+        /* si no estaba en la despensa, igual se añade a Compras */
+      }
+    }
     let target = lists.find((l) => l.kind === intent.kind);
     if (!target) {
       target = await api.post('/api/lists', {
         name: intent.kind === 'todo' ? 'Tareas' : 'Compras',
         kind: intent.kind,
       });
+    }
+    const duplicate = (target.items ?? []).find(
+      (i) => !i.done && normalize(i.text) === normalize(intent.text)
+    );
+    if (duplicate) {
+      return `Ya estaba en ${target.name}: ${duplicate.text}`;
     }
     const member = resolveMember(members, intent.forName);
     await api.post(`/api/lists/${target.id}/items`, {
@@ -423,26 +418,27 @@ export async function executeIntent(intent, text, lists, members = []) {
   if (intent.type === 'event') {
     const when = intent.when;
     const d = when?.date ?? new Date();
-    const dateIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const dateIso = localDateIso(d);
     const time = when?.time ?? null;
     const start = time ? `${dateIso}T${time}` : dateIso;
+    const member = resolveMember(members, intent.forName ?? when?.forName);
     await api.post('/api/events', {
       title: intent.title,
       all_day: !time,
       start,
       end: start,
-      member_id: null,
+      member_id: member?.id ?? null,
       recurrence: intent.recurrence ?? '',
     });
-    return `Evento creado: ${intent.title} — ${dateIso}${time ? ` ${time}` : ' (todo el día)'}${intent.recurrence ? ` (se repite)` : ''}`;
+    return `Evento creado: ${intent.title} — ${dateIso}${time ? ` ${time}` : ' (todo el día)'}${intent.recurrence ? ` (se repite)` : ''}${member ? ` · ${member.name}` : ''}`;
   }
 
   if (intent.type === 'appointment') {
     const when = intent.when;
     const d = when?.date ?? new Date();
-    const dateIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const dateIso = localDateIso(d);
     const time = when?.time ?? '10:00';
-    const member = resolveMember(members, intent.forName) ?? session.member;
+    const member = resolveMember(members, intent.forName ?? when?.forName) ?? session.member;
     await api.post('/api/medical/appointments', {
       member_id: member.id,
       title: intent.title,

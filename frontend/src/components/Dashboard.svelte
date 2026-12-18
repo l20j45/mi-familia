@@ -79,7 +79,7 @@
  if (!intent || intentBusy) return;
  intentBusy = true;
  try {
- intentResult = await executeIntent(intent, draft, lists, members);
+ intentResult = await executeIntent(intent, draft, lists, members, { events, goto });
  draft = '';
  setTimeout(() => (intentResult = ''), 5000);
  } catch (err) {
