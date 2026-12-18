@@ -183,6 +183,16 @@ frontend/android/app/build/outputs/apk/debug/app-debug.apk` o copiándolo al
 móvil. En la app, las URLs `/api/...` y el WebSocket se reescriben al servidor
 elegido; en web normal siguen siendo del mismo origen.
 
+**Notificaciones nativas sin Firebase**: en la app Android, Ajustes →
+Notificaciones activa un servicio en primer plano que mantiene un WebSocket con
+la Pi y muestra avisos locales (mensajes, listas, gastos, eventos y
+recordatorios). El backend reenvía cada aviso por WebSocket (`push.py` →
+`ws.py`). No requiere Firebase ni instalar otra app; mientras está activo se ve
+una notificación fija de «Mi Familia conectada» y conviene quitar la optimización
+de batería para Mi Familia. La versión firmada sale con
+`pnpm android:release` (requiere `android/keystore.properties`, ignorado por
+git) y queda en `frontend/android/app/build/outputs/apk/release/app-release.apk`.
+
 ### Juegos de mesa
 
 Módulo **Juegos** (menú Día a día → Juegos): inventario con estados de

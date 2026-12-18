@@ -34,6 +34,7 @@
  import Login from './components/Login.svelte';
  import ServerSetup from './components/ServerSetup.svelte';
  import { isNativeApp, getServerBase } from './lib/server.js';
+ import { syncNativePush } from './lib/native.js';
 
  const HASH_VIEWS = new Set(['dashboard','calendar','schedule','map','lists','meals','games','chat','gallery','budget','debts','pantry','casa','maintenance','salud','documents','contacts','family','kiosk','settings']);
  function initialView() {
@@ -337,6 +338,14 @@
  initOutbox();
  }
  return () => disconnectWS();
+ });
+
+ // Notificaciones nativas autohospedadas: mantiene el servicio al día con la sesión.
+ $effect(() => {
+ const token = session.token;
+ const member = session.member;
+ if (!isNativeApp()) return;
+ syncNativePush();
  });
 
  // Apply the configured theme to the document.

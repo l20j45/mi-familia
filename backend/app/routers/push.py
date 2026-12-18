@@ -8,6 +8,7 @@ from app.database import DATA_DIR, get_session
 from app.deps import CurrentMember, SessionDep
 from app.models import PushSubscription
 from app.security import decode_token
+from app.ws import manager
 
 router = APIRouter(prefix="/api/push", tags=["push"])
 
@@ -71,6 +72,8 @@ def notify(member_ids: list[int], title: str, body: str) -> None:
                 if status in (404, 410):
                     session.delete(sub)
                     session.commit()
+    # Aviso para la app Android nativa (conexión WebSocket en primer plano)
+    manager.notify_members(member_ids, title, body)
 
 
 def notify_all_except(except_member_id: int, title: str, body: str) -> None:

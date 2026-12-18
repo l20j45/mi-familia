@@ -2,6 +2,11 @@
  import { api, session, settings, clearSession } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
  import { isNativeApp, getServerBase } from '../lib/server.js';
+ import {
+  enableNativePush,
+  disableNativePush,
+  nativePushEnabled,
+ } from '../lib/native.js';
 
  const CURRENCIES = [
  { symbol: '$', label: '$ Peso (MXN, ARS, COP, CLP…)' },
@@ -27,6 +32,39 @@
  let pushBusy = $state(false);
  const native = isNativeApp();
  let serverLabel = $state(getServerBase() || (typeof location !== 'undefined' ? location.origin : ''));
+ let nativePushOn = $state(nativePushEnabled());
+ let nativePushBusy = $state(false);
+ let nativePushMsg = $state('');
+ let nativePushErr = $state('');
+
+ async function toggleNativePush() {
+ if (nativePushBusy) return;
+ nativePushBusy = true;
+ nativePushMsg = '';
+ nativePushErr = '';
+ try {
+ if (nativePushOn) {
+ await disableNativePush();
+ nativePushOn = false;
+ nativePushMsg = 'Notificaciones desactivadas.';
+ } else {
+ const res = await enableNativePush();
+ if (res?.error) {
+ nativePushErr = res.error;
+ } else {
+ nativePushOn = true;
+ nativePushMsg =
+ res?.notificationsAllowed === false
+ ? 'Activadas. Acepta el permiso de notificaciones de Android cuando lo pida.'
+ : 'Notificaciones activadas en este dispositivo.';
+ }
+ }
+ } catch (err) {
+ nativePushErr = err.message;
+ } finally {
+ nativePushBusy = false;
+ }
+ }
 
  let pwdCurrent = $state('');
  let pwdNew = $state('');
@@ -274,6 +312,32 @@
  <p class="hint">La app móvil está conectada a este servidor.</p>
  <input type="text" readonly value={serverLabel} onclick={(e) => e.currentTarget.select()} />
  <button class="primary" type="button" onclick={changeServer}>Cambiar servidor</button>
+ </div>
+
+ <div class="card">
+ <h3>Notificaciones</h3>
+ <p class="hint">
+ Avisos nativos sin Firebase ni apps extra: la app mantiene una conexión con tu
+ servidor familiar mientras esté activada y muestra las notificaciones en el
+ teléfono.
+ </p>
+ {#if nativePushOn}
+ <p class="ok">Notificaciones activadas en este dispositivo</p>
+ <button type="button" class="ghost" onclick={toggleNativePush} disabled={nativePushBusy}>
+ {nativePushBusy ? 'Desactivando…' : 'Desactivar notificaciones'}
+ </button>
+ {:else}
+ <button type="button" class="primary" onclick={toggleNativePush} disabled={nativePushBusy}>
+ {nativePushBusy ? 'Activando…' : 'Activar notificaciones'}
+ </button>
+ {/if}
+ {#if nativePushMsg}<p class="ok">{nativePushMsg}</p>{/if}
+ {#if nativePushErr}<p class="error">{nativePushErr}</p>{/if}
+ <p class="hint">
+ Mientras estén activas verás un aviso fijo de «Mi Familia conectada». Si Android
+ corta la conexión al dormir el teléfono, quita la optimización de batería para
+ Mi Familia en los ajustes del sistema.
+ </p>
  </div>
  {/if}
 
