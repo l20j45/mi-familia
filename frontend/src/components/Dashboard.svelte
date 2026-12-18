@@ -741,6 +741,25 @@
  </span>
  </div>
 
+ {:else if item.type === 'debt'}
+ <div class="mini-card">
+ <strong>{item.title}</strong>
+ <span class="sub">
+ {item.debtor_name} → {item.lender_name} · {money(item.amount)}
+ {#if item.settled} · liquidada{:else if item.remaining < item.amount} · quedan {money(item.remaining)}{/if}
+ </span>
+ <button class="link feed-link" onclick={() => goto('debts')}>Ver deudas</button>
+ </div>
+
+ {:else if item.type === 'debt_payment'}
+ <div class="mini-card">
+ <strong>Abono de {money(item.amount)}</strong>
+ <span class="sub">
+ {item.debtor_name} → {item.lender_name}{#if item.title} · {item.title}{/if}
+ </span>
+ <button class="link feed-link" onclick={() => goto('debts')}>Ver deudas</button>
+ </div>
+
  {:else if item.type === 'list_item'}
  <div class="mini-card">
  <strong>{item.text}</strong>

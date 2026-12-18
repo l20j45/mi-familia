@@ -7,6 +7,9 @@ from sqlmodel import select
 from app.deps import CurrentMember, SessionDep
 from app.models import (
     ActivityComment,
+    Debt,
+    DebtPayment,
+    DebtPerson,
     Event,
     Expense,
     ListItem,
@@ -97,6 +100,77 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
             "member_name": full_name(member) if member else None,
             "member_color": member.color if member else "#94a3b8",
             "created_at": _iso(x.created_at),
+        })
+
+    people = {p.id: p for p in session.exec(select(DebtPerson)).all()}
+
+    def party_name(member_id: int | None, person_id: int | None) -> str:
+        if member_id and member_id in members:
+            return full_name(members[member_id])
+        if person_id and person_id in people:
+            return people[person_id].name
+        return "?"
+
+    def party_color(member_id: int | None) -> str:
+        member = members.get(member_id) if member_id else None
+        return member.color if member else "#64748b"
+
+    paid_by_debt: dict[int, float] = {}
+    for pay in session.exec(select(DebtPayment)).all():
+        paid_by_debt[pay.debt_id] = round(
+            paid_by_debt.get(pay.debt_id, 0) + pay.amount, 2
+        )
+
+    debt_rows = session.exec(select(Debt).order_by(Debt.id.desc()).limit(limit)).all()
+    debts_by_id = {d.id: d for d in debt_rows}
+    for d in debt_rows:
+        paid = round(paid_by_debt.get(d.id, 0), 2)
+        remaining = 0.0 if d.settled else round(max(0.0, d.amount - paid), 2)
+        lender_name = party_name(d.lender_id, d.lender_person_id)
+        debtor_name = party_name(d.debtor_id, d.debtor_person_id)
+        items.append({
+            "type": "debt",
+            "id": f"debt-{d.id}",
+            "debt_id": d.id,
+            "title": d.description or f"{debtor_name} → {lender_name}",
+            "debtor_name": debtor_name,
+            "lender_name": lender_name,
+            "debtor_color": party_color(d.debtor_id),
+            "lender_color": party_color(d.lender_id),
+            "amount": round(d.amount, 2),
+            "paid": d.amount if d.settled else paid,
+            "remaining": remaining,
+            "kind": d.kind,
+            "settled": d.settled,
+            "due_date": d.due_date.isoformat() if d.due_date else None,
+            "member_id": d.created_by,
+            **actor(d.created_by),
+            "created_at": _iso(d.created_at),
+        })
+
+    for pay in session.exec(
+        select(DebtPayment).order_by(DebtPayment.id.desc()).limit(limit)
+    ).all():
+        d = debts_by_id.get(pay.debt_id) or session.get(Debt, pay.debt_id)
+        if d is None:
+            continue
+        lender_name = party_name(d.lender_id, d.lender_person_id)
+        debtor_name = party_name(d.debtor_id, d.debtor_person_id)
+        items.append({
+            "type": "debt_payment",
+            "id": f"debtpayment-{pay.id}",
+            "debt_id": d.id,
+            "payment_id": pay.id,
+            "title": d.description or f"{debtor_name} → {lender_name}",
+            "debtor_name": debtor_name,
+            "lender_name": lender_name,
+            "debtor_color": party_color(d.debtor_id),
+            "lender_color": party_color(d.lender_id),
+            "amount": round(pay.amount, 2),
+            "day": pay.day.isoformat(),
+            "member_id": pay.created_by,
+            **actor(pay.created_by),
+            "created_at": _iso(pay.created_at),
         })
 
     # Lists: created lists and item added/done events

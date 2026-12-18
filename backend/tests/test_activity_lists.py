@@ -154,3 +154,42 @@ def test_activity_feed_excludes_chat_messages(client, admin, member):
     ).status_code == 200
     feed = client.get("/api/activity?limit=100", headers=admin).json()
     assert all(x["type"] != "message" for x in feed)
+
+
+def test_activity_debts_and_payments(client, admin):
+    person = client.post(
+        "/api/debts/people", headers=admin, json={"name": "Juan Pérez"}
+    ).json()
+    debt = client.post(
+        "/api/debts",
+        headers=admin,
+        json={
+            "lender_id": 1,
+            "debtor_person_id": person["id"],
+            "amount": 500,
+            "description": "Préstamo moto",
+            "kind": "prestamo",
+        },
+    ).json()
+    assert client.post(
+        f"/api/debts/{debt['id']}/payments",
+        headers=admin,
+        json={"amount": 100},
+    ).status_code == 200
+
+    feed = client.get("/api/activity?limit=100", headers=admin).json()
+    debt_item = next(x for x in feed if x["id"] == f"debt-{debt['id']}")
+    assert debt_item["type"] == "debt"
+    assert debt_item["title"] == "Préstamo moto"
+    assert debt_item["debtor_name"] == "Juan Pérez"
+    assert debt_item["remaining"] == 400
+    assert debt_item["member_name"] == "Admin"
+
+    payment = next(
+        x
+        for x in feed
+        if x["type"] == "debt_payment" and x["debt_id"] == debt["id"]
+    )
+    assert payment["amount"] == 100
+    assert payment["debtor_name"] == "Juan Pérez"
+    assert payment["member_name"] == "Admin"
