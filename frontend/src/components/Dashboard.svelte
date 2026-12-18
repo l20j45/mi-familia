@@ -70,8 +70,18 @@
  let calendarItem = $state(null); // actividad que se convertirá en evento
  let calendarToast = $state('');
  let calendarTimer = null;
+ let resultTimer = null;
 
- onDestroy(() => clearTimeout(calendarTimer));
+ onDestroy(() => {
+ clearTimeout(calendarTimer);
+ clearTimeout(resultTimer);
+ });
+
+ function flashResult(message) {
+ clearTimeout(resultTimer);
+ intentResult = message;
+ resultTimer = setTimeout(() => (intentResult = ''), 5000);
+ }
 
  const intent = $derived(parseIntent(draft));
 
@@ -79,9 +89,9 @@
  if (!intent || intentBusy) return;
  intentBusy = true;
  try {
- intentResult = await executeIntent(intent, draft, lists, members, { events, goto });
+ const message = await executeIntent(intent, draft, lists, members, { events, goto });
  draft = '';
- setTimeout(() => (intentResult = ''), 5000);
+ flashResult(message);
  } catch (err) {
  alert(err.message);
  } finally {
@@ -94,24 +104,10 @@
  if (!t) return;
  draft = '';
  posting = true;
- // Optimista: la publicación aparece ya en el muro
- const tmp = {
- id: tempId('feed'),
- type: 'message',
- text: t,
- member_id: session.member.id,
- member_name: session.member.name,
- member_color: session.member.color,
- member_avatar: session.member.avatar ?? '',
- created_at: new Date().toISOString(),
- comments: [],
- };
- feed = [tmp, ...feed];
  try {
- const saved = await api.post('/api/chat', { text: t });
- feed = feed.map((f) => (f.id === tmp.id ? {...f, id: `msg-${saved.id}` } : f));
+ await api.post('/api/chat', { text: t });
+ flashResult('Mensaje enviado al chat');
  } catch (err) {
- feed = feed.filter((f) => f.id !== tmp.id);
  draft = t;
  alert(err.message);
  } finally {
@@ -143,7 +139,8 @@
 
  async function loadFeed() {
  try {
- feed = await api.get('/api/activity?limit=40');
+ const data = await api.get('/api/activity?limit=40');
+ feed = data.filter((item) => item.type !== 'message');
  } catch { /* 401 handled globally */ }
  }
 
@@ -254,8 +251,7 @@
 
  function calendarPresetFor(item) {
  let title = '';
- if (item.type === 'message') title = item.text ?? '';
- else if (item.type === 'photo') title = item.caption || `Foto de ${item.member_name || 'la familia'}`;
+ if (item.type === 'photo') title = item.caption || `Foto de ${item.member_name || 'la familia'}`;
  else if (item.type === 'list_item') title = item.text ?? '';
  else if (item.type === 'list_created') title = item.list_name ?? '';
  else if (item.type === 'pantry') title = item.name ?? '';
@@ -557,7 +553,8 @@
  let appointmentsUpcoming = $state([]);
  let menuToday = $state([]);
  let pantrySoon = $state([]);
- let debtBalances = $state([]);
+ let pendingDebts = $state([]);
+ let debtTotal = $state(0);
  let recentPhotos = $state([]);
 
  const todos = $derived(
@@ -592,14 +589,26 @@
 .slice(0, 6);
  })
 .catch(() => {});
- // deudas activas
- api.get('/api/debts')
-.then((r) => (debtBalances = r.balances ?? []))
-.catch(() => {});
  // últimas fotos
  api.get('/api/gallery?limit=6')
 .then((photos) => (recentPhotos = photos.filter((p) => p.thumb || p.url).slice(0, 6)))
 .catch(() => {});
+ });
+
+ async function loadDebts() {
+ try {
+ const r = await api.get('/api/debts');
+ pendingDebts = (r.debts ?? []).filter((d) => !d.settled && Number(d.remaining) > 0);
+ debtTotal = r.summary?.pending_total ?? 0;
+ } catch { /* 401 handled globally */ }
+ }
+
+ $effect(() => {
+ loadDebts();
+ const off = on('*', (m) => {
+ if (m.type.startsWith('debt.')) loadDebts();
+ });
+ return off;
  });
 
  const mealLabels = { breakfast: '', lunch: '', dinner: '' };
@@ -628,7 +637,7 @@
  <span class="avatar" style={`background:${session.member.color}`}>
  {initials(session.member.name)}
  </span>
- <input type="text" placeholder="Escribe un mensaje" aria-label="Escribe un mensaje" bind:value={draft} maxlength="2000" />
+ <input type="text" placeholder="Escribe un mensaje o una orden" aria-label="Escribe un mensaje o una orden" bind:value={draft} maxlength="2000" />
  <button
  type="button"
  class="mic"
@@ -639,7 +648,7 @@
  >
  {#if transcribing}<Loader2 size={16} strokeWidth={1.5} class="spin" />{:else if recording}<Square size={14} strokeWidth={1.5} />{:else}<Mic size={16} strokeWidth={1.5} />{/if}
  </button>
- <button class="primary pub" type="submit" disabled={posting || !draft.trim()}><Icon name="send" size={15} /><span class="pub-label">Publicar</span></button>
+ <button class="primary pub" type="submit" disabled={posting || !draft.trim()}><Icon name="send" size={15} /><span class="pub-label">Enviar</span></button>
  </form>
 
  {#if !recording && !transcribing && intent}
@@ -650,7 +659,7 @@
  <button class="primary sm" onclick={runIntent} disabled={intentBusy}>
  {intentBusy ? 'Creando…': 'Crear'}
  </button>
- <button class="ghost sm" onclick={publishText} disabled={posting}>Solo publicar</button>
+ <button class="ghost sm" onclick={publishText} disabled={posting}>Enviar al chat</button>
  </div>
  </div>
  {/if}
@@ -700,10 +709,7 @@
  </div>
 
  <div class="body">
- {#if item.type === 'message'}
- <p class="msg">{item.text}</p>
-
- {:else if item.type === 'photo'}
+ {#if item.type === 'photo'}
  {#if item.caption}<p class="msg">{item.caption}</p>{/if}
  {#if item.is_video}
  <video src={item.url} controls preload="metadata" class="media"></video>
@@ -1104,21 +1110,24 @@
  </section>
  {/if}
  {:else if id === 'debts'}
- {#if debtBalances.length}
+ {#if pendingDebts.length}
  <section class="card">
  <header>
  <h2>Deudas</h2>
  <button class="link" onclick={() => goto('debts')}>Detalles</button>
  </header>
- {#each debtBalances as b (b.member_id)}
+ {#each pendingDebts.slice(0, 5) as d (d.id)}
  <div class="row">
- <span class="dot" style={`background:${b.color}`}></span>
- <span class="text">{b.name}</span>
- <small class="muted" style={b.amount > 0 ? 'color:#22c55e': 'color:#ef4444'}>
- {money(Math.abs(b.amount))} {b.amount > 0 ? 'a favor': 'en deuda'}
+ <span class="dot" style={`background:${d.debtor_color}`}></span>
+ <span class="text">{d.debtor_name} → {d.lender_name}</span>
+ <small class="muted" style={d.overdue ? 'color:#ef4444' : ''}>
+ {money(d.remaining)}
  </small>
  </div>
  {/each}
+ {#if pendingDebts.length > 5}
+ <p class="more">…y {pendingDebts.length - 5} más · total {money(debtTotal)}</p>
+ {/if}
  </section>
  {/if}
  {:else if id === 'photos'}

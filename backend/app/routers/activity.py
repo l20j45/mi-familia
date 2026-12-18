@@ -11,7 +11,6 @@ from app.models import (
     Expense,
     ListItem,
     Member,
-    Message,
     PantryItem,
     Photo,
     Recipe,
@@ -59,16 +58,6 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
 
     def actor(member_id: int | None) -> dict:
         return _fields(members.get(member_id) if member_id else None)
-
-    for m in session.exec(select(Message).order_by(Message.id.desc()).limit(limit)).all():
-        items.append({
-            "type": "message",
-            "id": f"msg-{m.id}",
-            "text": m.text,
-            "member_id": m.member_id,
-            **actor(m.member_id),
-            "created_at": _iso(m.created_at),
-        })
 
     for p in session.exec(select(Photo).order_by(Photo.id.desc()).limit(limit)).all():
         ext = p.filename.rsplit(".", 1)[-1].lower()

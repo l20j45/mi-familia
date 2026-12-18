@@ -141,3 +141,16 @@ def test_activity_limit(client, admin):
         ).status_code == 200
     feed = client.get("/api/activity?limit=3", headers=admin).json()
     assert len(feed) <= 3
+
+
+def test_activity_feed_excludes_chat_messages(client, admin, member):
+    assert client.post(
+        "/api/chat", headers=admin, json={"text": "Hola familia"}
+    ).status_code == 200
+    assert client.post(
+        "/api/chat",
+        headers=admin,
+        json={"text": "Mensaje privado", "to_id": member["id"]},
+    ).status_code == 200
+    feed = client.get("/api/activity?limit=100", headers=admin).json()
+    assert all(x["type"] != "message" for x in feed)
