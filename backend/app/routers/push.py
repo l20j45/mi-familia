@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from sqlmodel import select
 
 from app.database import DATA_DIR, get_session
 from app.deps import CurrentMember, SessionDep
-from app.models import FcmToken, PushSubscription
+from app.models import FcmToken, NotifyMute, PushSubscription
 from app.security import decode_token
 from app.ws import manager
 
@@ -158,7 +159,9 @@ def _fcm_access_token(creds: dict) -> str | None:
         return None
 
 
-def _send_fcm(member_ids: list[int], title: str, body: str) -> bool:
+def _send_fcm(
+    member_ids: list[int], title: str, body: str, area: str = "", route: str = "dashboard"
+) -> bool:
     """Envía la notificación a los dispositivos Android registrados por FCM."""
     creds = _load_fcm_credentials()
     if not creds:
@@ -181,7 +184,12 @@ def _send_fcm(member_ids: list[int], title: str, body: str) -> bool:
         payload = {
             "message": {
                 "token": token,
-                "data": {"title": str(title), "body": str(body)},
+                "data": {
+                    "title": str(title),
+                    "body": str(body),
+                    "area": str(area),
+                    "route": str(route),
+                },
                 "android": {"priority": "HIGH"},
             }
         }
@@ -202,10 +210,41 @@ def _send_fcm(member_ids: list[int], title: str, body: str) -> bool:
     return True
 
 
-def notify(member_ids: list[int], title: str, body: str) -> None:
-    """Best-effort Web Push to the given members' devices."""
-    if not member_ids:
-        return
+# Tipos de aviso: clave → (nombre en Ajustes, pantalla de la app a la que lleva)
+AREAS: dict[str, tuple[str, str]] = {
+    "chat": ("Mensajes del chat", "chat"),
+    "lists": ("Listas", "lists"),
+    "budget": ("Gastos", "budget"),
+    "calendar": ("Eventos del calendario", "calendar"),
+    "gallery": ("Fotos", "gallery"),
+    "casa": ("Registro del hogar", "casa"),
+    "salud": ("Citas médicas", "salud"),
+    "reminders": ("Vencimientos y recordatorios", "dashboard"),
+}
+PRESENCE_TTL = 60  # segundos sin latido → ya no cuenta como "viendo la pantalla"
+_PRESENCE: dict[int, tuple[str, float]] = {}
+
+
+def _suppressed(member_id: int, area: str | None) -> bool:
+    """El miembro está mirando ahora mismo esa pantalla: el cambio ya se ve en vivo."""
+    if not area:
+        return False
+    entry = _PRESENCE.get(member_id)
+    return bool(entry and entry[0] == area and time.time() - entry[1] < PRESENCE_TTL)
+
+
+def _muted_members(member_ids: list[int], area: str) -> set[int]:
+    with next(get_session()) as session:
+        rows = session.exec(
+            select(NotifyMute.member_id).where(
+                NotifyMute.area == area,
+                NotifyMute.member_id.in_(member_ids),  # type: ignore[attr-defined]
+            )
+        ).all()
+    return set(rows)
+
+
+def _send_webpush(member_ids: list[int], title: str, body: str) -> None:
     vapid = _load_vapid()
     with next(get_session()) as session:
         subs = session.exec(select(PushSubscription)).all()
@@ -230,21 +269,46 @@ def notify(member_ids: list[int], title: str, body: str) -> None:
                 if status in (404, 410):
                     session.delete(sub)
                     session.commit()
-    # Aviso para la app Android nativa (conexión WebSocket en primer plano)
-    manager.notify_members(member_ids, title, body)
-    # Push nativo por Firebase Cloud Messaging si hay cuenta de servicio
+
+
+def _deliver(member_ids: list[int], title: str, body: str, area: str, route: str) -> None:
+    """Envío real (lento): corre en segundo plano para no bloquear la petición."""
     try:
-        _send_fcm(member_ids, title, body)
+        _send_webpush(member_ids, title, body)
+    except Exception:
+        pass
+    manager.notify_members(member_ids, title, body, {"area": area, "route": route})
+    try:
+        _send_fcm(member_ids, title, body, area, route)
     except Exception:
         pass
 
 
-def notify_all_except(except_member_id: int, title: str, body: str) -> None:
+def notify(member_ids: list[int], title: str, body: str, area: str | None = None) -> None:
+    """Avisa a los miembros indicados, respetando sus silencios y la pantalla que ven."""
+    ids = list(dict.fromkeys(int(i) for i in member_ids if i is not None))
+    if not ids:
+        return
+    ids = [i for i in ids if not _suppressed(i, area)]
+    if area:
+        muted = _muted_members(ids, area)
+        ids = [i for i in ids if i not in muted]
+    if not ids:
+        return
+    route = AREAS[area][1] if area in AREAS else "dashboard"
+    threading.Thread(
+        target=_deliver, args=(ids, title, body, area or "", route), daemon=True
+    ).start()
+
+
+def notify_all_except(
+    except_member_id: int, title: str, body: str, area: str | None = None
+) -> None:
     with next(get_session()) as session:
         from app.models import Member
 
         ids = [m.id for m in session.exec(select(Member)).all()]
-    notify([i for i in ids if i != except_member_id], title, body)
+    notify([i for i in ids if i != except_member_id], title, body, area)
 
 
 class SubscribeInput(BaseModel):
@@ -330,6 +394,59 @@ def unregister_fcm(
         session.delete(row)
         session.commit()
     return {"ok": True}
+
+
+class PresenceInput(BaseModel):
+    area: str = ""
+
+
+class NotifyPrefInput(BaseModel):
+    area: str
+    enabled: bool
+
+
+@router.post("/presence")
+def set_presence(body: PresenceInput, member: CurrentMember) -> dict:
+    area = (body.area or "").strip()
+    if area and area not in AREAS:
+        raise HTTPException(status_code=422, detail="Pantalla desconocida")
+    _PRESENCE[member.id] = (area, time.time())
+    return {"ok": True}
+
+
+def _prefs_payload(session, member_id: int) -> dict:
+    muted = set(
+        session.exec(select(NotifyMute.area).where(NotifyMute.member_id == member_id)).all()
+    )
+    return {
+        "areas": [
+            {"key": key, "label": label, "enabled": key not in muted}
+            for key, (label, _route) in AREAS.items()
+        ]
+    }
+
+
+@router.get("/prefs")
+def get_prefs(session: SessionDep, member: CurrentMember) -> dict:
+    return _prefs_payload(session, member.id)
+
+
+@router.put("/prefs")
+def set_prefs(body: NotifyPrefInput, session: SessionDep, member: CurrentMember) -> dict:
+    if body.area not in AREAS:
+        raise HTTPException(status_code=422, detail="Tipo de aviso desconocido")
+    rows = session.exec(
+        select(NotifyMute).where(
+            NotifyMute.member_id == member.id, NotifyMute.area == body.area
+        )
+    ).all()
+    if body.enabled:
+        for row in rows:
+            session.delete(row)
+    elif not rows:
+        session.add(NotifyMute(member_id=member.id, area=body.area))
+    session.commit()
+    return _prefs_payload(session, member.id)
 
 
 def require_token(token: str) -> int | None:

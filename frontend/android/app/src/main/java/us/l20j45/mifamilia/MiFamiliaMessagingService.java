@@ -5,7 +5,6 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
-import android.content.Intent;
 import android.os.Build;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -32,11 +31,7 @@ public class MiFamiliaMessagingService extends FirebaseMessagingService {
         if (title == null || title.isEmpty()) title = "Mi Familia";
         if (body == null) body = "";
         ensureChannel();
-        Intent intent = new Intent(this, MainActivity.class);
-        intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
-        PendingIntent pending = PendingIntent.getActivity(this, 0, intent, flags);
+        PendingIntent pending = NativePushService.openRouteIntent(this, data.get("route"));
         Notification notification = new NotificationCompat.Builder(this, NativePushService.CHANNEL_ALERTS)
                 .setSmallIcon(R.drawable.ic_stat_notify)
                 .setContentTitle(title)

@@ -131,7 +131,7 @@ async def create_event(
     data = _serialize_occurrence(event, event.start_at, session)
     await manager.broadcast("event.created", data)
     push_utils.notify_all_except(
-        member.id, "📅 Nuevo evento", f"{member.name}: {event.title}"
+        member.id, "📅 Nuevo evento", f"{member.name}: {event.title}", area="calendar"
     )
     return data
 

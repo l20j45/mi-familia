@@ -191,7 +191,7 @@ async def create_item(body: HomeInput, session: SessionDep, member: CurrentMembe
     session.refresh(item)
     data = _serialize(item, session)
     await manager.broadcast("home.created", data)
-    push_utils.notify_all_except(member.id, "🏠 Registro del hogar", item.title)
+    push_utils.notify_all_except(member.id, "🏠 Registro del hogar", item.title, area="casa")
     return data
 
 

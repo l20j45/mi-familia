@@ -32,15 +32,16 @@ class ConnectionManager:
         for ws in dead:
             self.disconnect(ws)
 
-    def notify_members(self, member_ids: list[int], title: str, body: str) -> None:
+    def notify_members(
+        self, member_ids: list[int], title: str, body: str, extra: dict | None = None
+    ) -> None:
         """Envía un aviso a las conexiones WS (app Android en primer plano)."""
         targets = sorted({int(x) for x in member_ids if x is not None})
         if not targets or self.loop is None or not self.loop.is_running():
             return
+        payload = {"targets": targets, "title": title, "body": body, **(extra or {})}
         async def _send() -> None:
-            await self.broadcast(
-                "notify", {"targets": targets, "title": title, "body": body}
-            )
+            await self.broadcast("notify", payload)
         try:
             asyncio.run_coroutine_threadsafe(_send(), self.loop)
         except Exception:

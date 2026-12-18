@@ -27,14 +27,16 @@ if [ -z "$VERSION_CODE" ] || [ -z "$VERSION_NAME" ]; then
   exit 1
 fi
 
+SHA="$(shasum -a 256 "$APK" | awk '{print $1}')"
+
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-python3 - "$TMP/app-version.json" "$VERSION_CODE" "$VERSION_NAME" "$NOTES" <<'PY'
+python3 - "$TMP/app-version.json" "$VERSION_CODE" "$VERSION_NAME" "$NOTES" "$SHA" <<'PY'
 import json, sys
-path, code, name, notes = sys.argv[1:5]
+path, code, name, notes, sha = sys.argv[1:6]
 with open(path, "w", encoding="utf-8") as f:
     json.dump(
-        {"versionCode": int(code), "versionName": name, "notes": notes},
+        {"versionCode": int(code), "versionName": name, "notes": notes, "sha256": sha},
         f,
         ensure_ascii=False,
         indent=2,
@@ -55,6 +57,5 @@ docker cp /tmp/app-release.apk mi-familia-frontend-1:/usr/share/nginx/html/mi-fa
 rm -f /tmp/app-release.apk /tmp/app-version.json
 "
 
-SHA="$(shasum -a 256 "$APK" | awk '{print $1}')"
 echo "Publicada. SHA-256: $SHA"
 echo "Comprueba: curl -s https://familia.l20j45.us/api/app/version"

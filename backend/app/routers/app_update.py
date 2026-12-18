@@ -31,6 +31,7 @@ def app_version() -> dict:
         "versionCode": int(data.get("versionCode") or 0),
         "versionName": str(data.get("versionName") or ""),
         "notes": str(data.get("notes") or ""),
+        "sha256": str(data.get("sha256") or "").lower(),
         "apkAvailable": APK_FILE.exists(),
         "downloadUrl": "/api/app/apk",
     }

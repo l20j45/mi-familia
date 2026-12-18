@@ -149,7 +149,7 @@ async def create_expense(
     data = _serialize(exp, session)
     await manager.broadcast("expense.created", data)
     push_utils.notify_all_except(
-        member.id, "💰 Nuevo gasto", f"{member.name}: {exp.title} ({exp.amount:.2f})"
+        member.id, "💰 Nuevo gasto", f"{member.name}: {exp.title} ({exp.amount:.2f})", area="budget"
     )
     return data
 

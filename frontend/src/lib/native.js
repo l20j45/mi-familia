@@ -62,6 +62,30 @@ export function getCurrentPositionCompat(success, error, options = {}) {
   navigator.geolocation.getCurrentPosition(success, error, options);
 }
 
+// ---------- Enrutado desde avisos (mifamilia://open/<pantalla>) ----------
+
+function routeFromUrl(url) {
+  const m = /^mifamilia:\/\/open\/([a-z]+)/i.exec(String(url ?? ''));
+  return m ? m[1].toLowerCase() : '';
+}
+
+/** Llama a onRoute con la pantalla indicada por un aviso tocado (en frío o en caliente). */
+export async function initNativeRouting(onRoute) {
+  if (!isNativeApp()) return;
+  try {
+    const { App } = await import('@capacitor/app');
+    App.addListener('appUrlOpen', (event) => {
+      const route = routeFromUrl(event?.url);
+      if (route) onRoute(route);
+    });
+    const launch = await App.getLaunchUrl();
+    const route = routeFromUrl(launch?.url);
+    if (route) onRoute(route);
+  } catch {
+    /* sin plugin nativo */
+  }
+}
+
 // ---------- Notificaciones nativas ----------
 // Dos modos:
 //   'fcm'  → Firebase Cloud Messaging (sin servicio propio; requiere google-services.json)
@@ -236,5 +260,6 @@ export async function installNativeUpdate(meta) {
     const base = getServerBase();
     url = base ? `${base}${url.startsWith('/') ? '' : '/'}${url}` : url;
   }
-  return await AppUpdater.downloadAndInstall({ url });
+  if (!meta?.sha256) throw new Error('El servidor no publicó la huella de la actualización.');
+  return await AppUpdater.downloadAndInstall({ url, sha256: meta.sha256 });
 }

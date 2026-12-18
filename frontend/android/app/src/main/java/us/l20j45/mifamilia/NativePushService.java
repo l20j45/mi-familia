@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -112,6 +113,18 @@ public class NativePushService extends Service {
                 .setCategory(NotificationCompat.CATEGORY_SERVICE)
                 .setContentIntent(openAppIntent())
                 .build();
+    }
+
+    /** Abre la app en la pantalla indicada (mifamilia://open/<ruta>) al tocar un aviso. */
+    public static PendingIntent openRouteIntent(Context context, String route) {
+        String safe = (route != null && route.matches("[a-z]+")) ? route : "dashboard";
+        Intent intent = new Intent(context, MainActivity.class);
+        intent.setAction(Intent.ACTION_VIEW);
+        intent.setData(Uri.parse("mifamilia://open/" + safe));
+        intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getActivity(context, safe.hashCode(), intent, flags);
     }
 
     private PendingIntent openAppIntent() {
@@ -236,13 +249,14 @@ public class NativePushService extends Service {
             if (!mine) return;
             String title = payload.optString("title", "Mi Familia");
             String body = payload.optString("body", "");
-            showAlert(title, body);
+            String route = payload.optString("route", "dashboard");
+            showAlert(title, body, route);
         } catch (Exception ignored) {
             // mensaje irrelevante o malformado
         }
     }
 
-    private void showAlert(String title, String body) {
+    private void showAlert(String title, String body, String route) {
         Notification notification = new NotificationCompat.Builder(this, CHANNEL_ALERTS)
                 .setSmallIcon(R.drawable.ic_stat_notify)
                 .setContentTitle(title)
@@ -252,7 +266,7 @@ public class NativePushService extends Service {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
-                .setContentIntent(openAppIntent())
+                .setContentIntent(openRouteIntent(this, route))
                 .build();
         try {
             NotificationManagerCompat.from(this).notify(nextNotificationId++, notification);

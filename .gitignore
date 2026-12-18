@@ -24,3 +24,6 @@ Thumbs.db
 
 # Logs locales
 dev-log.txt
+
+# Configuración MCP local de cada equipo (Graphicle)
+.mcp.json

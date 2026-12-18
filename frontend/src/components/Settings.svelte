@@ -48,6 +48,8 @@
  let updateInfo = $state(null);
  let updateMsg = $state('');
  let updateErr = $state('');
+ let notifyPrefs = $state([]);
+ let notifyErr = $state('');
 
  onMount(async () => {
   const info = await getNativeAppInfo();
@@ -55,7 +57,26 @@
    appVersion = info.version;
    appBuild = info.build;
   }
+  try {
+   const data = await api.get('/api/push/prefs');
+   notifyPrefs = data.areas ?? [];
+  } catch {
+   /* sin preferencias: se muestran todos activos */
+  }
  });
+
+ async function togglePref(area, enabled) {
+  const before = notifyPrefs;
+  notifyErr = '';
+  notifyPrefs = notifyPrefs.map((p) => (p.key === area ? { ...p, enabled } : p));
+  try {
+   const data = await api.put('/api/push/prefs', { area, enabled });
+   notifyPrefs = data.areas ?? notifyPrefs;
+  } catch (err) {
+   notifyPrefs = before;
+   notifyErr = err?.message ?? String(err);
+  }
+ }
 
  async function checkUpdate() {
   if (updateBusy) return;
@@ -489,6 +510,23 @@
  <p class="hint">Se activan por dispositivo: repite el paso en cada móvil y PC.</p>
  </div>
  {/if}
+ <div class="card">
+ <h3>Avisos que recibo</h3>
+ <p class="hint">
+ Desmarca lo que no quieras recibir. No te avisamos de una sección que ya estás viendo.
+ </p>
+ {#each notifyPrefs as pref (pref.key)}
+ <label class="reg-toggle">
+ <input
+ type="checkbox"
+ checked={pref.enabled}
+ onchange={(e) => togglePref(pref.key, e.currentTarget.checked)}
+ />
+ {pref.label}
+ </label>
+ {/each}
+ {#if notifyErr}<p class="error">{notifyErr}</p>{/if}
+ </div>
 </div>
 
 <style>

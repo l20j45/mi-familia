@@ -282,7 +282,7 @@ async def upload_photo(
     data = _serialize(photo, session)
     await manager.broadcast("photo.created", data)
     push_utils.notify_all_except(
-        member.id, "📸 Nueva foto", caption.strip() or f"{member.name} subió una foto"
+        member.id, "📸 Nueva foto", caption.strip() or f"{member.name} subió una foto", area="gallery"
     )
     return data
 

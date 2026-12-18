@@ -12,8 +12,10 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.security.MessageDigest;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -43,6 +45,12 @@ public class AppUpdaterPlugin extends Plugin {
                 return;
             }
         }
+        String shaInput = call.getString("sha256", "");
+        final String expectedSha = shaInput == null ? "" : shaInput.trim().toLowerCase();
+        if (expectedSha.isEmpty()) {
+            call.reject("El servidor no publicó la huella de la actualización");
+            return;
+        }
         final String finalUrl = url.trim();
         new Thread(() -> {
             File apkFile = null;
@@ -65,6 +73,11 @@ public class AppUpdaterPlugin extends Plugin {
                         out.write(buffer, 0, read);
                     }
                     out.flush();
+                }
+                String actualSha = sha256Hex(apkFile);
+                if (!actualSha.equals(expectedSha)) {
+                    apkFile.delete();
+                    throw new Exception("la descarga no coincide con la huella publicada");
                 }
                 final File downloaded = apkFile;
                 getActivity().runOnUiThread(() -> {
@@ -90,5 +103,21 @@ public class AppUpdaterPlugin extends Plugin {
                 call.reject("No se pudo descargar la actualización: " + e.getMessage());
             }
         }).start();
+    }
+
+    private static String sha256Hex(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (FileInputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[16 * 1024];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                digest.update(buffer, 0, read);
+            }
+        }
+        StringBuilder hex = new StringBuilder();
+        for (byte b : digest.digest()) {
+            hex.append(String.format("%02x", b));
+        }
+        return hex.toString();
     }
 }

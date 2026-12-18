@@ -34,7 +34,8 @@
  import Login from './components/Login.svelte';
  import ServerSetup from './components/ServerSetup.svelte';
  import { isNativeApp, getServerBase } from './lib/server.js';
- import { syncNativePush } from './lib/native.js';
+ import { syncNativePush, initNativeRouting } from './lib/native.js';
+ import { presenceArea, sendPresence } from './lib/presence.js';
 
  const HASH_VIEWS = new Set(['dashboard','calendar','schedule','map','lists','meals','games','chat','gallery','budget','debts','pantry','casa','maintenance','salud','documents','contacts','family','kiosk','settings']);
  function initialView() {
@@ -56,6 +57,8 @@
  }
  let serverSetup = $state(initialServerSetup());
  let view = $state(initialView());
+ let pendingRoute = $state(null);
+ if (isNativeApp()) initNativeRouting((route) => (pendingRoute = route));
  let searchOpen = $state(false);
  let casaCategory = $state(null); // {cat, n} when arriving from a Casa submenu
  let listKind = $state(null); // 'shopping' | 'todo' from the Lists submenu
@@ -338,6 +341,28 @@
  initOutbox();
  }
  return () => disconnectWS();
+ });
+
+ // Aviso tocado: abre su pantalla (si todavía no hay sesión, espera al login).
+ $effect(() => {
+ if (!session.token || !pendingRoute) return;
+ const route = pendingRoute;
+ pendingRoute = null;
+ if (HASH_VIEWS.has(route)) switchView(route);
+ });
+
+ // Latido de pantalla actual para no avisar de lo que ya se está viendo.
+ $effect(() => {
+ if (!session.token) return;
+ const area = presenceArea(view);
+ const beat = () => sendPresence(document.visibilityState === 'visible' ? area : '');
+ beat();
+ const timer = setInterval(beat, 30_000);
+ document.addEventListener('visibilitychange', beat);
+ return () => {
+ clearInterval(timer);
+ document.removeEventListener('visibilitychange', beat);
+ };
  });
 
  // Notificaciones nativas autohospedadas: mantiene el servicio al día con la sesión.

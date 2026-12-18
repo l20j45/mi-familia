@@ -230,7 +230,7 @@ async def add_item(
     if lst.kind == "shopping":
         try:
             push_utils.notify_all_except(
-                member.id, lst.name, f"{member.name} añadió: {item.text}"
+                member.id, lst.name, f"{member.name} añadió: {item.text}", area="lists"
             )
         except Exception:  # el aviso es best-effort: nunca rompe la petición
             pass

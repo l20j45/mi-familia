@@ -76,10 +76,10 @@ async def send_message(
     data = _serialize(msg, session)
     await manager.broadcast("message.created", data)
     if body.to_id is not None:
-        push_utils.notify([body.to_id], "💬 Mensaje directo", f"{member.name}: {text[:80]}")
+        push_utils.notify([body.to_id], "💬 Mensaje directo", f"{member.name}: {text[:80]}", area="chat")
     else:
         push_utils.notify_all_except(
-            member.id, "💬 Nuevo mensaje", f"{member.name}: {text[:80]}"
+            member.id, "💬 Nuevo mensaje", f"{member.name}: {text[:80]}", area="chat"
         )
     return data
 

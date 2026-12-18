@@ -73,7 +73,9 @@ def test_send_fcm_payload_and_invalid_token_cleanup(client, admin, monkeypatch):
     assert calls[0]["url"] == "https://fcm.googleapis.com/v1/projects/proyecto/messages:send"
     assert calls[0]["headers"]["Authorization"] == "Bearer access-123"
     sent = calls[0]["json"]["message"]
-    assert sent["data"] == {"title": "Nuevo mensaje", "body": "Hola familia"}
+    assert sent["data"]["title"] == "Nuevo mensaje"
+    assert sent["data"]["body"] == "Hola familia"
+    assert sent["data"]["route"] == "dashboard"
     assert sent["android"]["priority"] == "HIGH"
 
     with Session(database.engine) as session:

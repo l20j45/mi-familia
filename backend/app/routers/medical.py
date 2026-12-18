@@ -253,6 +253,7 @@ async def create_appointment(
     push_utils.notify_all_except(
         member.id, "🩺 Nueva cita médica",
         f"{data['member_name']}: {appt.title} — {appt.at:%d/%m %H:%M}",
+        area="salud",
     )
     return data
 

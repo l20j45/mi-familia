@@ -101,6 +101,7 @@ def _check_idle_shopping(session, today: date) -> int:
             lst.name or "Lista de la compra",
             f"La lista de la compra lleva {idle} días sin moverse "
             f"({len(pending)} pendientes)",
+            area="reminders",
         )
         sent += 1
     if sent:
@@ -132,7 +133,7 @@ def check_reminders() -> dict:
             if item.provider:
                 body = f"{body} · {item.provider}"
             push_utils.notify(
-                everyone, f"Vence {_when_text(left)}", body
+                everyone, f"Vence {_when_text(left)}", body, area="reminders"
             )
             _mark(session, key)
             sent += 1
@@ -152,7 +153,7 @@ def check_reminders() -> dict:
             if appt.place:
                 body = f"{body} · {appt.place}"
             push_utils.notify(
-                [appt.member_id], f"Cita médica {_when_text(left)}", body
+                [appt.member_id], f"Cita médica {_when_text(left)}", body, area="reminders"
             )
             _mark(session, key)
             sent += 1

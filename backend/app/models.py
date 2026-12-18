@@ -37,6 +37,14 @@ class PushSubscription(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class NotifyMute(SQLModel, table=True):
+    """Tipo de aviso silenciado por un miembro (ausencia de fila = activo)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    member_id: int = Field(foreign_key="member.id", index=True)
+    area: str = Field(index=True)
+
+
 class FcmToken(SQLModel, table=True):
     """Token de Firebase Cloud Messaging (app Android nativa)."""
 

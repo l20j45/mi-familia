@@ -10,7 +10,9 @@ def test_app_version_and_apk(client, admin):
     version_file = app_update.VERSION_FILE
     apk_file = app_update.APK_FILE
     version_file.write_text(
-        json.dumps({"versionCode": 5, "versionName": "1.4.0", "notes": "Novedades"})
+        json.dumps(
+            {"versionCode": 5, "versionName": "1.4.0", "notes": "Novedades", "sha256": "ABC123"}
+        )
     )
     apk_file.write_bytes(b"PK\x03\x04fake-apk")
     try:
@@ -21,6 +23,7 @@ def test_app_version_and_apk(client, admin):
         assert data["versionCode"] == 5
         assert data["versionName"] == "1.4.0"
         assert data["notes"] == "Novedades"
+        assert data["sha256"] == "abc123"
         assert data["apkAvailable"] is True
         assert data["downloadUrl"] == "/api/app/apk"
 
