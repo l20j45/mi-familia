@@ -41,6 +41,18 @@
             android:exported="false"
             android:foregroundServiceType="remoteMessaging" />
 
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="mi_familia_alertas" />
+
+        <service
+            android:name=".MiFamiliaMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".BootReceiver"
             android:exported="true">

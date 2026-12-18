@@ -138,6 +138,7 @@ PAPRA_URL=http://192.168.50.149:1221
 PAPRA_API_KEY=ppapi_...
 PAPRA_ORG_ID=org_...
 BGG_API_TOKEN=...  # opcional: token de aplicación de BoardGameGeek (juegos de mesa)
+FIREBASE_SERVICE_ACCOUNT=/app/data/firebase-service-account.json  # opcional: push Android con Firebase
 ```
 
 ```bash
@@ -183,15 +184,28 @@ frontend/android/app/build/outputs/apk/debug/app-debug.apk` o copiándolo al
 móvil. En la app, las URLs `/api/...` y el WebSocket se reescriben al servidor
 elegido; en web normal siguen siendo del mismo origen.
 
-**Notificaciones nativas sin Firebase**: en la app Android, Ajustes →
-Notificaciones activa un servicio en primer plano que mantiene un WebSocket con
-la Pi y muestra avisos locales (mensajes, listas, gastos, eventos y
-recordatorios). El backend reenvía cada aviso por WebSocket (`push.py` →
-`ws.py`). No requiere Firebase ni instalar otra app; mientras está activo se ve
-una notificación fija de «Mi Familia conectada» y conviene quitar la optimización
-de batería para Mi Familia. La versión firmada sale con
-`pnpm android:release` (requiere `android/keystore.properties`, ignorado por
-git) y queda en `frontend/android/app/build/outputs/apk/release/app-release.apk`.
+**Notificaciones nativas**: en la app Android, Ajustes → Notificaciones permite
+dos métodos:
+- **Firebase (recomendado)**: FCM HTTP v1 sin SDK pesado en el backend (JWT
+  RS256 + `httpx`). Configuración:
+  1. Crea un proyecto en https://console.firebase.google.com y registra la app
+     Android con paquete `us.l20j45.mifamilia`.
+  2. Descarga `google-services.json` y cópialo a
+     `frontend/android/app/google-services.json` (ignorado por git); vuelve a
+     compilar con `pnpm android:release`.
+  3. En Firebase → Configuración del proyecto → Cuentas de servicio genera una
+     clave JSON y colócala en el volumen de datos del backend como
+     `/app/data/firebase-service-account.json` (o apunta
+     `FIREBASE_SERVICE_ACCOUNT` del `.env` al archivo/JSON).
+  4. En la app: Ajustes → Notificaciones → *Activar notificaciones (Firebase)*.
+- **Conexión propia (sin Firebase ni apps extra)**: servicio en primer plano
+  dentro de la app conectado al WebSocket de la Pi; muestra un aviso fijo de
+  «Mi Familia conectada» y conviene quitar la optimización de batería.
+
+El backend ya reenvía cada aviso (`push.py` → `ws.py` y FCM). La versión firmada
+sale con `pnpm android:release` (requiere `android/keystore.properties`, ignorado
+por git) y queda en
+`frontend/android/app/build/outputs/apk/release/app-release.apk`.
 
 ### Juegos de mesa
 

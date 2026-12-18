@@ -2,10 +2,11 @@
 
 import { registerPlugin } from '@capacitor/core';
 import { isNativeApp, getServerBase } from './server.js';
-import { session } from './api.svelte.js';
+import { api, session } from './api.svelte.js';
 
 const NativePush = registerPlugin('NativePush');
 const NATIVE_PUSH_KEY = 'fw_native_push';
+const PUSH_MODE_KEY = 'fw_push_mode';
 
 export async function initNative() {
   if (!isNativeApp()) return;
@@ -60,56 +61,117 @@ export function getCurrentPositionCompat(success, error, options = {}) {
   navigator.geolocation.getCurrentPosition(success, error, options);
 }
 
-// ---------- Notificaciones nativas sin Firebase ----------
-// Servicio en primer plano dentro de la propia app conectado al WebSocket del
-// servidor familiar (el backend manda eventos "notify").
+// ---------- Notificaciones nativas ----------
+// Dos modos:
+//   'fcm'  → Firebase Cloud Messaging (sin servicio propio; requiere google-services.json)
+//   'self' → servicio en primer plano dentro de la app conectado al WebSocket
+//            del servidor familiar (sin Firebase ni apps extra).
+
+export function getNativePushMode() {
+  try {
+    const mode = localStorage.getItem(PUSH_MODE_KEY);
+    if (mode === 'fcm' || mode === 'self') return mode;
+    if (localStorage.getItem(NATIVE_PUSH_KEY) === '1') return 'self';
+    return '';
+  } catch {
+    return '';
+  }
+}
 
 export function nativePushEnabled() {
+  return getNativePushMode() === 'self';
+}
+
+function setNativePushMode(mode) {
   try {
-    return localStorage.getItem(NATIVE_PUSH_KEY) === '1';
+    if (mode) localStorage.setItem(PUSH_MODE_KEY, mode);
+    else localStorage.removeItem(PUSH_MODE_KEY);
+    localStorage.setItem(NATIVE_PUSH_KEY, mode === 'self' ? '1' : '0');
   } catch {
-    return false;
+    /* sin almacenamiento */
   }
+}
+
+async function registerFcmToken() {
+  const res = await NativePush.getFcmToken();
+  const token = res?.token;
+  if (!token) throw new Error('Firebase no devolvió un token para este dispositivo.');
+  const reg = await api.post('/api/push/fcm/register', { token });
+  return { token, fcmConfigured: !!reg?.fcm_configured };
 }
 
 export async function syncNativePush() {
   if (!isNativeApp()) return { enabled: false };
-  if (!nativePushEnabled() || !session.token || !session.member) {
+  const mode = getNativePushMode();
+  if (mode === 'fcm') {
+    if (!session.token || !session.member) return { enabled: false };
     try {
-      await NativePush.stop();
-    } catch {
-      /* plugin no disponible */
+      const info = await registerFcmToken();
+      try {
+        await NativePush.stop();
+      } catch {
+        /* servicio propio no estaba activo */
+      }
+      return { enabled: true, mode: 'fcm', ...info };
+    } catch (err) {
+      return { enabled: false, mode: 'fcm', error: err?.message ?? String(err) };
     }
-    return { enabled: false };
   }
-  const base = getServerBase();
-  if (!base) return { enabled: false, error: 'Elige primero el servidor en Ajustes.' };
-  try {
-    return await NativePush.start({
-      serverUrl: base,
-      token: session.token,
-      memberId: session.member.id,
-    });
-  } catch (err) {
-    return { enabled: false, error: err?.message ?? String(err) };
+  if (mode === 'self') {
+    if (!session.token || !session.member) {
+      try {
+        await NativePush.stop();
+      } catch {
+        /* plugin no disponible */
+      }
+      return { enabled: false };
+    }
+    const base = getServerBase();
+    if (!base) return { enabled: false, error: 'Elige primero el servidor en Ajustes.' };
+    try {
+      const res = await NativePush.start({
+        serverUrl: base,
+        token: session.token,
+        memberId: session.member.id,
+      });
+      return { ...res, mode: 'self' };
+    } catch (err) {
+      return { enabled: false, mode: 'self', error: err?.message ?? String(err) };
+    }
   }
+  return { enabled: false };
 }
 
-export async function enableNativePush() {
+export async function enableFirebasePush() {
+  const info = await registerFcmToken();
+  setNativePushMode('fcm');
   try {
-    localStorage.setItem(NATIVE_PUSH_KEY, '1');
+    await NativePush.stop();
   } catch {
-    /* sin almacenamiento */
+    /* sin servicio propio */
   }
+  return { enabled: true, mode: 'fcm', ...info };
+}
+
+export async function enableSelfHostedPush() {
+  setNativePushMode('self');
   return syncNativePush();
 }
 
 export async function disableNativePush() {
-  try {
-    localStorage.setItem(NATIVE_PUSH_KEY, '0');
-  } catch {
-    /* sin almacenamiento */
+  const mode = getNativePushMode();
+  if (mode === 'fcm' && isNativeApp()) {
+    try {
+      const res = await NativePush.getFcmToken();
+      const token = res?.token;
+      if (token) {
+        await api.del(`/api/push/fcm/register?token=${encodeURIComponent(token)}`);
+      }
+    } catch {
+      /* sin configuración de Firebase: igual se limpia localmente */
+    }
   }
+  setNativePushMode('');
   if (isNativeApp()) {
     try {
       await NativePush.stop();

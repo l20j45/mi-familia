@@ -13,6 +13,7 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.google.firebase.messaging.FirebaseMessaging;
 
 /**
  * Activa/desactiva las notificaciones nativas autohospedadas (sin Firebase):
@@ -83,6 +84,43 @@ public class NativePushPlugin extends Plugin {
         ret.put("running", NativePushService.isRunning());
         ret.put("notificationsAllowed", notificationsAllowed());
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getFcmToken(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 33
+                && !notificationsAllowed()
+                && getActivity() != null) {
+            ActivityCompat.requestPermissions(
+                    getActivity(),
+                    new String[] { Manifest.permission.POST_NOTIFICATIONS },
+                    NOTIF_PERMISSION_REQUEST);
+        }
+        try {
+            FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
+                if (!task.isSuccessful()) {
+                    call.reject(
+                            "Firebase no está configurado en la app (agrega google-services.json): "
+                                    + task.getException());
+                    return;
+                }
+                String token = task.getResult();
+                if (token == null || token.isEmpty()) {
+                    call.reject("Firebase no devolvió un token");
+                    return;
+                }
+                getContext()
+                        .getSharedPreferences(NativePushService.PREFS, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString("fcm_token", token)
+                        .apply();
+                JSObject ret = new JSObject();
+                ret.put("token", token);
+                call.resolve(ret);
+            });
+        } catch (Throwable e) {
+            call.reject("Firebase no está configurado en la app (agrega google-services.json)");
+        }
     }
 
     private boolean notificationsAllowed() {

@@ -3,9 +3,10 @@
  import { on } from '../lib/realtime.js';
  import { isNativeApp, getServerBase } from '../lib/server.js';
  import {
-  enableNativePush,
+  enableFirebasePush,
+  enableSelfHostedPush,
   disableNativePush,
-  nativePushEnabled,
+  getNativePushMode,
  } from '../lib/native.js';
 
  const CURRENCIES = [
@@ -32,35 +33,65 @@
  let pushBusy = $state(false);
  const native = isNativeApp();
  let serverLabel = $state(getServerBase() || (typeof location !== 'undefined' ? location.origin : ''));
- let nativePushOn = $state(nativePushEnabled());
+ let pushMode = $state(getNativePushMode());
  let nativePushBusy = $state(false);
  let nativePushMsg = $state('');
  let nativePushErr = $state('');
 
- async function toggleNativePush() {
+ async function enableFirebase() {
  if (nativePushBusy) return;
  nativePushBusy = true;
  nativePushMsg = '';
  nativePushErr = '';
  try {
- if (nativePushOn) {
- await disableNativePush();
- nativePushOn = false;
- nativePushMsg = 'Notificaciones desactivadas.';
- } else {
- const res = await enableNativePush();
+ const res = await enableFirebasePush();
+ pushMode = 'fcm';
+ nativePushMsg = res?.fcmConfigured
+ ? 'Notificaciones activadas con Firebase en este dispositivo.'
+ : 'Token de Firebase registrado, pero falta la cuenta de servicio en el servidor (FIREBASE_SERVICE_ACCOUNT).';
+ } catch (err) {
+ pushMode = getNativePushMode();
+ nativePushErr = err?.message ?? String(err);
+ } finally {
+ nativePushBusy = false;
+ }
+ }
+
+ async function enableSelfHosted() {
+ if (nativePushBusy) return;
+ nativePushBusy = true;
+ nativePushMsg = '';
+ nativePushErr = '';
+ try {
+ const res = await enableSelfHostedPush();
  if (res?.error) {
  nativePushErr = res.error;
+ pushMode = getNativePushMode();
  } else {
- nativePushOn = true;
+ pushMode = 'self';
  nativePushMsg =
  res?.notificationsAllowed === false
  ? 'Activadas. Acepta el permiso de notificaciones de Android cuando lo pida.'
- : 'Notificaciones activadas en este dispositivo.';
- }
+ : 'Notificaciones activadas (sin Firebase) en este dispositivo.';
  }
  } catch (err) {
- nativePushErr = err.message;
+ nativePushErr = err?.message ?? String(err);
+ } finally {
+ nativePushBusy = false;
+ }
+ }
+
+ async function disablePush() {
+ if (nativePushBusy) return;
+ nativePushBusy = true;
+ nativePushMsg = '';
+ nativePushErr = '';
+ try {
+ await disableNativePush();
+ pushMode = '';
+ nativePushMsg = 'Notificaciones desactivadas.';
+ } catch (err) {
+ nativePushErr = err?.message ?? String(err);
  } finally {
  nativePushBusy = false;
  }
@@ -316,28 +347,40 @@
 
  <div class="card">
  <h3>Notificaciones</h3>
- <p class="hint">
- Avisos nativos sin Firebase ni apps extra: la app mantiene una conexión con tu
- servidor familiar mientras esté activada y muestra las notificaciones en el
- teléfono.
- </p>
- {#if nativePushOn}
- <p class="ok">Notificaciones activadas en este dispositivo</p>
- <button type="button" class="ghost" onclick={toggleNativePush} disabled={nativePushBusy}>
+ {#if pushMode === 'fcm'}
+ <p class="ok">Notificaciones activadas con Firebase en este dispositivo</p>
+ <button type="button" class="ghost" onclick={disablePush} disabled={nativePushBusy}>
  {nativePushBusy ? 'Desactivando…' : 'Desactivar notificaciones'}
  </button>
+ <p class="hint">
+ Firebase entrega los avisos aunque la app esté cerrada (requiere Google Play
+ Services). Si no llegan, revisa que el servidor tenga la cuenta de servicio de
+ Firebase configurada.
+ </p>
+ {:else if pushMode === 'self'}
+ <p class="ok">Notificaciones activadas (conexión propia, sin Firebase)</p>
+ <button type="button" class="ghost" onclick={disablePush} disabled={nativePushBusy}>
+ {nativePushBusy ? 'Desactivando…' : 'Desactivar notificaciones'}
+ </button>
+ <p class="hint">
+ La app mantiene una conexión con tu servidor y muestra un aviso fijo de «Mi
+ Familia conectada». Si Android la corta al dormir el teléfono, quita la
+ optimización de batería para Mi Familia en los ajustes del sistema.
+ </p>
  {:else}
- <button type="button" class="primary" onclick={toggleNativePush} disabled={nativePushBusy}>
- {nativePushBusy ? 'Activando…' : 'Activar notificaciones'}
+ <p class="hint">
+ Elige cómo recibir avisos en el teléfono. Los dos métodos son gratis y no
+ requieren instalar otra app.
+ </p>
+ <button type="button" class="primary" onclick={enableFirebase} disabled={nativePushBusy}>
+ {nativePushBusy ? 'Activando…' : 'Activar notificaciones (Firebase)'}
+ </button>
+ <button type="button" class="ghost" onclick={enableSelfHosted} disabled={nativePushBusy}>
+ {nativePushBusy ? 'Activando…' : 'Usar conexión propia (sin Firebase)'}
  </button>
  {/if}
  {#if nativePushMsg}<p class="ok">{nativePushMsg}</p>{/if}
  {#if nativePushErr}<p class="error">{nativePushErr}</p>{/if}
- <p class="hint">
- Mientras estén activas verás un aviso fijo de «Mi Familia conectada». Si Android
- corta la conexión al dormir el teléfono, quita la optimización de batería para
- Mi Familia en los ajustes del sistema.
- </p>
  </div>
  {/if}
 

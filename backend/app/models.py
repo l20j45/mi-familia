@@ -37,6 +37,15 @@ class PushSubscription(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class FcmToken(SQLModel, table=True):
+    """Token de Firebase Cloud Messaging (app Android nativa)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    member_id: int = Field(foreign_key="member.id", index=True)
+    token: str = Field(unique=True, index=True)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 class PantryItem(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     name: str

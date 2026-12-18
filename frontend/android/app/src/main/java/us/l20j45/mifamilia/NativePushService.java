@@ -36,7 +36,7 @@ public class NativePushService extends Service {
 
     public static final String PREFS = "native_push";
     private static final String CHANNEL_SERVICE = "mi_familia_service";
-    private static final String CHANNEL_ALERTS = "mi_familia_alertas";
+    public static final String CHANNEL_ALERTS = "mi_familia_alertas";
     private static final int SERVICE_NOTIFICATION_ID = 7400;
 
     private static volatile boolean running = false;

@@ -1,12 +1,16 @@
 import json
+import os
+import time
+from pathlib import Path
 
+import httpx
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 from sqlmodel import select
 
 from app.database import DATA_DIR, get_session
 from app.deps import CurrentMember, SessionDep
-from app.models import PushSubscription
+from app.models import FcmToken, PushSubscription
 from app.security import decode_token
 from app.ws import manager
 
@@ -44,6 +48,160 @@ def _load_vapid() -> dict:
     return _VAPID
 
 
+# ---------------------------------------------------------------------------
+# Firebase Cloud Messaging (HTTP v1) sin SDK pesado: JWT RS256 + httpx
+# ---------------------------------------------------------------------------
+
+_FCM_CREDENTIALS: dict | None = None
+_FCM_CREDENTIALS_LOADED = False
+_FCM_ACCESS_TOKEN: str | None = None
+_FCM_ACCESS_EXPIRES = 0.0
+
+
+def _fcm_path_from_env() -> Path | None:
+    raw = (os.environ.get("FIREBASE_SERVICE_ACCOUNT") or "").strip()
+    if not raw:
+        return None
+    return Path(raw)
+
+
+def _reset_fcm_cache() -> None:
+    global _FCM_CREDENTIALS, _FCM_CREDENTIALS_LOADED, _FCM_ACCESS_TOKEN, _FCM_ACCESS_EXPIRES
+    _FCM_CREDENTIALS = None
+    _FCM_CREDENTIALS_LOADED = False
+    _FCM_ACCESS_TOKEN = None
+    _FCM_ACCESS_EXPIRES = 0.0
+
+
+def _load_fcm_credentials() -> dict | None:
+    """Lee la cuenta de servicio de Firebase (env JSON/ruta o data/firebase-service-account.json)."""
+    global _FCM_CREDENTIALS, _FCM_CREDENTIALS_LOADED
+    if _FCM_CREDENTIALS_LOADED:
+        return _FCM_CREDENTIALS
+    _FCM_CREDENTIALS_LOADED = True
+    raw_env = (os.environ.get("FIREBASE_SERVICE_ACCOUNT") or "").strip()
+    data: dict | None = None
+    try:
+        if raw_env and raw_env.startswith("{"):
+            data = json.loads(raw_env)
+        else:
+            candidates: list[Path] = []
+            if raw_env:
+                candidates.append(Path(raw_env))
+            candidates.append(DATA_DIR / "firebase-service-account.json")
+            for path in candidates:
+                if path.exists() and path.is_file():
+                    data = json.loads(path.read_text())
+                    break
+    except Exception:
+        data = None
+    if not data or not data.get("client_email") or not data.get("private_key") or not data.get("project_id"):
+        _FCM_CREDENTIALS = None
+    else:
+        _FCM_CREDENTIALS = data
+    return _FCM_CREDENTIALS
+
+
+def fcm_configured() -> bool:
+    return _load_fcm_credentials() is not None
+
+
+def _b64url(raw: bytes) -> str:
+    import base64
+
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def _fcm_access_token(creds: dict) -> str | None:
+    global _FCM_ACCESS_TOKEN, _FCM_ACCESS_EXPIRES
+    now = time.time()
+    if _FCM_ACCESS_TOKEN and now < _FCM_ACCESS_EXPIRES - 60:
+        return _FCM_ACCESS_TOKEN
+    try:
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import padding
+
+        key = serialization.load_pem_private_key(creds["private_key"].encode(), password=None)
+        header = {"alg": "RS256", "typ": "JWT"}
+        claims = {
+            "iss": creds["client_email"],
+            "scope": "https://www.googleapis.com/auth/firebase.messaging",
+            "aud": creds.get("token_uri", "https://oauth2.googleapis.com/token"),
+            "iat": int(now),
+            "exp": int(now) + 3600,
+        }
+        signing_input = (
+            _b64url(json.dumps(header, separators=(",", ":")).encode())
+            + "."
+            + _b64url(json.dumps(claims, separators=(",", ":")).encode())
+        )
+        signature = key.sign(signing_input.encode(), padding.PKCS1v15(), hashes.SHA256())
+        assertion = signing_input + "." + _b64url(signature)
+        res = httpx.post(
+            creds.get("token_uri", "https://oauth2.googleapis.com/token"),
+            data={
+                "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+                "assertion": assertion,
+            },
+            timeout=8.0,
+        )
+        if res.status_code != 200:
+            return None
+        body = res.json()
+        token = body.get("access_token")
+        if not token:
+            return None
+        _FCM_ACCESS_TOKEN = token
+        _FCM_ACCESS_EXPIRES = now + float(body.get("expires_in") or 3600)
+        return token
+    except Exception:
+        return None
+
+
+def _send_fcm(member_ids: list[int], title: str, body: str) -> bool:
+    """Envía la notificación a los dispositivos Android registrados por FCM."""
+    creds = _load_fcm_credentials()
+    if not creds:
+        return False
+    with next(get_session()) as session:
+        token_rows = session.exec(
+            select(FcmToken).where(FcmToken.member_id.in_(member_ids))  # type: ignore[attr-defined]
+        ).all()
+        tokens = [row.token for row in token_rows]
+        if not tokens:
+            return True
+    access = _fcm_access_token(creds)
+    if not access:
+        return False
+    project_id = creds.get("project_id")
+    endpoint = f"https://fcm.googleapis.com/v1/projects/{project_id}/messages:send"
+    headers = {"Authorization": f"Bearer {access}"}
+    dead: list[str] = []
+    for token in tokens:
+        payload = {
+            "message": {
+                "token": token,
+                "data": {"title": str(title), "body": str(body)},
+                "android": {"priority": "HIGH"},
+            }
+        }
+        try:
+            res = httpx.post(endpoint, headers=headers, json=payload, timeout=8.0)
+            if res.status_code == 200:
+                continue
+            text = res.text or ""
+            if res.status_code == 404 or "UNREGISTERED" in text or "registration-token-not-registered" in text:
+                dead.append(token)
+        except Exception:
+            continue
+    if dead:
+        with next(get_session()) as session:
+            for row in session.exec(select(FcmToken).where(FcmToken.token.in_(dead))).all():  # type: ignore[attr-defined]
+                session.delete(row)
+            session.commit()
+    return True
+
+
 def notify(member_ids: list[int], title: str, body: str) -> None:
     """Best-effort Web Push to the given members' devices."""
     if not member_ids:
@@ -74,6 +232,11 @@ def notify(member_ids: list[int], title: str, body: str) -> None:
                     session.commit()
     # Aviso para la app Android nativa (conexión WebSocket en primer plano)
     manager.notify_members(member_ids, title, body)
+    # Push nativo por Firebase Cloud Messaging si hay cuenta de servicio
+    try:
+        _send_fcm(member_ids, title, body)
+    except Exception:
+        pass
 
 
 def notify_all_except(except_member_id: int, title: str, body: str) -> None:
@@ -122,6 +285,49 @@ def unsubscribe(session: SessionDep, _: CurrentMember, endpoint: str = Query(...
     ).first()
     if sub:
         session.delete(sub)
+        session.commit()
+    return {"ok": True}
+
+
+class FcmTokenInput(BaseModel):
+    token: str
+
+
+@router.get("/status")
+def push_status(_: CurrentMember) -> dict:
+    return {"fcm_configured": fcm_configured()}
+
+
+@router.post("/fcm/register")
+def register_fcm(
+    body: FcmTokenInput, session: SessionDep, member: CurrentMember
+) -> dict:
+    token = (body.token or "").strip()
+    if len(token) < 20 or len(token) > 4096:
+        raise HTTPException(status_code=422, detail="Token de Firebase inválido")
+    existing = session.exec(
+        select(FcmToken).where(FcmToken.token == token)
+    ).first()
+    if existing:
+        existing.member_id = member.id
+        session.add(existing)
+    else:
+        session.add(FcmToken(token=token, member_id=member.id))
+    session.commit()
+    return {"ok": True, "fcm_configured": fcm_configured()}
+
+
+@router.delete("/fcm/register")
+def unregister_fcm(
+    session: SessionDep, member: CurrentMember, token: str = Query(...)
+) -> dict:
+    row = session.exec(
+        select(FcmToken).where(
+            FcmToken.token == token, FcmToken.member_id == member.id
+        )
+    ).first()
+    if row:
+        session.delete(row)
         session.commit()
     return {"ok": True}
 
