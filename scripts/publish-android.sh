@@ -45,14 +45,15 @@ PY
 echo "Publicando Mi Familia $VERSION_NAME ($VERSION_CODE) en $HOST..."
 scp "$APK" "$TMP/app-version.json" "$HOST:/tmp/"
 
-ssh "$HOST" '
+ssh "$HOST" "
 set -e
 docker cp /tmp/app-release.apk mi-familia-backend-1:/app/data/mi-familia.apk
 docker cp /tmp/app-version.json mi-familia-backend-1:/app/data/app-version.json
 docker exec mi-familia-backend-1 chmod 644 /app/data/mi-familia.apk /app/data/app-version.json
 docker cp /tmp/app-release.apk mi-familia-frontend-1:/usr/share/nginx/html/mi-familia.apk
+docker cp /tmp/app-release.apk mi-familia-frontend-1:/usr/share/nginx/html/mi-familia-$VERSION_NAME.apk
 rm -f /tmp/app-release.apk /tmp/app-version.json
-'
+"
 
 SHA="$(shasum -a 256 "$APK" | awk '{print $1}')"
 echo "Publicada. SHA-256: $SHA"

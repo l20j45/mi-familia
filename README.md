@@ -210,7 +210,11 @@ por git) y queda en
 **Actualizaciones desde la app**: en la app Android, Ajustes → Actualizaciones
 consulta `GET /api/app/version`, descarga `GET /api/app/apk` y abre el instalador
 de Android (la primera vez pide permitir instalar apps desconocidas). La APK se
-sirve además en `https://familia.l20j45.us/mi-familia.apk`.
+sirve además en `https://familia.l20j45.us/api/app/apk` y, con la versión en el
+nombre para evitar caché del proxy, en
+`https://familia.l20j45.us/mi-familia-<versión>.apk` (p. ej.
+`mi-familia-1.4.0.apk`). El script de publicación también actualiza
+`/mi-familia.apk`, pero Cloudflare puede tardar unas horas en refrescarlo.
 
 Para publicar una versión nueva: sube `versionCode`/`versionName` en
 `frontend/android/app/build.gradle`, compila la release y ejecuta:
