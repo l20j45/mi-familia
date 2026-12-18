@@ -4,6 +4,8 @@
 // Solo se encolan escrituras JSON (las subidas con ficheros no se pueden
 // guardar en localStorage y fallan como siempre).
 
+import { apiUrl } from './server.js';
+
 const KEY = 'fw_outbox';
 const MAX = 200;
 
@@ -62,7 +64,7 @@ export async function flushOutbox() {
 
       let res;
       try {
-        res = await fetch(item.path, {
+        res = await fetch(apiUrl(item.path), {
           method: item.method,
           headers: {
             'Content-Type': 'application/json',

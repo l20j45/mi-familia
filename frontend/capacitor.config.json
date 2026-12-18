@@ -1,0 +1,12 @@
+{
+  "appId": "us.l20j45.mifamilia",
+  "appName": "Mi Familia",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}

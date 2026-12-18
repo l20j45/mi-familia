@@ -128,6 +128,13 @@
   function weekLabel(e) {
     return e.week === 'all' ? '' : `Semana ${e.week}`;
   }
+
+  // Cualquier dato raro (objeto en vez de texto) nunca debe pintarse como
+  // "[object Object]" en el horario.
+  function clean(v) {
+    if (v == null) return '';
+    return typeof v === 'object' ? '' : String(v);
+  }
 </script>
 
 <div class="schedule">
@@ -158,13 +165,13 @@
             class="block"
             style={`border-left-color:${e.member_color ?? 'var(--border-strong)'}`}
             onclick={() => { if (!isTemp(e.id)) editing = e; }}
-            title={e.notes || e.title}
+            title={clean(e.notes) || clean(e.title)}
           >
-            <span class="time">{e.start_time}{e.end_time ? `–${e.end_time}` : ''}</span>
-            <strong>{e.title}</strong>
-            {#if e.place}<small>{e.place}</small>{/if}
+            <span class="time">{clean(e.start_time)}{clean(e.end_time) ? `–${clean(e.end_time)}` : ''}</span>
+            <strong>{clean(e.title)}</strong>
+            {#if clean(e.place)}<small>{clean(e.place)}</small>{/if}
             <span class="meta">
-              {#if e.member_name}<small>{e.member_name}</small>{/if}
+              {#if clean(e.member_name)}<small>{clean(e.member_name)}</small>{/if}
               {#if e.week !== 'all'}<small class="badge">{weekLabel(e)}</small>{/if}
             </span>
           </button>

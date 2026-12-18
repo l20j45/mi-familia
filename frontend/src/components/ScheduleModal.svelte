@@ -14,14 +14,17 @@
   // Un bloque recién creado puede seguir pendiente con id temporal.
   const existing = $derived(!!entry?.id && !isTemp(entry.id));
 
-  let title = $state(entry?.title ?? '');
-  let weekday = $state(entry?.weekday ?? defaultDay);
-  let startTime = $state(entry?.start_time ?? '08:00');
-  let endTime = $state(entry?.end_time ?? '');
-  let week = $state(entry?.week ?? 'all');
+  const textOf = (v, fallback = '') =>
+    v == null ? fallback : typeof v === 'object' ? fallback : String(v);
+
+  let title = $state(textOf(entry?.title));
+  let weekday = $state(Number(entry?.weekday ?? defaultDay) || 0);
+  let startTime = $state(textOf(entry?.start_time, '08:00'));
+  let endTime = $state(textOf(entry?.end_time));
+  let week = $state(textOf(entry?.week, 'all'));
   let memberId = $state(entry?.member_id ?? '');
-  let place = $state(entry?.place ?? '');
-  let notes = $state(entry?.notes ?? '');
+  let place = $state(textOf(entry?.place));
+  let notes = $state(textOf(entry?.notes));
   let error = $state('');
 
   // Cierra al instante y entrega la fila al padre, que pinta y pide.

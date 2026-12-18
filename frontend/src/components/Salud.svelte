@@ -269,7 +269,7 @@
  }
 
  // Alta y edición de citas desde el modal: la lista cambia al instante.
- async function saveAppt(body, existing) {
+ async function saveAppt(body, existing, pendingPhotos = []) {
  error = '';
  if (existing?.id && isTemp(existing.id)) {
  error = 'Espera a que se guarde la cita.';
@@ -277,8 +277,8 @@
  }
  const who = memberOf(body.member_id);
  if (existing?.id) {
- const before = { ...existing };
- upsertAppt({ ...existing, ...body, ...who });
+ const before = { ...existing, photos: existing.photos ?? [] };
+ upsertAppt({ ...before, ...body, ...who });
  try {
  const saved = await api.patch(`/api/medical/appointments/${existing.id}`, body);
  upsertAppt(saved);
@@ -288,17 +288,42 @@
  }
  return;
  }
- const tmp = { id: tempId('appt'), ...body, ...who };
+ const tmp = { id: tempId('appt'), ...body, ...who, photos: [] };
  upsertAppt(tmp);
+ let saved;
  try {
- const saved = await api.post('/api/medical/appointments', body);
+ saved = await api.post('/api/medical/appointments', body);
  reconcile(appts, tmp.id, saved);
  refreshAppointments();
  } catch (err) {
  error = err.message;
  takeById(appts, tmp.id);
  refreshAppointments();
+ return;
  }
+ for (const p of pendingPhotos) {
+ const form = new FormData();
+ form.append('file', p.file);
+ form.append('caption', p.caption ?? '');
+ try {
+ const updated = await api.postForm(`/api/medical/appointments/${saved.id}/photos`, form);
+ upsertAppt(updated);
+ } catch (err) {
+ error = err.message || 'No se pudo subir alguna foto.';
+ }
+ }
+ }
+
+ function onApptUpdated(data) {
+ if (!data || data.id == null) return;
+ upsertAppt(data);
+ if (editingAppt?.id === data.id) editingAppt = data;
+ }
+
+ function statusLabel(status) {
+ if (status === 'done') return 'completada';
+ if (status === 'cancelled') return 'cancelada';
+ return '';
  }
 
  async function removeAppt(appt) {
@@ -381,6 +406,12 @@
  {#each upcoming as a (a.id)}
  <button class="row" onclick={() => (editingAppt = a)}>
  <span class="dot" style={`background:${a.member_color}`}></span>
+ {#if a.photos?.length}
+ <span class="thumb-wrap">
+ <img class="thumb" src={a.photos[0].url} alt={a.photos[0].caption || 'Foto de la cita'} loading="lazy" />
+ {#if a.photos.length > 1}<span class="thumb-more">+{a.photos.length - 1}</span>{/if}
+ </span>
+ {/if}
  <span class="txt">
  <strong>{a.title}</strong>
  <small class="muted">{a.member_name}{a.doctor ? ` · ${a.doctor}`: ''}{a.place ? ` · ${a.place}`: ''}</small>
@@ -398,9 +429,15 @@
  {#each past as a (a.id)}
  <button class="row muted-row" onclick={() => (editingAppt = a)}>
  <span class="dot" style={`background:${a.member_color}`}></span>
+ {#if a.photos?.length}
+ <span class="thumb-wrap">
+ <img class="thumb" src={a.photos[0].url} alt={a.photos[0].caption || 'Foto de la cita'} loading="lazy" />
+ {#if a.photos.length > 1}<span class="thumb-more">+{a.photos.length - 1}</span>{/if}
+ </span>
+ {/if}
  <span class="txt">
  <strong>{a.title}</strong>
- <small class="muted">{a.member_name}{a.status === 'cancelled' ? ' · cancelada': ''}</small>
+ <small class="muted">{a.member_name}{statusLabel(a.status) ? ` · ${statusLabel(a.status)}`: ''}</small>
  </span>
  <span class="when">{fmtWhen(a.at)}</span>
  </button>
@@ -506,6 +543,7 @@
  {members}
  onsave={saveAppt}
  onremove={removeAppt}
+ onupdated={onApptUpdated}
  onclose={() => (editingAppt = null)}
  />
 {/if}
@@ -592,6 +630,36 @@
 .when {
  white-space: nowrap;
  font-size: 0.8rem;
+ color: var(--muted);
+ }
+
+.thumb-wrap {
+ position: relative;
+ flex-shrink: 0;
+ width: 40px;
+ height: 40px;
+ }
+
+.thumb {
+ width: 40px;
+ height: 40px;
+ object-fit: cover;
+ border-radius: 8px;
+ border: 1px solid var(--border);
+ display: block;
+ background: var(--bg);
+ }
+
+.thumb-more {
+ position: absolute;
+ right: -0.3rem;
+ bottom: -0.3rem;
+ background: var(--surface);
+ border: 1px solid var(--border);
+ border-radius: 999px;
+ font-size: 0.62rem;
+ line-height: 1;
+ padding: 0.12rem 0.28rem;
  color: var(--muted);
  }
 

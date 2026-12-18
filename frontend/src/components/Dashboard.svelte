@@ -5,8 +5,14 @@
  import { createRecorder } from '../lib/voice.js';
  import { parseIntent, executeIntent } from '../lib/assistant.js';
  import { tempId } from '../lib/optimistic.js';
- import { Mic, Square, Loader2 } from 'lucide-svelte';
+ import { getCurrentPositionCompat } from '../lib/native.js';
+ import { isNativeApp } from '../lib/server.js';
+ import { onDestroy } from 'svelte';
+ import {
+  Mic, Square, Loader2, MapPin, MessageSquare, Send, Trash2, CalendarPlus, Dices,
+ } from 'lucide-svelte';
   import Icon from './Icon.svelte';
+ import EventModal from './EventModal.svelte';
 
  let { events, members, lists, goto } = $props();
 
@@ -57,6 +63,15 @@
  let transcribing = $state(false);
  let intentBusy = $state(false);
  let intentResult = $state('');
+ let openThreads = $state({}); // actividades con comentarios abiertos
+ let commentDrafts = $state({});
+ let commentBusy = $state({});
+ let commentErrors = $state({});
+ let calendarItem = $state(null); // actividad que se convertirá en evento
+ let calendarToast = $state('');
+ let calendarTimer = null;
+
+ onDestroy(() => clearTimeout(calendarTimer));
 
  const intent = $derived(parseIntent(draft));
 
@@ -89,11 +104,12 @@
  member_color: session.member.color,
  member_avatar: session.member.avatar ?? '',
  created_at: new Date().toISOString(),
+ comments: [],
  };
  feed = [tmp, ...feed];
  try {
  const saved = await api.post('/api/chat', { text: t });
- feed = feed.map((f) => (f.id === tmp.id ? {...f, id: saved.id } : f));
+ feed = feed.map((f) => (f.id === tmp.id ? {...f, id: `msg-${saved.id}` } : f));
  } catch (err) {
  feed = feed.filter((f) => f.id !== tmp.id);
  draft = t;
@@ -131,9 +147,150 @@
  } catch { /* 401 handled globally */ }
  }
 
+ // ---------- comentarios del muro ----------
+ function toggleThread(item) {
+ openThreads[item.id] = !openThreads[item.id];
+ if (openThreads[item.id] && !item.comments) item.comments = [];
+ }
+
+ function canDeleteComment(c) {
+ return !!session.member && (c.member_id === session.member.id || !!session.member.is_admin);
+ }
+
+ function findFeedItem(key) {
+ return feed.find((f) => f.id === key) ?? null;
+ }
+
+ function reconcileComment(item, temp, saved) {
+ if (!item.comments) item.comments = [];
+ const realIndex = item.comments.findIndex((c) => c.id === saved.id);
+ const tempIndex = item.comments.findIndex((c) => c.id === temp);
+ if (realIndex !== -1) {
+ // el WebSocket pudo añadir ya el comentario real: solo quita el temporal
+ if (tempIndex !== -1 && tempIndex !== realIndex) item.comments.splice(tempIndex, 1);
+ return;
+ }
+ if (tempIndex !== -1) item.comments[tempIndex] = saved;
+ else item.comments.push(saved);
+ }
+
+ function applyCommentEvent(p) {
+ if (!p) return;
+ if (p.action === 'deleted') {
+ const item = findFeedItem(p.activity_key);
+ if (item?.comments) item.comments = item.comments.filter((c) => c.id !== p.id);
+ return;
+ }
+ const c = p.comment;
+ if (!c || !c.activity_key) return;
+ const item = findFeedItem(c.activity_key);
+ if (!item) return;
+ if (!item.comments) item.comments = [];
+ if (item.comments.some((x) => x.id === c.id)) return;
+ item.comments.push(c);
+ }
+
+ async function addComment(item) {
+ const text = (commentDrafts[item.id] ?? '').trim();
+ if (!text || commentBusy[item.id] || String(item.id).startsWith('tmp-')) return;
+ commentErrors[item.id] = '';
+ commentDrafts[item.id] = '';
+ commentBusy[item.id] = true;
+ const temp = {
+ id: tempId('comment'),
+ activity_key: item.id,
+ member_id: session.member.id,
+ member_name: `${session.member.name ?? ''} ${session.member.last_name ?? ''}`.trim(),
+ member_color: session.member.color,
+ member_avatar: session.member.avatar ?? '',
+ text,
+ created_at: new Date().toISOString(),
+ };
+ if (!item.comments) item.comments = [];
+ item.comments.push(temp);
+ openThreads[item.id] = true;
+ try {
+ const saved = await api.post(
+ `/api/activity/${encodeURIComponent(item.id)}/comments`,
+ { text }
+ );
+ const live = findFeedItem(item.id) ?? item;
+ reconcileComment(live, temp.id, saved);
+ } catch (err) {
+ const live = findFeedItem(item.id) ?? item;
+ live.comments = (live.comments ?? []).filter((c) => c.id !== temp.id);
+ commentDrafts[item.id] = text;
+ commentErrors[item.id] = err.message;
+ } finally {
+ commentBusy[item.id] = false;
+ }
+ }
+
+ async function removeComment(item, c) {
+ if (commentBusy[item.id] || String(c.id).startsWith('tmp-')) return;
+ const live = findFeedItem(item.id) ?? item;
+ const before = live.comments ?? [];
+ live.comments = before.filter((x) => x.id !== c.id);
+ commentErrors[item.id] = '';
+ try {
+ await api.del(`/api/activity/comments/${c.id}`);
+ } catch (err) {
+ live.comments = before;
+ commentErrors[item.id] = err.message;
+ }
+ }
+
+ // ---------- convertir una actividad en evento ----------
+ function localDayIso() {
+ const d = new Date();
+ const pad = (n) => String(n).padStart(2, '0');
+ return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+ }
+
+ function askCalendar(item) {
+ if (!item || item.type === 'event') return;
+ calendarItem = item;
+ }
+
+ function calendarPresetFor(item) {
+ let title = '';
+ if (item.type === 'message') title = item.text ?? '';
+ else if (item.type === 'photo') title = item.caption || `Foto de ${item.member_name || 'la familia'}`;
+ else if (item.type === 'list_item') title = item.text ?? '';
+ else if (item.type === 'list_created') title = item.list_name ?? '';
+ else if (item.type === 'pantry') title = item.name ?? '';
+ else title = item.title ?? item.text ?? '';
+ const memberId = members.some((m) => m.id === item.member_id) ? item.member_id : null;
+ return {
+ title: String(title).slice(0, 160),
+ date: localDayIso(),
+ memberId,
+ };
+ }
+
+ const calendarPreset = $derived(calendarItem ? calendarPresetFor(calendarItem) : null);
+
+ function showCalendarToast(text) {
+ clearTimeout(calendarTimer);
+ calendarToast = text;
+ calendarTimer = setTimeout(() => (calendarToast = ''), 4000);
+ }
+
+ function fmtDayLong(iso) {
+ if (!iso) return '';
+ const d = new Date(`${iso.slice(0, 10)}T00:00:00`);
+ return d.toLocaleDateString('es-ES', { day: 'numeric', month: 'long' });
+ }
+
  $effect(() => {
  loadFeed();
- const off = on('*', () => loadFeed());
+ const off = on('*', (m) => {
+ if (m.type === 'activity.comment') {
+ applyCommentEvent(m.payload);
+ return;
+ }
+ loadFeed();
+ });
  return off;
  });
 
@@ -213,13 +370,124 @@
 );
 
  let monthTotal = $state(null);
+ let spending = $state(null);
+
+ async function loadBudget() {
+ const d = new Date();
+ try {
+ const r = await api.get(`/api/budget?year=${d.getFullYear()}&month=${d.getMonth() + 1}`);
+ monthTotal = r.total;
+ spending = r;
+ } catch { /* 401 handled globally */ }
+ }
 
  $effect(() => {
- const d = new Date();
- api.get(`/api/budget?year=${d.getFullYear()}&month=${d.getMonth() + 1}`)
-.then((r) => (monthTotal = r.total))
-.catch(() => {});
+ loadBudget();
+ const off = on('*', (m) => {
+ if (m.type.startsWith('expense.') || m.type.startsWith('income.')) loadBudget();
  });
+ return off;
+ });
+
+ // ---------- última partida de juegos de mesa ----------
+ let lastGameSession = $state(null);
+
+ async function loadLastGame() {
+ try {
+ const list = await api.get('/api/games/sessions');
+ lastGameSession = Array.isArray(list) && list.length ? list[0] : null;
+ } catch { /* 401 handled globally */ }
+ }
+
+ $effect(() => {
+ loadLastGame();
+ const off = on('*', (m) => {
+ if (m.type.startsWith('game.')) loadLastGame();
+ });
+ return off;
+ });
+
+ function fmtGameWhen(iso) {
+ if (!iso) return '';
+ const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})?/);
+ const d = m
+ ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0))
+ : new Date(iso);
+ if (Number.isNaN(d.getTime())) return '';
+ const date = d.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' });
+ const hh = String(d.getHours()).padStart(2, '0');
+ const mm = String(d.getMinutes()).padStart(2, '0');
+ return `${date} · ${hh}:${mm}`;
+ }
+
+ function fmtGameScore(score) {
+ const n = Number(score);
+ if (!Number.isFinite(n)) return '—';
+ return String(Math.round(n * 100) / 100).replace('.', ',');
+ }
+
+ const spendingPeople = $derived.by(() => {
+ if (!spending) return [];
+ const groups = new Map();
+ for (const e of spending.expenses ?? []) {
+ const name = e.member_name || 'Sin asignar';
+ let g = groups.get(name);
+ if (!g) {
+ g = {
+ name,
+ color: e.member_color || '#94a3b8',
+ total: 0,
+ expenses: [],
+ };
+ groups.set(name, g);
+ }
+ g.total = Math.round((g.total + (e.amount ?? 0)) * 100) / 100;
+ g.expenses.push(e);
+ }
+ return [...groups.values()].sort((a, b) => b.total - a.total);
+ });
+
+ // ---------- ubicación ----------
+ let locBusy = $state(false);
+ let locMsg = $state('');
+ let locErr = $state('');
+
+ function shareLocation() {
+ locMsg = '';
+ locErr = '';
+ if (!isNativeApp() && !navigator.geolocation) {
+ locErr = 'Este navegador no permite geolocalización.';
+ return;
+ }
+ locBusy = true;
+ getCurrentPositionCompat(
+ async (pos) => {
+ try {
+ await api.post('/api/map/me', {
+ lat: pos.coords.latitude,
+ lng: pos.coords.longitude,
+ label: '',
+ });
+ locMsg = 'Ubicación enviada al mapa';
+ setTimeout(() => {
+ if (locMsg === 'Ubicación enviada al mapa') locMsg = '';
+ }, 4000);
+ } catch (err) {
+ locErr = err.message;
+ } finally {
+ locBusy = false;
+ }
+ },
+ (err) => {
+ locErr =
+ err.code === 1
+ ? 'Permiso de ubicación denegado. En Android suele exigir HTTPS.'
+ : 'No se pudo obtener la ubicación.';
+ locBusy = false;
+ },
+ { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+ );
+ }
 
  // ---------- widgets configurables ----------
  const WIDGETS = [
@@ -228,6 +496,8 @@
  { id: 'birthdays', label: 'Cumpleaños' },
  { id: 'lists', label: 'Últimas listas' },
  { id: 'budget', label: 'Gasto del mes' },
+ { id: 'spending', label: 'Gastos por persona' },
+ { id: 'lastgame', label: 'Última partida' },
  { id: 'todos', label: 'Tareas pendientes' },
  { id: 'appointments', label: 'Citas médicas' },
  { id: 'menu', label: 'Menú de hoy' },
@@ -240,8 +510,14 @@
  try {
  const saved = JSON.parse(localStorage.getItem('fw_widgets') ?? 'null') ?? {};
  const valid = WIDGETS.map((w) => w.id);
+ let order = null;
+ if (Array.isArray(saved.order)) {
+ // conserva el orden guardado y añade al final los widgets nuevos
+ const kept = saved.order.filter((id) => valid.includes(id));
+ order = [...new Set([...kept, ...valid.filter((id) => !kept.includes(id))])];
+ }
  return {
- order: Array.isArray(saved.order) ? saved.order.filter((id) => valid.includes(id)): null,
+ order,
  hidden: Array.isArray(saved.hidden) ? saved.hidden.filter((id) => valid.includes(id)): [],
  };
  } catch {
@@ -327,6 +603,7 @@
  });
 
  const mealLabels = { breakfast: '', lunch: '', dinner: '' };
+ const DAY_NAMES = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 </script>
 
 <div class="dash">
@@ -335,6 +612,15 @@
  <h1>
  {new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}
  </h1>
+ </div>
+
+ <div class="loc-row">
+ <button class="ghost loc-btn" onclick={shareLocation} disabled={locBusy}>
+ {#if locBusy}<Loader2 size={15} strokeWidth={1.5} class="spin" />{:else}<MapPin size={15} strokeWidth={1.5} />{/if}
+ <span>{locBusy ? 'Buscando ubicación…': 'Mandar ubicación'}</span>
+ </button>
+ {#if locMsg}<span class="loc-msg ok">{locMsg}</span>{/if}
+ {#if locErr}<span class="loc-msg err">{locErr}</span>{/if}
  </div>
 
  <!-- Composer -->
@@ -371,6 +657,10 @@
 
  {#if intentResult}
  <p class="voice-status ok-status">{intentResult}</p>
+ {/if}
+
+ {#if calendarToast}
+ <p class="voice-status ok-status">{calendarToast}</p>
  {/if}
 
  {#if recording || transcribing}
@@ -444,8 +734,119 @@
  {item.member_name ? ` · pagó ${item.member_name}`: ''}
  </span>
  </div>
+
+ {:else if item.type === 'list_item'}
+ <div class="mini-card">
+ <strong>{item.text}</strong>
+ <span class="sub">
+ {#if item.action === 'done'}marcó como hecho en {item.list_name}{:else}añadido a {item.list_name}{/if}
+ </span>
+ <button class="link feed-link" onclick={() => goto('lists')}>Ver lista</button>
+ </div>
+
+ {:else if item.type === 'list_created'}
+ <div class="mini-card">
+ <strong>Creó la lista {item.list_name}</strong>
+ <button class="link feed-link" onclick={() => goto('lists')}>Ver lista</button>
+ </div>
+
+ {:else if item.type === 'recipe'}
+ <div class="mini-card">
+ <strong>Nueva receta: {item.title}</strong>
+ <button class="link feed-link" onclick={() => goto('meals', { section: 'recetas' })}>Ver recetas</button>
+ </div>
+
+ {:else if item.type === 'pantry'}
+ <div class="mini-card">
+ <strong>Añadió {item.name} a {item.location}</strong>
+ </div>
+
+ {:else if item.type === 'schedule'}
+ <div class="mini-card">
+ <strong>Nuevo bloque en Horario: {item.title}</strong>
+ <span class="sub">{DAY_NAMES[item.weekday] ?? ''}{item.start_time ? ` · ${item.start_time}`: ''}</span>
+ </div>
  {/if}
  </div>
+
+ <div class="post-actions">
+ <button
+ type="button"
+ class="post-action"
+ class:active={openThreads[item.id]}
+ onclick={() => toggleThread(item)}
+ aria-expanded={!!openThreads[item.id]}
+ title="Comentar"
+ >
+ <MessageSquare size={15} strokeWidth={1.5} />
+ Comentar
+ {#if (item.comments ?? []).length}
+ <span class="post-count">{(item.comments ?? []).length}</span>
+ {/if}
+ </button>
+ {#if item.type !== 'event'}
+ <button
+ type="button"
+ class="post-action"
+ onclick={() => askCalendar(item)}
+ title="Añadir al calendario"
+ >
+ <CalendarPlus size={15} strokeWidth={1.5} />
+ Calendario
+ </button>
+ {/if}
+ </div>
+
+ {#if openThreads[item.id]}
+ <div class="comments">
+ {#each (item.comments ?? []) as c (c.id)}
+ <div class="comment">
+ <span class="comment-avatar" style={c.member_avatar ? '': `background:${c.member_color || 'var(--muted)'}`}>
+ {#if c.member_avatar}
+ <img src={c.member_avatar} alt={c.member_name} />
+ {:else}
+ {initials(c.member_name)}
+ {/if}
+ </span>
+ <div class="comment-main">
+ <div class="comment-head">
+ <strong>{c.member_name}</strong>
+ <small>{ago(c.created_at)}</small>
+ </div>
+ <p class="comment-text">{c.text}</p>
+ </div>
+ {#if canDeleteComment(c) && !String(c.id).startsWith('tmp-')}
+ <button
+ type="button"
+ class="ghost comment-del"
+ onclick={() => removeComment(item, c)}
+ title="Borrar comentario"
+ aria-label="Borrar comentario"
+ ><Trash2 size={14} strokeWidth={1.5} /></button>
+ {/if}
+ </div>
+ {:else}
+ <p class="comments-empty">Sin comentarios todavía. Escribe el primero.</p>
+ {/each}
+ <form class="comment-form" onsubmit={(e) => { e.preventDefault(); addComment(item); }}>
+ <input
+ type="text"
+ placeholder="Escribe un comentario…"
+ aria-label="Escribe un comentario"
+ maxlength="1000"
+ bind:value={commentDrafts[item.id]}
+ />
+ <button
+ class="primary comment-send"
+ type="submit"
+ disabled={commentBusy[item.id] || !(commentDrafts[item.id] ?? '').trim()}
+ title="Enviar comentario"
+ aria-label="Enviar comentario"
+ ><Send size={15} strokeWidth={1.5} /></button>
+ </form>
+ {#if commentErrors[item.id]}<p class="comment-error">{commentErrors[item.id]}</p>{/if}
+ </div>
+ {/if}
  </article>
  {/each}
  </div>
@@ -575,6 +976,66 @@
  <p class="big">{money(monthTotal)}</p>
  </section>
  {/if}
+ {:else if id === 'spending'}
+ <section class="card">
+ <header>
+ <h2>Gastos por persona</h2>
+ <button class="link" onclick={() => goto('budget')}>Detalles</button>
+ </header>
+ {#if spendingPeople.length === 0}
+ <p class="empty">Sin gastos este mes</p>
+ {:else}
+ {#each spendingPeople as person (person.name)}
+ <div class="sp-person">
+ <div class="row sp-head">
+ <span class="dot" style={`background:${person.color}`}></span>
+ <span class="text">{person.name}</span>
+ <span class="sp-total">{money(person.total)}</span>
+ </div>
+ {#each person.expenses.slice(0, 4) as exp (exp.id)}
+ <p class="sp-exp">
+ {exp.title} — {money(exp.amount)}
+ </p>
+ {/each}
+ </div>
+ {/each}
+ {/if}
+ </section>
+ {:else if id === 'lastgame'}
+ <section class="card">
+ <header>
+ <h2>Última partida</h2>
+ <button class="link" onclick={() => goto('games')}>Juegos</button>
+ </header>
+ {#if lastGameSession}
+ <div class="lg-head">
+ {#if lastGameSession.game_image}
+ <img class="lg-thumb" src={lastGameSession.game_image} alt="" loading="lazy" />
+ {:else}
+ <span class="lg-thumb placeholder" aria-hidden="true"><Dices size={18} strokeWidth={1.5} /></span>
+ {/if}
+ <div class="lg-info">
+ <strong>{lastGameSession.game_title || 'Juego'}</strong>
+ <small class="muted">
+ {fmtGameWhen(lastGameSession.played_at)}{#if lastGameSession.location}{` · ${lastGameSession.location}`}{/if}
+ </small>
+ </div>
+ </div>
+ {#if lastGameSession.players?.length}
+ <div class="lg-players">
+ {#each lastGameSession.players as p (p.player_id)}
+ <div class="row lg-row" class:lg-won={p.won}>
+ <span class="dot" style={`background:${p.member_color || '#94a3b8'}`}></span>
+ <span class="text">{p.name}{#if p.details?.instant_win}<small class="muted">{' · victoria inmediata'}</small>{/if}</span>
+ <small class="lg-score">{fmtGameScore(p.score)} pts{#if p.won}{' · ganó'}{/if}</small>
+ </div>
+ {/each}
+ </div>
+ {/if}
+ {:else}
+ <p class="empty">Aún no hay partidas registradas</p>
+ {/if}
+ </section>
  {:else if id === 'todos'}
  <section class="card">
  <header>
@@ -668,7 +1129,7 @@
  <button class="link" onclick={() => goto('gallery')}>Galería</button>
  </header>
  <div class="photo-strip">
- {#each recentPhotos as p (p.id)}
+ {#each recentPhotos as p (p.uid ?? p.id)}
  <button class="photo-thumb" onclick={() => (viewer = p.thumb || p.url)} title={p.caption || 'Foto'}>
  <img src={p.thumb || p.url} alt={p.caption || 'Foto'} loading="lazy" />
  </button>
@@ -678,6 +1139,22 @@
  {/if}
  {/if}
 {/snippet}
+
+{#if calendarItem && calendarPreset}
+ <EventModal
+ date={calendarPreset.date}
+ presetDate={calendarPreset.date}
+ presetTitle={calendarPreset.title}
+ presetMemberId={calendarPreset.memberId}
+ {members}
+ onclose={() => (calendarItem = null)}
+ onsaved={(entry) => {
+ const day = entry?.start?.slice(0, 10) ?? calendarPreset.date;
+ calendarItem = null;
+ showCalendarToast(`Evento añadido al calendario: ${fmtDayLong(day)}`);
+ }}
+ />
+{/if}
 
 {#if viewer}
  <!-- unslop-anything-ignore clickable-div -->
@@ -696,7 +1173,7 @@
  margin: 0 auto;
  }
 
- /* En móvil no se muestran los widgets: el muro ocupa todo el ancho */
+ /* En móvil los widgets se apilan debajo del muro, a ancho completo */
 
  @media (min-width: 900px) {
 .dash {
@@ -889,10 +1366,187 @@
  gap: 0.1rem;
  }
 
-.mini-card.sub {
+.mini-card .sub {
  color: var(--muted);
  font-size: 0.82rem;
- text-transform: capitalize;
+ }
+
+.feed-link {
+ align-self: flex-start;
+ margin-top: 0.15rem;
+ }
+
+/* Acciones y comentarios del muro */
+.post-actions {
+ display: flex;
+ align-items: center;
+ gap: 0.25rem;
+ margin-top: 0.55rem;
+ padding-top: 0.35rem;
+ border-top: 1px solid var(--border);
+}
+
+.post-action {
+ display: inline-flex;
+ align-items: center;
+ gap: 0.3rem;
+ border: none;
+ background: transparent;
+ color: var(--muted);
+ font-size: 0.8rem;
+ padding: 0.3rem 0.5rem;
+ border-radius: 8px;
+}
+
+.post-action:hover {
+ background: var(--surface-2);
+ color: var(--text);
+}
+
+.post-action.active {
+ color: var(--primary);
+ background: var(--primary-soft);
+}
+
+.post-count {
+ font-size: 0.7rem;
+ line-height: 1;
+ background: var(--primary-soft);
+ color: var(--primary);
+ border-radius: 999px;
+ padding: 0.14rem 0.34rem;
+ font-variant-numeric: tabular-nums;
+}
+
+.comments {
+ margin-top: 0.45rem;
+ display: flex;
+ flex-direction: column;
+ gap: 0.5rem;
+}
+
+.comment {
+ display: flex;
+ align-items: flex-start;
+ gap: 0.45rem;
+}
+
+.comment-avatar {
+ width: 26px;
+ height: 26px;
+ border-radius: 50%;
+ display: grid;
+ place-items: center;
+ color: #fff;
+ font-size: 0.68rem;
+ font-weight: 600;
+ flex-shrink: 0;
+ overflow: hidden;
+}
+
+.comment-avatar img {
+ width: 100%;
+ height: 100%;
+ object-fit: cover;
+ display: block;
+}
+
+.comment-main {
+ flex: 1;
+ min-width: 0;
+ background: var(--bg);
+ border-radius: 10px;
+ padding: 0.35rem 0.55rem;
+}
+
+.comment-head {
+ display: flex;
+ align-items: baseline;
+ gap: 0.4rem;
+}
+
+.comment-head strong {
+ font-size: 0.78rem;
+ font-weight: 600;
+}
+
+.comment-head small {
+ font-size: 0.7rem;
+ color: var(--muted);
+}
+
+.comment-text {
+ margin: 0.1rem 0 0;
+ font-size: 0.84rem;
+ white-space: pre-wrap;
+ overflow-wrap: anywhere;
+}
+
+.comment-del {
+ padding: 0.22rem;
+ min-width: 1.7rem;
+ min-height: 1.7rem;
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ flex-shrink: 0;
+}
+
+.comments-empty {
+ margin: 0;
+ font-size: 0.8rem;
+ color: var(--muted);
+}
+
+.comment-form {
+ display: flex;
+ align-items: center;
+ gap: 0.35rem;
+}
+
+.comment-form input {
+ min-width: 0;
+ flex: 1;
+}
+
+.comment-send {
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ padding: 0.42rem 0.6rem;
+ flex-shrink: 0;
+}
+
+.comment-error {
+ margin: 0;
+ color: #ef4444;
+ font-size: 0.8rem;
+}
+
+.loc-row {
+ display: flex;
+ align-items: center;
+ flex-wrap: wrap;
+ gap: 0.5rem;
+ }
+
+.loc-btn {
+ display: inline-flex;
+ align-items: center;
+ gap: 0.4rem;
+ font-size: 0.84rem;
+ }
+
+.loc-msg {
+ font-size: 0.82rem;
+ }
+
+.loc-msg.ok {
+ color: var(--ok);
+ }
+
+.loc-msg.err {
+ color: #ef4444;
  }
 
 .side {
@@ -1110,6 +1764,98 @@
  margin: 0.2rem 0 0;
  }
 
+.sp-person {
+ padding: 0.4rem 0;
+ border-top: 1px solid var(--border);
+ }
+
+.sp-person:first-of-type {
+ border-top: none;
+ padding-top: 0.15rem;
+ }
+
+.sp-head {
+ padding: 0;
+ }
+
+.sp-total {
+ display: inline-flex;
+ align-items: baseline;
+ gap: 0.3rem;
+ flex-shrink: 0;
+ font-size: 0.86rem;
+ font-weight: 600;
+ }
+
+.sp-exp {
+ margin: 0.2rem 0 0 1rem;
+ font-size: 0.78rem;
+ overflow-wrap: anywhere;
+ }
+
+.lg-head {
+ display: flex;
+ align-items: center;
+ gap: 0.55rem;
+ margin-bottom: 0.35rem;
+}
+
+.lg-thumb {
+ width: 42px;
+ height: 42px;
+ border-radius: 9px;
+ object-fit: cover;
+ border: 1px solid var(--border);
+ flex-shrink: 0;
+}
+
+.lg-thumb.placeholder {
+ display: grid;
+ place-items: center;
+ background: var(--bg);
+ color: var(--muted);
+}
+
+.lg-info {
+ display: flex;
+ flex-direction: column;
+ min-width: 0;
+}
+
+.lg-info strong {
+ font-size: 0.9rem;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+}
+
+.lg-info small {
+ font-size: 0.75rem;
+}
+
+.lg-players {
+ margin-top: 0.2rem;
+}
+
+.lg-row {
+ padding: 0.2rem 0;
+}
+
+.lg-row.lg-won .text {
+ font-weight: 600;
+}
+
+.lg-score {
+ font-size: 0.76rem;
+ color: var(--muted);
+ white-space: nowrap;
+ font-variant-numeric: tabular-nums;
+}
+
+.lg-row.lg-won .lg-score {
+ color: var(--primary);
+}
+
 .lightbox {
  position: fixed;
  inset: 0;
@@ -1158,11 +1904,6 @@
  min-width: 40px;
  height: 40px;
  padding: 0;
- }
- }
- @media (max-width: 899px) {
- .side {
- display: none;
  }
  }
 </style>

@@ -137,6 +137,7 @@ SECRET_KEY=<32 bytes en hex>
 PAPRA_URL=http://192.168.50.149:1221
 PAPRA_API_KEY=ppapi_...
 PAPRA_ORG_ID=org_...
+BGG_API_TOKEN=...  # opcional: token de aplicación de BoardGameGeek (juegos de mesa)
 ```
 
 ```bash
@@ -158,6 +159,57 @@ docker compose up -d --build
   del navegador) y se ve en un mapa OpenStreetMap con su color y cuándo fue.
   No hay seguimiento continuo; requiere internet y HTTPS para el GPS
 - **Enlaces directos**: #horario… la app acepta #schedule, #map, etc.
+
+### App Android (Capacitor)
+
+La app Android está en `frontend/android` (Capacitor 9 + plugins `@capacitor/app`
+y `@capacitor/geolocation`). Empaqueta la web en el APK y al abrir por primera
+vez pide la dirección del servidor (p. ej. `https://familia.l20j45.us` o
+`http://192.168.50.149:9040`). Se puede cambiar luego en Ajustes → Servidor.
+
+Requisitos para compilar: Android SDK + **JDK 21** (`brew install openjdk@21` en
+macOS; en Windows/Linux instala Temurin 21 y apunta `JAVA_HOME`).
+
+```bash
+cd frontend
+pnpm check
+pnpm android:sync    # vite build + cap sync android
+pnpm android:debug   # genera android/app/build/outputs/apk/debug/app-debug.apk
+# o abre frontend/android en Android Studio para firmar un release
+```
+
+El APK de depuración se instala con `adb install -r
+frontend/android/app/build/outputs/apk/debug/app-debug.apk` o copiándolo al
+móvil. En la app, las URLs `/api/...` y el WebSocket se reescriben al servidor
+elegido; en web normal siguen siendo del mismo origen.
+
+### Juegos de mesa
+
+Módulo **Juegos** (menú Día a día → Juegos): inventario con estados de
+colección (En propiedad / No propio / Lista de deseos), búsqueda en
+BoardGameGeek o alta manual, jugadores de la familia e invitados, partidas con
+fecha/hora, localización, duración, foto, puntuaciones, ganador (puntuación más
+alta o más baja), resumen de estadísticas y ranking de victorias. Todo se guarda
+en la Pi (sin nube). El modal de partida incluye **timer** (registra hora de
+inicio y duración automáticamente) y **hojas de puntos** por juego; incluye la
+de **7 Wonders Duel** (categorías por color, monedas ÷3 y victorias inmediatas
+militar/científica). Las plantillas viven en `frontend/src/lib/scoreSheets.js`
+(para añadir otra hoja basta agregar su definición y asignarla al juego).
+Cada juego tiene además los campos **Cuánto me costó** y **En cuánto está
+nuevo**, visibles en su tarjeta. El resumen muestra **¿Cuánto cuesta mi
+colección?** (valor nuevo de los juegos en propiedad) y los juegos aparecen
+también en **Casa → Inventario del hogar → pestaña Juegos**.
+
+La API XML de BoardGameGeek exige un **token de aplicación** desde 2025:
+regístrala gratis (uso no comercial) en https://boardgamegeek.com/applications y
+añade `BGG_API_TOKEN=<token>` al `.env` de la Pi. Sin token, la app avisa y se
+pueden añadir los juegos manualmente.
+
+Alternativa sin token: exporta tu colección en **CSV** desde BoardGameGeek (con
+tu sesión iniciada) y súbela en Juegos → **Importar CSV de BGG**. Se importan
+título, BGG id, año, portada/thumbnail, jugadores, duración y estado de
+colección (propiedad / lista de deseos / no propio), omitiendo los que ya
+existan.
 
 ## Roadmap
 

@@ -219,19 +219,21 @@
 
  async function saveRecipe(row) {
  toast = '';
- const isNew = isTemp(row.id);
- const at = isNew ? -1 : recipes.findIndex((r) => r.id === row.id);
+ const { pendingPhotos = [], ...clean } = row;
+ const isNew = isTemp(clean.id);
+ const at = isNew ? -1 : recipes.findIndex((r) => r.id === clean.id);
  const before = at === -1 ? null : recipes[at];
- const body = { title: row.title, ingredients: row.ingredients, steps: row.steps };
+ const body = { title: clean.title, ingredients: clean.ingredients, steps: clean.steps };
  // Optimista: la receta aparece o cambia antes de la petición
- if (isNew) recipes.push(row);
- else if (at !== -1) recipes[at] = row;
+ if (isNew) recipes.push(clean);
+ else if (at !== -1) recipes[at] = clean;
+ let data;
  try {
- const data = isNew
+ data = isNew
  ? await api.post('/api/recipes', body)
- : await api.patch(`/api/recipes/${row.id}`, body);
+ : await api.patch(`/api/recipes/${clean.id}`, body);
  if (isNew) {
- if (recipes.some((r) => r.id === row.id)) reconcile(recipes, row.id, data);
+ if (recipes.some((r) => r.id === clean.id)) reconcile(recipes, clean.id, data);
  } else {
  const i = recipes.findIndex((r) => r.id === data.id);
  if (i !== -1) recipes[i] = data;
@@ -239,11 +241,27 @@
  } catch (err) {
  showError(err);
  if (isNew) {
- takeById(recipes, row.id);
+ takeById(recipes, clean.id);
  } else {
- const i = recipes.findIndex((r) => r.id === row.id);
+ const i = recipes.findIndex((r) => r.id === clean.id);
  if (i !== -1) recipes.splice(i, 1);
  if (before) insertAt(recipes, at, before);
+ }
+ return;
+ }
+ // Sube las fotos pendientes en orden; si una falla, la receta ya guardada se queda.
+ for (const p of pendingPhotos) {
+ const recipeId = data.id;
+ const form = new FormData();
+ form.append('file', p.file);
+ form.append('caption', p.caption ?? '');
+ try {
+ data = await api.postForm(`/api/recipes/${recipeId}/photos`, form);
+ const i = recipes.findIndex((r) => r.id === recipeId);
+ if (i !== -1) recipes[i] = data;
+ } catch (err) {
+ showError(err);
+ break;
  }
  }
  }
@@ -311,8 +329,13 @@
  {#each recipes as r (r.id)}
  <div class="recipe">
  <button class="title" onclick={() => { if (!isTemp(r.id)) editingRecipe = r; }} title="Editar receta">
+ {#if r.photos?.length}
+ <img class="recipe-thumb" src={r.photos[0].url} alt="" />
+ {/if}
+ <span class="recipe-text">
  {r.title}
  <small>{r.ingredients.length} ingredientes</small>
+ </span>
  </button>
  <button
  class="ghost"
@@ -458,7 +481,7 @@
  border-bottom: none;
  }
 
-.recipe.title {
+.recipe .title {
  flex: 1;
  text-align: left;
  border: none;
@@ -466,10 +489,28 @@
  padding: 0.5rem 0.25rem;
  display: flex;
  gap: 0.5rem;
- align-items: baseline;
+ align-items: center;
+ min-width: 0;
  }
 
-.recipe.title small {
+.recipe-thumb {
+ width: 40px;
+ height: 40px;
+ object-fit: cover;
+ border-radius: 6px;
+ border: 1px solid var(--border);
+ flex-shrink: 0;
+ }
+
+.recipe-text {
+ display: flex;
+ flex-wrap: wrap;
+ gap: 0.5rem;
+ align-items: baseline;
+ min-width: 0;
+ }
+
+.recipe .title small {
  color: var(--muted);
  font-weight: 400;
  }

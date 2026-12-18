@@ -1,18 +1,38 @@
-from fastapi import APIRouter
+from datetime import datetime
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
-from app.models import Event, Expense, Member, Message, Photo, full_name
+from app.models import (
+    ActivityComment,
+    Event,
+    Expense,
+    ListItem,
+    Member,
+    Message,
+    PantryItem,
+    Photo,
+    Recipe,
+    ScheduleEntry,
+    TaskList,
+    full_name,
+)
+from app.ws import manager
 
 router = APIRouter(prefix="/api/activity", tags=["activity"])
+
+
+class CommentInput(BaseModel):
+    text: str
 
 
 def _member(session: SessionDep, member_id: int) -> Member | None:
     return session.get(Member, member_id) if member_id else None
 
 
-def _member_fields(session: SessionDep, member_id: int) -> dict:
-    member = _member(session, member_id)
+def _fields(member: Member | None) -> dict:
     avatar = (getattr(member, "avatar", "") or "") if member else ""
     return {
         "member_name": full_name(member) if member else "?",
@@ -21,11 +41,24 @@ def _member_fields(session: SessionDep, member_id: int) -> dict:
     }
 
 
+def _member_fields(session: SessionDep, member_id: int) -> dict:
+    return _fields(_member(session, member_id))
+
+
+def _iso(value: datetime | None) -> str:
+    return value.isoformat() if value else ""
+
+
 @router.get("")
 def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> list[dict]:
-    """Unified chronological wall: messages, photos, events and expenses."""
+    """Unified chronological wall: feed of everything happening in the app."""
     items: list[dict] = []
     limit = min(limit, 200)
+
+    members = {m.id: m for m in session.exec(select(Member)).all()}
+
+    def actor(member_id: int | None) -> dict:
+        return _fields(members.get(member_id) if member_id else None)
 
     for m in session.exec(select(Message).order_by(Message.id.desc()).limit(limit)).all():
         items.append({
@@ -33,8 +66,8 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
             "id": f"msg-{m.id}",
             "text": m.text,
             "member_id": m.member_id,
-            **_member_fields(session, m.member_id),
-            "created_at": m.created_at.isoformat(),
+            **actor(m.member_id),
+            "created_at": _iso(m.created_at),
         })
 
     for p in session.exec(select(Photo).order_by(Photo.id.desc()).limit(limit)).all():
@@ -47,24 +80,25 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
             "is_video": ext in ("mp4", "webm", "mov", "m4v"),
             "caption": p.caption,
             "member_id": p.member_id,
-            **_member_fields(session, p.member_id),
-            "created_at": p.created_at.isoformat(),
+            **actor(p.member_id),
+            "created_at": _iso(p.created_at),
         })
 
     for e in session.exec(select(Event).order_by(Event.id.desc()).limit(limit)).all():
-        member = _member(session, e.member_id)
+        member = members.get(e.member_id) if e.member_id else None
         items.append({
             "type": "event",
             "id": f"event-{e.id}",
             "title": e.title,
             "start": e.start_at.isoformat(),
+            "member_id": e.member_id,
             "member_name": full_name(member) if member else "Toda la familia",
             "member_color": member.color if member else "#475569",
-            "created_at": e.created_at.isoformat(),
+            "created_at": _iso(e.created_at),
         })
 
     for x in session.exec(select(Expense).order_by(Expense.id.desc()).limit(limit)).all():
-        member = _member(session, x.member_id)
+        member = members.get(x.member_id) if x.member_id else None
         items.append({
             "type": "expense",
             "id": f"expense-{x.id}",
@@ -73,8 +107,173 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
             "category": x.category,
             "member_name": full_name(member) if member else None,
             "member_color": member.color if member else "#94a3b8",
-            "created_at": x.created_at.isoformat(),
+            "created_at": _iso(x.created_at),
         })
 
-    items.sort(key=lambda x: x["created_at"], reverse=True)
-    return items[:limit]
+    # Lists: created lists and item added/done events
+    lists = {l.id: l for l in session.exec(select(TaskList)).all()}
+    for l in session.exec(
+        select(TaskList).order_by(TaskList.created_at.desc()).limit(limit)
+    ).all():
+        items.append({
+            "type": "list_created",
+            "id": f"list-{l.id}",
+            "list_id": l.id,
+            "list_name": l.name,
+            "list_kind": l.kind,
+            "member_id": l.created_by,
+            **actor(l.created_by),
+            "created_at": _iso(l.created_at),
+        })
+
+    for it in session.exec(
+        select(ListItem).order_by(ListItem.created_at.desc()).limit(limit)
+    ).all():
+        parent = lists.get(it.list_id)
+        list_name = parent.name if parent else ""
+        list_kind = parent.kind if parent else "todo"
+        base = {
+            "type": "list_item",
+            "list_id": it.list_id,
+            "list_name": list_name,
+            "list_kind": list_kind,
+            "text": it.text,
+            "created_at": _iso(it.created_at),
+        }
+        items.append({
+            **base,
+            "action": "added",
+            "id": f"listitem-{it.id}",
+            "member_id": it.created_by,
+            **actor(it.created_by),
+        })
+        if it.done or it.status == "done":
+            done_by = it.member_id or it.created_by
+            items.append({
+                **base,
+                "action": "done",
+                "id": f"listitem-done-{it.id}",
+                "member_id": done_by,
+                **actor(done_by),
+            })
+
+    for r in session.exec(select(Recipe).order_by(Recipe.id.desc()).limit(limit)).all():
+        items.append({
+            "type": "recipe",
+            "id": f"recipe-{r.id}",
+            "recipe_id": r.id,
+            "title": r.title,
+            "member_id": r.created_by,
+            **actor(r.created_by),
+            "created_at": _iso(r.created_at),
+        })
+
+    for p in session.exec(
+        select(PantryItem).order_by(PantryItem.id.desc()).limit(limit)
+    ).all():
+        items.append({
+            "type": "pantry",
+            "id": f"pantry-{p.id}",
+            "pantry_id": p.id,
+            "name": p.name,
+            "location": p.location,
+            "member_id": p.member_id,
+            **actor(p.member_id),
+            "created_at": _iso(p.created_at),
+        })
+
+    for s in session.exec(
+        select(ScheduleEntry).order_by(ScheduleEntry.id.desc()).limit(limit)
+    ).all():
+        items.append({
+            "type": "schedule",
+            "id": f"schedule-{s.id}",
+            "entry_id": s.id,
+            "title": s.title,
+            "weekday": s.weekday,
+            "start_time": s.start_time,
+            "member_id": s.created_by,
+            **actor(s.created_by),
+            "created_at": _iso(s.created_at),
+        })
+
+    items.sort(key=lambda x: x.get("created_at") or "", reverse=True)
+    items = items[:limit]
+
+    # Comentarios de cada actividad (como en una red social)
+    keys = [item["id"] for item in items]
+    by_key: dict[str, list[dict]] = {key: [] for key in keys}
+    if keys:
+        rows = session.exec(
+            select(ActivityComment)
+            .where(ActivityComment.activity_key.in_(keys))  # type: ignore[attr-defined]
+            .order_by(ActivityComment.id)
+        ).all()
+        for c in rows:
+            member = members.get(c.member_id) if c.member_id else None
+            fields = _fields(member)
+            by_key.setdefault(c.activity_key, []).append({
+                "id": c.id,
+                "activity_key": c.activity_key,
+                "member_id": c.member_id,
+                "member_name": fields["member_name"],
+                "member_avatar": fields["member_avatar"],
+                "member_color": fields["member_color"],
+                "text": c.text,
+                "created_at": _iso(c.created_at),
+            })
+    for item in items:
+        item["comments"] = by_key.get(item["id"], [])
+    return items
+
+
+@router.post("/{activity_key}/comments")
+async def add_comment(
+    activity_key: str, body: CommentInput, session: SessionDep, member: CurrentMember
+) -> dict:
+    key = (activity_key or "").strip()
+    text = body.text.strip()
+    if not key or len(key) > 120:
+        raise HTTPException(status_code=422, detail="Actividad inválida")
+    if not text:
+        raise HTTPException(status_code=422, detail="Escribe un comentario")
+    if len(text) > 1000:
+        raise HTTPException(status_code=422, detail="El comentario es demasiado largo")
+    comment = ActivityComment(activity_key=key, member_id=member.id, text=text)
+    session.add(comment)
+    session.commit()
+    session.refresh(comment)
+    fields = _fields(member)
+    data = {
+        "id": comment.id,
+        "activity_key": comment.activity_key,
+        "member_id": comment.member_id,
+        "member_name": fields["member_name"],
+        "member_avatar": fields["member_avatar"],
+        "member_color": fields["member_color"],
+        "text": comment.text,
+        "created_at": _iso(comment.created_at),
+    }
+    await manager.broadcast("activity.comment", {"action": "created", "comment": data})
+    return data
+
+
+@router.delete("/comments/{comment_id}")
+async def delete_comment(
+    comment_id: int, session: SessionDep, member: CurrentMember
+) -> dict:
+    comment = session.get(ActivityComment, comment_id)
+    if comment is None:
+        raise HTTPException(status_code=404, detail="Comentario no encontrado")
+    if comment.member_id != member.id and not member.is_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="Solo quien lo escribió (o el administrador) puede borrarlo",
+        )
+    key = comment.activity_key
+    session.delete(comment)
+    session.commit()
+    await manager.broadcast(
+        "activity.comment", {"action": "deleted", "id": comment_id, "activity_key": key}
+    )
+    return {"ok": True}

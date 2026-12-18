@@ -1,8 +1,10 @@
 /* Service worker: install/push/offline for the family app. */
-const APP_SHELL = 'app-shell-v1';
+const APP_SHELL = 'app-shell-v2';
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(APP_SHELL).then((c) => c.add('/')));
+  event.waitUntil(
+    caches.open(APP_SHELL).then((c) => c.add('/')).then(() => self.skipWaiting())
+  );
 });
 
 // La versión nueva espera hasta que el usuario pulse "Recargar".
@@ -99,6 +101,27 @@ self.addEventListener('fetch', (event) => {
   }
 
   // App shell / assets: cache-first, refresh in background.
+  // La navegación va primero a la red: si no, un index.html viejo en caché
+  // deja la app anclada en una versión antigua durante días.
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      (async () => {
+        try {
+          const res = await fetch(req);
+          if (res.ok) {
+            const cache = await caches.open(APP_SHELL);
+            cache.put('/', res.clone());
+          }
+          return res;
+        } catch {
+          const hit = await caches.match('/', { ignoreSearch: true });
+          return hit || new Response('offline', { status: 503 });
+        }
+      })()
+    );
+    return;
+  }
+
   event.respondWith(
     caches.open(APP_SHELL).then(async (cache) => {
       const hit = await cache.match(req, { ignoreSearch: url.pathname === '/' });

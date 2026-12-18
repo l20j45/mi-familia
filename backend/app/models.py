@@ -43,20 +43,46 @@ class PantryItem(SQLModel, table=True):
     location: str = "Despensa"  # "Despensa" | "Nevera" | "Congelador"
     quantity: str = ""
     expires: Optional[date] = None
+    image: str = ""  # filename under data/media/pantry
     member_id: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
 
 
-class Debt(SQLModel, table=True):
-    """IOUs between members: lender paid, debtor owes. Supports partial
-    payments, due dates and a kind (family, loan, card, service)."""
+class PantryConsumption(SQLModel, table=True):
+    """Histórico de la despensa: quién se comió qué y cuándo."""
 
     id: Optional[int] = Field(default=None, primary_key=True)
-    lender_id: int = Field(foreign_key="member.id")
-    debtor_id: int = Field(foreign_key="member.id")
+    name: str
+    location: str = "Despensa"
+    quantity: str = ""
+    image: str = ""  # foto que tenía el producto al consumirse
+    member_id: int = Field(foreign_key="member.id")
+    consumed_at: datetime = Field(default_factory=utcnow)
+
+
+class DebtPerson(SQLModel, table=True):
+    """Persona fuera de la app (banco, tarjeta, amigo…) que presta o debe."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Debt(SQLModel, table=True):
+    """IOUs between members or external people (banco, tarjeta, amistad).
+    Supports partial payments, due dates, installments (meses sin intereses)
+    and kinds (familiar, prestamo, tarjeta, meses, servicio)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    lender_id: Optional[int] = Field(default=None, foreign_key="member.id")
+    debtor_id: Optional[int] = Field(default=None, foreign_key="member.id")
+    lender_person_id: Optional[int] = Field(default=None, foreign_key="debtperson.id")
+    debtor_person_id: Optional[int] = Field(default=None, foreign_key="debtperson.id")
     amount: float
     description: str = ""
-    kind: str = "familiar"  # familiar | prestamo | tarjeta | servicio
+    kind: str = "familiar"  # familiar | prestamo | tarjeta | meses | servicio
+    installments: int = 0  # compras a meses sin intereses (0 = no aplica)
     notes: str = ""
     due_date: Optional[date] = None
     settled: bool = False
@@ -75,6 +101,62 @@ class DebtPayment(SQLModel, table=True):
     notes: str = ""
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class BoardGame(SQLModel, table=True):
+    """Juego de mesa del inventario familiar (datos de BGG o añadido a mano)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    title: str
+    bgg_id: Optional[int] = Field(default=None, index=True)
+    year: Optional[int] = None
+    image: str = ""  # URL de BGG o /api/media/games/<fichero>
+    thumbnail: str = ""
+    min_players: int = 0
+    max_players: int = 0
+    playing_time: int = 0  # minutos aproximados
+    collection: str = "owned"  # owned | other | wishlist
+    score_sheet: str = ""  # hoja de puntos (vacío = detectar por título/BGG)
+    cost: Optional[float] = None  # cuánto me costó
+    new_value: Optional[float] = None  # en cuánto está nuevo
+    notes: str = ""
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class GamePlayer(SQLModel, table=True):
+    """Jugador de juegos de mesa: miembro de la familia o invitado externo."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    member_id: Optional[int] = Field(default=None, foreign_key="member.id")
+    name: str
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class GameSession(SQLModel, table=True):
+    """Partida de un juego de mesa con sus jugadores y puntuaciones."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    game_id: int = Field(foreign_key="boardgame.id", index=True)
+    played_at: datetime = Field(default_factory=utcnow, index=True)
+    location: str = ""
+    duration_minutes: int = 0
+    notes: str = ""
+    image: str = ""  # foto de la partida en /api/media/games/<fichero>
+    winner_rule: str = "highest"  # highest | lowest
+    sheet: str = ""  # hoja de puntos usada (p. ej. seven-wonders-duel)
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class GameScore(SQLModel, table=True):
+    """Puntuación de un jugador en una partida."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    session_id: int = Field(foreign_key="gamesession.id", index=True)
+    player_id: int = Field(foreign_key="gameplayer.id", index=True)
+    score: float = 0.0
+    details: str = "{}"  # JSON: desglose de la hoja de puntos / victoria instantánea
 
 
 class MaintenanceItem(SQLModel, table=True):
@@ -117,6 +199,17 @@ class Appointment(SQLModel, table=True):
     at: datetime = Field(index=True)
     status: str = "scheduled"  # "scheduled" | "done" | "cancelled"
     notes: str = ""
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class AppointmentPhoto(SQLModel, table=True):
+    """Foto de una cita médica (receta, indicaciones, comprobante…)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    appointment_id: int = Field(foreign_key="appointment.id", index=True)
+    filename: str
+    caption: str = ""
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -251,9 +344,30 @@ class ListItem(SQLModel, table=True):
     list_id: int = Field(foreign_key="tasklist.id", index=True)
     text: str
     done: bool = False
+    status: str = "todo"  # kanban: "todo" | "doing" | "done"
     member_id: Optional[int] = Field(default=None, foreign_key="member.id")
     position: int = 0
     created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class ListItemNote(SQLModel, table=True):
+    """Seguimiento de un elemento de lista (nota con autor y fecha)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    item_id: int = Field(foreign_key="listitem.id", index=True)
+    member_id: int = Field(foreign_key="member.id")
+    text: str
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class ActivityComment(SQLModel, table=True):
+    """Comentario en una actividad del muro de Inicio."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    activity_key: str = Field(index=True)
+    member_id: int = Field(foreign_key="member.id")
+    text: str
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -262,6 +376,17 @@ class Recipe(SQLModel, table=True):
     title: str
     ingredients: str = ""  # one ingredient per line
     steps: str = ""
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class RecipePhoto(SQLModel, table=True):
+    """Foto de una receta (resultado final o detalle importante)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    recipe_id: int = Field(foreign_key="recipe.id", index=True)
+    filename: str
+    caption: str = ""
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -301,6 +426,14 @@ class Expense(SQLModel, table=True):
     day: date = Field(index=True)
     member_id: Optional[int] = Field(default=None, foreign_key="member.id")  # who paid
     created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class ExpenseCategory(SQLModel, table=True):
+    """Categorías de gasto definidas por la familia."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str = Field(unique=True)
     created_at: datetime = Field(default_factory=utcnow)
 
 

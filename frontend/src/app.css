@@ -99,6 +99,7 @@ button {
 }
 
 input[type='text'],
+input[type='search'],
 input[type='password'],
 input[type='number'],
 input[type='date'],
@@ -177,6 +178,7 @@ body.fw-lock {
 /* Campos a 16 px en móvil: evita el zoom automático al enfocar */
 @media (max-width: 900px) {
   input[type='text'],
+  input[type='search'],
   input[type='password'],
   input[type='number'],
   input[type='date'],

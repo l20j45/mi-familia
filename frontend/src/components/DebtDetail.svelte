@@ -55,19 +55,13 @@
  return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`: '';
  }
 
- async function addPayment(e) {
- e.preventDefault();
+ async function submitPayment(value, dayVal, notesVal, fromForm = false) {
  error = '';
- const value = parseFloat(String(payAmount).replace(',', '.'));
- if (!value || value <= 0) {
- error = 'Pon un importe de abono válido.';
- return;
- }
  if (isTemp(debt.id)) return;
  const body = {
  amount: round2(value),
- day: payDay || null,
- notes: payNotes.trim(),
+ day: dayVal || null,
+ notes: notesVal,
  };
  const before = snapshot();
  // Optimista: el abono aparece y lo pendiente baja antes de la petición
@@ -97,11 +91,37 @@
  } catch (err) {
  error = err.message;
  patch(before);
+ if (fromForm) {
  payAmount = String(value);
  payNotes = body.notes;
+ }
  } finally {
  busy = false;
  }
+ }
+
+ async function addPayment(e) {
+ e.preventDefault();
+ error = '';
+ const value = parseFloat(String(payAmount).replace(',', '.'));
+ if (!value || value <= 0) {
+ error = 'Pon un importe de abono válido.';
+ return;
+ }
+ await submitPayment(value, payDay || null, payNotes.trim(), true);
+ }
+
+ async function payMonth() {
+ if (!debt.installments || !debt.monthly_amount) return;
+ const amount = round2(Math.min(debt.monthly_amount, debt.remaining));
+ if (!amount || amount <= 0) return;
+ const nextMonth = Math.min(debt.installments, (debt.installments_paid ?? 0) + 1);
+ await submitPayment(
+ amount,
+ new Date().toISOString().slice(0, 10),
+ `Mes ${nextMonth} de ${debt.installments}`,
+ false
+ );
  }
 
  async function delPayment(id) {
@@ -209,6 +229,12 @@
  <div class="progress"><div class="fill" style={`width:${debt.pct}%`}></div></div>
  <div class="meta">
  <span class="chip">{debt.kind_label}</span>
+ {#if debt.lender_external || debt.debtor_external}
+ <span class="chip">Fuera de la app</span>
+ {/if}
+ {#if debt.installments}
+ <span class="chip">{debt.installments_paid}/{debt.installments} meses · {money(debt.monthly_amount)}/mes</span>
+ {/if}
  {#if debt.description}<span class="muted">{debt.description}</span>{/if}
  {#if debt.due_date}
  <span class="chip" class:red={debt.overdue} class:amber={debt.due_soon}>
@@ -229,13 +255,29 @@
 
  {#if !debt.settled}
  <form class="card add" onsubmit={addPayment}>
- <h3> Registrar abono</h3>
+ <h3>Registrar abono</h3>
+ {#if debt.installments && debt.monthly_amount}
+ <p class="muted msi-line">
+ Mes {(debt.installments_paid ?? 0) + 1} de {debt.installments} · cuota de {money(debt.monthly_amount)}
+ </p>
+ {/if}
  <div class="row">
  <input type="text" inputmode="decimal" placeholder="Importe" aria-label="Importe" bind:value={payAmount} required />
  <input type="date" bind:value={payDay} />
  </div>
  <input type="text" placeholder="Nota (opcional)" aria-label="Nota (opcional)" bind:value={payNotes} />
+ <div class="pay-actions">
  <button class="primary" type="submit" disabled={busy}>Añadir abono</button>
+ {#if debt.installments && debt.monthly_amount}
+ <button
+ class="ghost"
+ type="button"
+ onclick={payMonth}
+ disabled={busy || debt.remaining <= 0}
+ title="Registrar la mensualidad de este mes"
+ >Pagar mes ({money(Math.min(debt.monthly_amount, debt.remaining))})</button>
+ {/if}
+ </div>
  </form>
  {/if}
 
@@ -369,6 +411,17 @@
  display: flex;
  flex-direction: column;
  gap: 0.45rem;
+ }
+
+.msi-line {
+ margin: 0;
+ }
+
+.pay-actions {
+ display: flex;
+ align-items: center;
+ gap: 0.5rem;
+ flex-wrap: wrap;
  }
 
 .add h3,

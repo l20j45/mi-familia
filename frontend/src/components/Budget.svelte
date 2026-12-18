@@ -1,11 +1,11 @@
 <script>
- import { api, money, session } from '../lib/api.svelte.js';
+ import { api, money } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
  import { tempId, reconcile, takeById, insertAt, isTemp } from '../lib/optimistic.js';
+ import { Trash2 } from 'lucide-svelte';
 
  let { members = [] } = $props();
 
- const CATEGORIES = ['General', 'Supermercado', 'Casa', 'Coche', 'Ocio', 'Salud', 'Colegio', 'Regalos'];
  const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun',
  'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
  const MONTHS_FULL = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
@@ -14,17 +14,21 @@
  let now = new Date();
  let year = $state(now.getFullYear());
  let month = $state(now.getMonth()); // 0-based
- let data = $state({ expenses: [], total: 0, by_category: {}, by_member: {} });
+ let data = $state({ expenses: [], total: 0, by_category: {}, by_member: {}, categories: [] });
+ let categories = $state([]);
  let summary = $state({ income: 0, expense: 0, balance: 0, by_category: {}, limits: [] });
  let incomes = $state([]);
  let yearData = $state({ months: [], income: 0, expense: 0 });
  let error = $state('');
  let busy = $state(false);
 
+ // categorías definidas por el usuario
+ let newCategory = $state('');
+
  // form gasto
  let title = $state('');
  let amount = $state('');
- let category = $state('General');
+ let category = $state('');
  let day = $state(new Date().toISOString().slice(0, 10));
  let paidBy = $state('');
 
@@ -105,13 +109,15 @@
 
  async function load() {
  try {
- const [b, s, i, y] = await Promise.all([
+ const [b, s, i, y, cats] = await Promise.all([
  api.get(`/api/budget?year=${year}&month=${month + 1}`),
  api.get(`/api/finance/summary?year=${year}&month=${month + 1}`),
  api.get(`/api/finance/incomes?year=${year}&month=${month + 1}`),
  api.get(`/api/finance/year?year=${year}`),
+ api.get('/api/budget/categories'),
  ]);
  data = b;
+ categories = cats;
  summary = s;
  incomes = i;
  yearData = y;
@@ -124,9 +130,20 @@
  $effect(() => {
  load();
  const off = on('*', (m) => {
- if (m.type.startsWith('expense.') || m.type.startsWith('income.') || m.type === 'finance.limit') load();
+ if (
+ m.type.startsWith('expense.') ||
+ m.type.startsWith('income.') ||
+ m.type === 'finance.limit' ||
+ m.type === 'expense.category'
+ ) load();
  });
  return off;
+ });
+
+ // La categoría del formulario siempre apunta a una existente
+ $effect(() => {
+ const names = categories.map((c) => c.name);
+ if (!category || !names.includes(category)) category = names[0] ?? '';
  });
 
  function move(delta) {
@@ -135,9 +152,47 @@
  month = d.getMonth();
  }
 
+ async function addCategory(e) {
+ e.preventDefault();
+ error = '';
+ const name = newCategory.trim();
+ if (!name || name.length > 30) {
+ error = 'Nombre de categoría inválido';
+ return;
+ }
+ const tmp = { id: tempId('cat'), name };
+ categories = [...categories, tmp];
+ newCategory = '';
+ try {
+ const saved = await api.post('/api/budget/categories', { name });
+ reconcile(categories, tmp.id, saved);
+ } catch (err) {
+ error = err.message;
+ takeById(categories, tmp.id);
+ newCategory = name;
+ }
+ }
+
+ async function removeCategory(cat) {
+ if (typeof cat.id !== 'number') return; // todavía no existe en el servidor
+ if (!confirm(`¿Eliminar la categoría "${cat.name}"? Los gastos ya registrados la conservarán.`)) return;
+ error = '';
+ const gone = takeById(categories, cat.id);
+ try {
+ await api.del(`/api/budget/categories/${cat.id}`);
+ } catch (err) {
+ error = err.message;
+ if (gone) insertAt(categories, gone.index, gone.value);
+ }
+ }
+
  async function add(e) {
  e.preventDefault();
  error = '';
+ if (!category) {
+ error = 'Elige una categoría.';
+ return;
+ }
  const value = parseFloat(amount.replace(',', '.'));
  if (!title.trim() || !value || value <= 0) {
  error = 'Pon concepto e importe válidos.';
@@ -312,11 +367,8 @@
  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
  }
 
- // todas las categorías conocidas: por defecto + con gasto + con límite
- const allCategories = $derived.by(() => {
- const set = new Set([...CATEGORIES,...Object.keys(summary.by_category),...summary.limits.map((l) => l.category)]);
- return [...set].sort();
- });
+ // Solo las categorías del usuario alimentan el presupuesto por categoría
+ const categoryNames = $derived(categories.map((c) => c.name));
 
  const limitByCat = $derived.by(() => {
  const m = {};
@@ -328,12 +380,33 @@
  // mayor gasto del mes: escala las barras de las categorías sin límite definido
  const maxCategory = $derived(
  Math.max(1,...Object.values(data.by_category ?? {}))
-);
+ );
  const maxYear = $derived(
  Math.max(1,...yearData.months.map((m) => Math.max(m.income, m.expense)))
-);
+ );
  const balancePositive = $derived(summary.balance >= 0);
  const overLimits = $derived(summary.limits.filter((l) => l.over));
+
+ const personGroups = $derived.by(() => {
+ const groups = new Map();
+ for (const exp of data.expenses ?? []) {
+ const key = exp.member_name || 'Sin asignar';
+ let g = groups.get(key);
+ if (!g) {
+ g = {
+ name: key,
+ color: exp.member_color || null,
+ total: 0,
+ expenses: [],
+ };
+ groups.set(key, g);
+ }
+ if (!g.color) g.color = exp.member_color || null;
+ g.total = round2(g.total + exp.amount);
+ g.expenses.push(exp);
+ }
+ return [...groups.values()].sort((a, b) => b.total - a.total);
+ });
 </script>
 
 <div class="budget">
@@ -364,11 +437,47 @@
  </div>
  </div>
 
+ <div class="card categories">
+ <h3>Categorías de gasto</h3>
+ <p class="hint">Solo se muestran las categorías que añadas. Los gastos ya registrados conservan su categoría aunque la borres.</p>
+ <form class="cat-add" onsubmit={addCategory}>
+ <input
+ type="text"
+ placeholder="Nueva categoría"
+ aria-label="Nueva categoría"
+ maxlength="30"
+ bind:value={newCategory}
+ />
+ <button class="primary" type="submit">Añadir</button>
+ </form>
+ {#if categories.length}
+ <div class="cat-list">
+ {#each categories as c (c.id)}
+ <div class="cat-item">
+ <span class="cat-name">{c.name}</span>
+ <span class="muted cat-spent">{money(data.by_category?.[c.name] ?? 0)}</span>
+ <button
+ class="ghost danger"
+ type="button"
+ aria-label={`Eliminar categoría ${c.name}`}
+ title="Eliminar categoría"
+ onclick={() => removeCategory(c)}
+ >
+ <Trash2 size={15} strokeWidth={1.5} />
+ </button>
+ </div>
+ {/each}
+ </div>
+ {:else}
+ <p class="empty">Aún no hay categorías. Crea la primera.</p>
+ {/if}
+ </div>
+
  <div class="cards-row">
  <div class="card limits">
  <h3> Presupuesto por categoría</h3>
  <p class="hint">Pon un límite mensual y la barra te dice cuánto llevas (rojo = excedido; vaciar = sin límite).</p>
- {#each allCategories as cat (cat)}
+ {#each categoryNames as cat (cat)}
  {@const lim = limitByCat[cat]}
  {@const spent = spentByCat[cat] ?? 0}
  <div class="limit-row" class:over={lim?.over}>
@@ -391,6 +500,8 @@
  title="Límite mensual"
  />
  </div>
+ {:else}
+ <p class="empty">Aún no hay categorías.</p>
  {/each}
  </div>
 
@@ -419,21 +530,19 @@
  <h3> Nuevo gasto</h3>
  <input type="text" placeholder="Concepto (Ej. Compra del sábado)" aria-label="Concepto (Ej. Compra del sábado)" bind:value={title} required />
  <input type="text" inputmode="decimal" placeholder="Importe" aria-label="Importe" bind:value={amount} required />
- <input aria-label="Importe"
- type="text"
- placeholder="Categoría"
- bind:value={category}
- list="cat-list"
- />
- <datalist id="cat-list">
- {#each allCategories as c (c)}<option value={c} />{/each}
- </datalist>
+ <select bind:value={category} aria-label="Categoría">
+ <option value="">Elige una categoría</option>
+ {#each categories as c (c.id)}<option value={c.name}>{c.name}</option>{/each}
+ </select>
+ {#if !categories.length}
+ <p class="hint">Añade una categoría arriba para poder registrar gastos.</p>
+ {/if}
  <input type="date" bind:value={day} />
- <select bind:value={paidBy}>
+ <select bind:value={paidBy} aria-label="¿Quién pagó?">
  <option value="">¿Quién pagó?</option>
  {#each members as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
  </select>
- <button class="primary" type="submit" disabled={busy}>Registrar gasto</button>
+ <button class="primary" type="submit" disabled={busy || !categories.length || !category}>Registrar gasto</button>
  </form>
 
  <form class="add card" onsubmit={addIncome}>
@@ -451,7 +560,7 @@
  {#each data.expenses as exp (exp.id)}
  <div class="row-item">
  <small class="muted">{fmtDay(exp.day)}</small>
- <span class="txt">{exp.title} <small class="muted">· {exp.category}{exp.member_name ? ` · ${exp.member_name}`: ''}</small></span>
+ <span class="txt">{exp.title} <small class="muted">· {exp.category}{exp.member_name ? ` · pagó ${exp.member_name}`: ''}</small></span>
  <span class="amt">{money(exp.amount)}</span>
  <button class="ghost danger" onclick={() => remove(exp)} disabled={isTemp(exp.id)}>✕</button>
  </div>
@@ -473,6 +582,37 @@
  <p class="empty">Sin ingresos este mes.</p>
  {/each}
  </div>
+ </div>
+
+ <div class="card spender-card">
+ <h3>Gastos por persona</h3>
+ {#if personGroups.length}
+ <div class="spender-list">
+ {#each personGroups as g (g.name)}
+ <div class="spender-group">
+ <div class="spender-head">
+ {#if g.color}
+ <span class="dot" style={`background:${g.color}`}></span>
+ {:else}
+ <span class="dot dot-empty"></span>
+ {/if}
+ <span class="spender-name">{g.name}</span>
+ <span class="amt">{money(g.total)}</span>
+ </div>
+ <ul class="spender-expenses">
+ {#each g.expenses as exp (exp.id)}
+ <li>
+ <span class="exp-title">{exp.title}</span>
+ <span class="exp-meta">{money(exp.amount)} <span class="muted">· {exp.category}</span></span>
+ </li>
+ {/each}
+ </ul>
+ </div>
+ {/each}
+ </div>
+ {:else}
+ <p class="empty">Sin gastos este mes.</p>
+ {/if}
  </div>
 
  {#if error}<p class="error">{error}</p>{/if}
@@ -523,7 +663,7 @@
  gap: 0.15rem;
  }
 
-.stat.label {
+.stat .label {
  font-size: 0.78rem;
  color: var(--muted);
  }
@@ -540,6 +680,55 @@
  grid-template-columns: 1.2fr 1fr;
  gap: 0.6rem;
  align-items: start;
+ }
+
+.categories {
+ display: flex;
+ flex-direction: column;
+ gap: 0.5rem;
+ }
+
+.cat-add {
+ display: flex;
+ gap: 0.45rem;
+ }
+
+.cat-add input {
+ flex: 1;
+ min-width: 0;
+ }
+
+.cat-list {
+ display: flex;
+ flex-direction: column;
+ }
+
+.cat-item {
+ display: flex;
+ align-items: center;
+ gap: 0.55rem;
+ padding: 0.3rem 0;
+ border-bottom: 1px solid var(--border);
+ font-size: 0.88rem;
+ }
+
+.cat-item:last-child {
+ border-bottom: none;
+ }
+
+.cat-item .cat-name {
+ flex: 1;
+ min-width: 0;
+ }
+
+.cat-spent {
+ white-space: nowrap;
+ }
+
+.cat-item .ghost {
+ padding: 0.25rem;
+ display: inline-flex;
+ align-items: center;
  }
 
 .forms {
@@ -576,7 +765,7 @@
  font-size: 0.82rem;
  }
 
-.limit-row.over.cat-name {
+.limit-row.over .cat-name {
  color: #ef4444;
  font-weight: 700;
  }
@@ -660,7 +849,7 @@
  margin-top: 0.4rem;
  }
 
-.forms.add {
+.forms .add {
  display: flex;
  flex-direction: column;
  gap: 0.45rem;
@@ -675,7 +864,7 @@
  font-size: 0.88rem;
  }
 
-.row-item.txt {
+.row-item .txt {
  flex: 1;
  min-width: 0;
  overflow: hidden;
@@ -700,6 +889,88 @@
 .empty {
  color: var(--muted);
  font-size: 0.88rem;
+ }
+
+.spender-card {
+ display: flex;
+ flex-direction: column;
+ gap: 0.6rem;
+ min-width: 0;
+ }
+
+.spender-list {
+ display: grid;
+ grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+ gap: 0.6rem;
+ }
+
+.spender-group {
+ min-width: 0;
+ border: 1px solid var(--border);
+ border-radius: 12px;
+ padding: 0.55rem 0.7rem;
+ }
+
+.spender-head {
+ display: flex;
+ align-items: center;
+ gap: 0.5rem;
+ min-width: 0;
+ }
+
+.dot {
+ width: 0.65rem;
+ height: 0.65rem;
+ border-radius: 999px;
+ flex-shrink: 0;
+ }
+
+.dot-empty {
+ background: var(--muted);
+ }
+
+.spender-name {
+ flex: 1;
+ min-width: 0;
+ font-weight: 600;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+ }
+
+.spender-expenses {
+ list-style: none;
+ margin: 0.4rem 0 0;
+ padding: 0;
+ display: flex;
+ flex-direction: column;
+ gap: 0.2rem;
+ }
+
+.spender-expenses li {
+ display: flex;
+ justify-content: space-between;
+ align-items: baseline;
+ gap: 0.5rem;
+ min-width: 0;
+ font-size: 0.82rem;
+ }
+
+.exp-title {
+ min-width: 0;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+ }
+
+.exp-meta {
+ color: var(--muted);
+ font-size: 0.75rem;
+ white-space: nowrap;
+ flex-shrink: 0;
+ max-width: 60%;
+ overflow: hidden;
+ text-overflow: ellipsis;
  }
 
 .error {

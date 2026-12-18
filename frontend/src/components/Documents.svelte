@@ -1,6 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
  import { api, session } from '../lib/api.svelte.js';
+ import { apiUrl, rewriteUrls } from '../lib/server.js';
  import { tempId, reconcile, takeById, insertAt, patchById, isTemp } from '../lib/optimistic.js';
 
  let docs = $state([]);
@@ -54,12 +55,12 @@
  form.append('file', file);
  if (tag) form.append('tag', tag);
  try {
- const res = await fetch('/api/papra/documents', {
+ const res = await fetch(apiUrl('/api/papra/documents'), {
  method: 'POST',
  headers: { Authorization: `Bearer ${session.token}` },
  body: form,
  });
- const body = await res.json().catch(() => ({}));
+ const body = rewriteUrls(await res.json().catch(() => ({})));
  if (!res.ok) {
  // 409: Papra ya tiene ese nombre; si el backend devuelve el
  // documento existente, la fila temporal se convierte en él.
@@ -99,7 +100,7 @@
  error = '';
  downloading = doc.id;
  try {
- const res = await fetch(`/api/papra/documents/${doc.id}/file`, {
+ const res = await fetch(apiUrl(`/api/papra/documents/${doc.id}/file`), {
  headers: { Authorization: `Bearer ${session.token}` },
  });
  if (!res.ok) {

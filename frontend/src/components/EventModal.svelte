@@ -4,19 +4,42 @@
  import { api } from '../lib/api.svelte.js';
  import { tempId } from '../lib/optimistic.js';
 
- let { date, event, members = [], onclose, onsaved = null, ondelete = null } = $props();
+ let { date, event = null, members = [], onclose, onsaved = null, ondelete = null,
+   presetTitle = '', presetDate = null, presetMemberId = null } = $props();
 
- let title = $state(event?.title ?? '');
+ let title = $state(event?.title ?? presetTitle);
  let notes = $state(event?.notes ?? '');
  let allDay = $state(event?.all_day ?? true);
- let memberId = $state(event?.member_id ?? null);
+ let memberId = $state(event?.member_id ?? presetMemberId ?? null);
  let recurrence = $state(event?.recurrence ?? '');
- let startDate = $state(event ? event.start.slice(0, 10): date);
- let endDate = $state(event ? event.end.slice(0, 10): date);
+ let startDate = $state(event ? event.start.slice(0, 10): (presetDate ?? date));
+ let endDate = $state(event ? event.end.slice(0, 10): (presetDate ?? date));
  let startTime = $state(event && !event.all_day ? event.start.slice(11, 16): '12:00');
  let endTime = $state(event && !event.all_day ? event.end.slice(11, 16): '13:00');
  let error = $state('');
  let busy = $state(false);
+
+ const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+
+ // Selector propio de minutos: el diálogo nativo de <input type="time"> no
+ // cabe en pantallas de 320 px y dejaba el botón "Establecer" cortado.
+ function minutesFor(value) {
+ const out = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'));
+ const current = value.slice(3, 5);
+ if (current && !out.includes(current)) out.push(current);
+ return out.sort();
+ }
+ const startMinutes = $derived(minutesFor(startTime));
+ const endMinutes = $derived(minutesFor(endTime));
+
+ function setHour(field, hour) {
+ if (field === 'start') startTime = `${hour}:${startTime.slice(3, 5)}`;
+ else endTime = `${hour}:${endTime.slice(3, 5)}`;
+ }
+ function setMinute(field, minute) {
+ if (field === 'start') startTime = `${startTime.slice(0, 2)}:${minute}`;
+ else endTime = `${endTime.slice(0, 2)}:${minute}`;
+ }
 
  async function save(e) {
  e.preventDefault();
@@ -121,8 +144,44 @@
 
  {#if !allDay}
  <div class="row">
- <label>Hora <input type="time" bind:value={startTime} /></label>
- <label>A las <input type="time" bind:value={endTime} /></label>
+ <label>Hora
+ <span class="time-pair">
+ <select
+ aria-label="Hora de inicio"
+ value={startTime.slice(0, 2)}
+ onchange={(e) => setHour('start', e.currentTarget.value)}
+ >
+ {#each HOURS as h (h)}<option value={h}>{h}</option>{/each}
+ </select>
+ <span class="colon">:</span>
+ <select
+ aria-label="Minutos de inicio"
+ value={startTime.slice(3, 5)}
+ onchange={(e) => setMinute('start', e.currentTarget.value)}
+ >
+ {#each startMinutes as m (m)}<option value={m}>{m}</option>{/each}
+ </select>
+ </span>
+ </label>
+ <label>A las
+ <span class="time-pair">
+ <select
+ aria-label="Hora de fin"
+ value={endTime.slice(0, 2)}
+ onchange={(e) => setHour('end', e.currentTarget.value)}
+ >
+ {#each HOURS as h (h)}<option value={h}>{h}</option>{/each}
+ </select>
+ <span class="colon">:</span>
+ <select
+ aria-label="Minutos de fin"
+ value={endTime.slice(3, 5)}
+ onchange={(e) => setMinute('end', e.currentTarget.value)}
+ >
+ {#each endMinutes as m (m)}<option value={m}>{m}</option>{/each}
+ </select>
+ </span>
+ </label>
  </div>
  {/if}
 
@@ -186,6 +245,8 @@
  box-shadow: var(--shadow);
  padding: 1.25rem;
  width: min(420px, 100%);
+ max-height: calc(100dvh - 2rem);
+ overflow-y: auto;
  display: flex;
  flex-direction: column;
  gap: 0.75rem;
@@ -199,6 +260,22 @@
  display: grid;
  grid-template-columns: 1fr 1fr;
  gap: 0.75rem;
+ }
+
+.time-pair {
+ display: flex;
+ align-items: center;
+ gap: 0.25rem;
+ }
+
+.time-pair select {
+ width: auto;
+ flex: 1;
+ }
+
+.colon {
+ color: var(--muted);
+ padding-bottom: 2px;
  }
 
  label {
@@ -230,4 +307,14 @@
 .spacer {
  flex: 1;
  }
+
+/* En pantallas estrechas las dos columnas no caben */
+@media (max-width: 420px) {
+ .row {
+ grid-template-columns: 1fr;
+ }
+ .modal {
+ padding: 1rem;
+ }
+}
 </style>

@@ -6,7 +6,7 @@ from pydantic import BaseModel, field_validator
 from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
-from app.models import Debt, DebtPayment, Member, full_name
+from app.models import Debt, DebtPayment, DebtPerson, Member, full_name
 from app.ws import manager
 
 router = APIRouter(prefix="/api/debts", tags=["debts"])
@@ -14,17 +14,22 @@ router = APIRouter(prefix="/api/debts", tags=["debts"])
 KINDS = {
     "familiar": "Familiar",
     "prestamo": "Préstamo",
-    "tarjeta": "Tarjeta",
+    "tarjeta": "Tarjeta de crédito",
+    "meses": "Meses sin intereses",
     "servicio": "Servicio",
 }
+EXTERNAL_COLOR = "#64748b"
 
 
 class DebtInput(BaseModel):
-    lender_id: int  # who paid
-    debtor_id: int  # who owes
+    lender_id: int | None = None  # miembro que prestó / pagó
+    debtor_id: int | None = None  # miembro que debe
+    lender_person_id: int | None = None  # persona externa que prestó
+    debtor_person_id: int | None = None  # persona externa que debe
     amount: float
     description: str = ""
     kind: str = "familiar"
+    installments: int = 0  # meses sin intereses (0 = no aplica)
     notes: str = ""
     due_date: date | None = None
     day: date | None = None
@@ -40,9 +45,14 @@ class DebtInput(BaseModel):
 class DebtPatch(BaseModel):
     description: str | None = None
     kind: str | None = None
+    installments: int | None = None
     notes: str | None = None
     due_date: date | None = None
     amount: float | None = None
+
+
+class PersonInput(BaseModel):
+    name: str
 
 
 class PaymentInput(BaseModel):
@@ -68,9 +78,33 @@ def _payments(debt_id: int, session: SessionDep) -> list[dict]:
     ]
 
 
+def _party(
+    session: SessionDep, member_id: int | None, person_id: int | None, fallback: str = "?"
+) -> dict:
+    if member_id is not None:
+        member = session.get(Member, member_id)
+        return {
+            "id": member_id,
+            "person_id": None,
+            "name": full_name(member) if member else fallback,
+            "color": member.color if member else EXTERNAL_COLOR,
+            "external": False,
+        }
+    if person_id is not None:
+        person = session.get(DebtPerson, person_id)
+        return {
+            "id": None,
+            "person_id": person_id,
+            "name": person.name if person else fallback,
+            "color": EXTERNAL_COLOR,
+            "external": True,
+        }
+    return {"id": None, "person_id": None, "name": fallback, "color": EXTERNAL_COLOR, "external": True}
+
+
 def _serialize(d: Debt, session: SessionDep, with_payments: bool = True) -> dict:
-    lender = session.get(Member, d.lender_id)
-    debtor = session.get(Member, d.debtor_id)
+    lender = _party(session, d.lender_id, d.lender_person_id, "?")
+    debtor = _party(session, d.debtor_id, d.debtor_person_id, "?")
     payments = _payments(d.id, session)
     paid = round(sum(p["amount"] for p in payments), 2)
     if d.settled:
@@ -81,14 +115,25 @@ def _serialize(d: Debt, session: SessionDep, with_payments: bool = True) -> dict
         days = (d.due_date - date.today()).days
         overdue = days < 0
         due_soon = 0 <= days <= 7
+    installments = d.installments if d.kind == "meses" and d.installments > 0 else 0
+    monthly_amount = round(d.amount / installments, 2) if installments else None
+    installments_paid = 0
+    if installments and monthly_amount:
+        installments_paid = installments if d.settled else min(
+            installments, int((paid + 0.005) / (d.amount / installments))
+        )
     out = {
         "id": d.id,
-        "lender_id": d.lender_id,
-        "lender_name": full_name(lender) if lender else "?",
-        "lender_color": lender.color if lender else "#64748b",
-        "debtor_id": d.debtor_id,
-        "debtor_name": full_name(debtor) if debtor else "?",
-        "debtor_color": debtor.color if debtor else "#64748b",
+        "lender_id": lender["id"],
+        "lender_person_id": lender["person_id"],
+        "lender_name": lender["name"],
+        "lender_color": lender["color"],
+        "lender_external": lender["external"],
+        "debtor_id": debtor["id"],
+        "debtor_person_id": debtor["person_id"],
+        "debtor_name": debtor["name"],
+        "debtor_color": debtor["color"],
+        "debtor_external": debtor["external"],
         "amount": d.amount,
         "paid": paid,
         "remaining": remaining,
@@ -96,6 +141,10 @@ def _serialize(d: Debt, session: SessionDep, with_payments: bool = True) -> dict
         "description": d.description,
         "kind": d.kind,
         "kind_label": KINDS.get(d.kind, d.kind),
+        "installments": installments,
+        "monthly_amount": monthly_amount,
+        "installments_paid": installments_paid,
+        "installments_left": max(0, installments - installments_paid) if installments else 0,
         "notes": d.notes,
         "due_date": d.due_date.isoformat() if d.due_date else None,
         "due_soon": due_soon,
@@ -108,6 +157,57 @@ def _serialize(d: Debt, session: SessionDep, with_payments: bool = True) -> dict
     return out
 
 
+def _people(session: SessionDep) -> list[dict]:
+    rows = session.exec(select(DebtPerson)).all()
+    return [
+        {"id": p.id, "name": p.name}
+        for p in sorted(rows, key=lambda p: (p.name or "").casefold())
+    ]
+
+
+def _check_parties(
+    session: SessionDep,
+    lender_id: int | None,
+    lender_person_id: int | None,
+    debtor_id: int | None,
+    debtor_person_id: int | None,
+) -> None:
+    if (lender_id is None) == (lender_person_id is None):
+        raise HTTPException(status_code=422, detail="Indica quién prestó")
+    if (debtor_id is None) == (debtor_person_id is None):
+        raise HTTPException(status_code=422, detail="Indica quién debe")
+    if lender_id is not None and session.get(Member, lender_id) is None:
+        raise HTTPException(status_code=404, detail="Miembro no encontrado")
+    if debtor_id is not None and session.get(Member, debtor_id) is None:
+        raise HTTPException(status_code=404, detail="Miembro no encontrado")
+    if lender_person_id is not None and session.get(DebtPerson, lender_person_id) is None:
+        raise HTTPException(status_code=404, detail="Persona no encontrada")
+    if debtor_person_id is not None and session.get(DebtPerson, debtor_person_id) is None:
+        raise HTTPException(status_code=404, detail="Persona no encontrada")
+    if lender_id is not None and debtor_id is not None and lender_id == debtor_id:
+        raise HTTPException(
+            status_code=422, detail="El prestamista y el deudor no pueden ser el mismo"
+        )
+    if (
+        lender_person_id is not None
+        and debtor_person_id is not None
+        and lender_person_id == debtor_person_id
+    ):
+        raise HTTPException(
+            status_code=422, detail="El prestamista y el deudor no pueden ser el mismo"
+        )
+
+
+def _check_installments(kind: str, installments: int) -> int:
+    if kind == "meses":
+        if installments < 2 or installments > 120:
+            raise HTTPException(
+                status_code=422, detail="Indica el número de meses (entre 2 y 120)"
+            )
+        return installments
+    return 0
+
+
 @router.get("")
 def list_debts(session: SessionDep, _: CurrentMember) -> dict:
     rows = session.exec(select(Debt).order_by(Debt.settled, Debt.day.desc())).all()
@@ -116,6 +216,10 @@ def list_debts(session: SessionDep, _: CurrentMember) -> dict:
     balance: dict[int, float] = {}
     for d in debts:
         if d["settled"]:
+            continue
+        # Los préstamos con alguien fuera de la app no entran en el balance
+        # interno entre miembros.
+        if d["debtor_id"] is None or d["lender_id"] is None:
             continue
         balance[d["debtor_id"]] = round(balance.get(d["debtor_id"], 0) - d["remaining"], 2)
         balance[d["lender_id"]] = round(balance.get(d["lender_id"], 0) + d["remaining"], 2)
@@ -140,7 +244,56 @@ def list_debts(session: SessionDep, _: CurrentMember) -> dict:
             "settled": len([d for d in debts if d["settled"]]),
         },
         "kinds": KINDS,
+        "people": _people(session),
     }
+
+
+@router.get("/people")
+def list_people(session: SessionDep, _: CurrentMember) -> list[dict]:
+    return _people(session)
+
+
+@router.post("/people")
+async def create_person(
+    body: PersonInput, session: SessionDep, member: CurrentMember
+) -> dict:
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="El nombre es obligatorio")
+    if len(name) > 60:
+        raise HTTPException(status_code=422, detail="El nombre es demasiado largo")
+    existing = session.exec(select(DebtPerson)).all()
+    if any((p.name or "").casefold() == name.casefold() for p in existing):
+        raise HTTPException(status_code=409, detail="Esa persona ya existe")
+    person = DebtPerson(name=name, created_by=member.id)
+    session.add(person)
+    session.commit()
+    session.refresh(person)
+    data = {"id": person.id, "name": person.name}
+    await manager.broadcast("debt.person", data)
+    return data
+
+
+@router.delete("/people/{person_id}")
+async def delete_person(
+    person_id: int, session: SessionDep, _: CurrentMember
+) -> dict:
+    person = session.get(DebtPerson, person_id)
+    if person is None:
+        raise HTTPException(status_code=404, detail="Persona no encontrada")
+    used = session.exec(
+        select(Debt).where(
+            (Debt.lender_person_id == person_id) | (Debt.debtor_person_id == person_id)
+        )
+    ).all()
+    if used:
+        raise HTTPException(
+            status_code=400, detail="La persona tiene deudas asociadas; no se puede borrar"
+        )
+    session.delete(person)
+    session.commit()
+    await manager.broadcast("debt.person.deleted", {"id": person_id})
+    return {"ok": True}
 
 
 @router.post("")
@@ -149,18 +302,23 @@ async def create_debt(
 ) -> dict:
     if body.amount <= 0:
         raise HTTPException(status_code=422, detail="El importe debe ser mayor que cero")
-    if body.lender_id == body.debtor_id:
-        raise HTTPException(
-            status_code=422, detail="El prestamista y el deudor no pueden ser el mismo"
-        )
-    if session.get(Member, body.lender_id) is None or session.get(Member, body.debtor_id) is None:
-        raise HTTPException(status_code=404, detail="Miembro no encontrado")
+    _check_parties(
+        session,
+        body.lender_id,
+        body.lender_person_id,
+        body.debtor_id,
+        body.debtor_person_id,
+    )
+    installments = _check_installments(body.kind, body.installments)
     debt = Debt(
         lender_id=body.lender_id,
         debtor_id=body.debtor_id,
+        lender_person_id=body.lender_person_id,
+        debtor_person_id=body.debtor_person_id,
         amount=round(body.amount, 2),
         description=body.description.strip(),
         kind=body.kind,
+        installments=installments,
         notes=body.notes.strip(),
         due_date=body.due_date,
         day=body.day or date.today(),
@@ -187,6 +345,12 @@ async def update_debt(
         if body.kind not in KINDS:
             raise HTTPException(status_code=422, detail="Tipo de deuda inválido")
         debt.kind = body.kind
+    new_kind = body.kind if body.kind is not None else debt.kind
+    new_installments = (
+        body.installments if body.installments is not None else debt.installments
+    )
+    if body.kind is not None or body.installments is not None:
+        debt.installments = _check_installments(new_kind, new_installments)
     if body.notes is not None:
         debt.notes = body.notes.strip()
     if "due_date" in body.model_fields_set:

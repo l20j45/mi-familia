@@ -1,6 +1,7 @@
 <script>
- import { api, session, settings } from '../lib/api.svelte.js';
+ import { api, session, settings, clearSession } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
+ import { isNativeApp, getServerBase } from '../lib/server.js';
 
  const CURRENCIES = [
  { symbol: '$', label: '$ Peso (MXN, ARS, COP, CLP…)' },
@@ -22,8 +23,10 @@
  let error = $state('');
  let saved = $state('');
  let busy = $state(false);
- let pushState = $state(Notification.permission);
+ let pushState = $state(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
  let pushBusy = $state(false);
+ const native = isNativeApp();
+ let serverLabel = $state(getServerBase() || (typeof location !== 'undefined' ? location.origin : ''));
 
  let pwdCurrent = $state('');
  let pwdNew = $state('');
@@ -113,8 +116,15 @@
 
  // --- ICS calendar subscription ---
  let icsUrl = $derived(
- session.member ? `${location.origin}/api/calendar.ics?token=${session.token}`: ''
+ session.member ? `${getServerBase() || location.origin}/api/calendar.ics?token=${session.token}`: ''
 );
+
+ async function changeServer() {
+ if (!confirm('¿Cambiar de servidor? Tendrás que iniciar sesión de nuevo.')) return;
+ clearSession();
+ history.replaceState(null, '', location.pathname + '?setup=1');
+ location.reload();
+ }
 
  async function copyIcs() {
  try {
@@ -258,6 +268,16 @@
  <button class="primary" type="submit"> Copiar enlace de suscripción</button>
  </form>
 
+ {#if native}
+ <div class="card">
+ <h3>Servidor</h3>
+ <p class="hint">La app móvil está conectada a este servidor.</p>
+ <input type="text" readonly value={serverLabel} onclick={(e) => e.currentTarget.select()} />
+ <button class="primary" type="button" onclick={changeServer}>Cambiar servidor</button>
+ </div>
+ {/if}
+
+ {#if !native}
  <div class="card">
  <h3>Notificaciones push</h3>
  <p class="hint">
@@ -271,8 +291,9 @@
  {pushBusy ? 'Activando…': 'Activar notificaciones en este dispositivo'}
  </button>
  {/if}
- <p class="hint">Se activan por dispositivo: repite el paso en cada móvil o PC.</p>
+ <p class="hint">Se activan por dispositivo: repite el paso en cada móvil y PC.</p>
  </div>
+ {/if}
 </div>
 
 <style>

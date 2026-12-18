@@ -1,78 +1,193 @@
 <script>
-  import { backguard } from '../lib/backguard.js';
-  import Icon from './Icon.svelte';
+ import { backguard } from '../lib/backguard.js';
+ import Icon from './Icon.svelte';
  import { api } from '../lib/api.svelte.js';
+ import { tempId, isTemp } from '../lib/optimistic.js';
 
- let { appt, members = [], onclose, onsave = null, onremove = null } = $props();
+ let { appt, members = [], onclose, onsave = null, onremove = null, onupdated = null } = $props();
+
+ // Una cita recién creada puede seguir con id temporal.
+ const existing = $derived(!!appt?.id && !isTemp(appt.id));
+ const apptAt = typeof appt?.at === 'string' ? appt.at : '';
+ const today = new Date().toISOString().slice(0, 10);
 
  let memberId = $state(appt?.member_id ?? (members[0]?.id ?? ''));
  let title = $state(appt?.title ?? '');
  let doctor = $state(appt?.doctor ?? '');
  let place = $state(appt?.place ?? '');
- let day = $state(appt ? appt.at.slice(0, 10): new Date().toISOString().slice(0, 10));
- let time = $state(appt ? appt.at.slice(11, 16): '10:00');
+ let day = $state(apptAt ? apptAt.slice(0, 10) : today);
+ let time = $state(apptAt ? apptAt.slice(11, 16) : '10:00');
+ let status = $state(appt?.status ?? 'scheduled');
  let notes = $state(appt?.notes ?? '');
  let error = $state('');
  let busy = $state(false);
+ let photos = $state([...(appt?.photos ?? [])]);
+ let pendingPhotos = $state([]);
+ let fileInput = $state(null);
+
+ const STATUS_OPTIONS = [
+  { key: 'scheduled', label: 'Programada' },
+  { key: 'done', label: 'Completada' },
+  { key: 'cancelled', label: 'Cancelada' },
+ ];
+
+ // Libera las vistas previas temporales al cerrar el modal.
+ $effect(() => {
+  return () => {
+   for (const p of pendingPhotos) URL.revokeObjectURL(p.preview);
+  };
+ });
+
+ function pickFiles() {
+  fileInput?.click();
+ }
+
+ function syncParent(data) {
+  if (data && data.id != null) onupdated?.(data);
+ }
+
+ async function onFilesChange(e) {
+  const files = Array.from(e.target.files ?? []);
+  e.target.value = '';
+  if (!files.length) return;
+  error = '';
+  if (!existing) {
+   for (const file of files) {
+    pendingPhotos.push({
+     key: tempId('photo'),
+     file,
+     preview: URL.createObjectURL(file),
+     caption: '',
+    });
+   }
+   return;
+  }
+  busy = true;
+  try {
+   for (const file of files) {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('caption', '');
+    const data = await api.postForm(`/api/medical/appointments/${appt.id}/photos`, form);
+    photos = data.photos ?? [];
+    syncParent(data);
+   }
+  } catch (err) {
+   error = err.message;
+  } finally {
+   busy = false;
+  }
+ }
+
+ async function updateCaption(photo, value) {
+  const trimmed = value.trim();
+  if (trimmed === photo.caption) return;
+  const previous = photo.caption;
+  photo.caption = trimmed;
+  error = '';
+  try {
+   const data = await api.patch(`/api/medical/appointment-photos/${photo.id}`, { caption: trimmed });
+   photos = data.photos ?? photos;
+   syncParent(data);
+  } catch (err) {
+   const current = photos.find((p) => p.id === photo.id);
+   if (current) current.caption = previous;
+   error = err.message;
+  }
+ }
+
+ async function removePhoto(photo) {
+  const index = photos.findIndex((p) => p.id === photo.id);
+  if (index === -1) return;
+  const removed = photos.splice(index, 1)[0];
+  error = '';
+  try {
+   const data = await api.del(`/api/medical/appointment-photos/${photo.id}`);
+   photos = data.photos ?? photos;
+   syncParent(data);
+  } catch (err) {
+   photos.splice(index, 0, removed);
+   error = err.message;
+  }
+ }
+
+ function removePending(key) {
+  const i = pendingPhotos.findIndex((p) => p.key === key);
+  if (i === -1) return;
+  URL.revokeObjectURL(pendingPhotos[i].preview);
+  pendingPhotos.splice(i, 1);
+ }
 
  async function save(e) {
- e.preventDefault();
- error = '';
- if (!title.trim() || !memberId) {
- error = 'Elige la persona y el motivo de la cita.';
- return;
- }
- const body = {
- member_id: Number(memberId),
- title: title.trim(),
- doctor: doctor.trim(),
- place: place.trim(),
- at: `${day}T${time}`,
- status: appt?.status ?? 'scheduled',
- notes: notes.trim(),
- };
- // Con el padre al mando el modal se cierra ya; la petición viaja por detrás.
- if (onsave) {
- onsave(body, appt?.id ? appt: null);
- onclose();
- return;
- }
- busy = true;
- try {
- if (appt?.id) {
- await api.patch(`/api/medical/appointments/${appt.id}`, body);
- } else {
- await api.post('/api/medical/appointments', body);
- }
- onclose();
- } catch (err) {
- error = err.message;
- } finally {
- busy = false;
- }
+  e.preventDefault();
+  error = '';
+  if (!title.trim() || !memberId) {
+   error = 'Elige la persona y el motivo de la cita.';
+   return;
+  }
+  const body = {
+   member_id: Number(memberId),
+   title: title.trim(),
+   doctor: doctor.trim(),
+   place: place.trim(),
+   at: `${day}T${time}`,
+   status,
+   notes: notes.trim(),
+  };
+  const pending = pendingPhotos.map((p) => ({
+   file: p.file,
+   caption: (p.caption ?? '').trim(),
+  }));
+  // Con el padre al mando el modal se cierra ya; la petición viaja por detrás.
+  if (onsave) {
+   onsave(body, existing ? appt : null, pending);
+   onclose();
+   return;
+  }
+  busy = true;
+  try {
+   let saved;
+   if (existing) {
+    saved = await api.patch(`/api/medical/appointments/${appt.id}`, body);
+   } else {
+    saved = await api.post('/api/medical/appointments', body);
+    for (const p of pending) {
+     const form = new FormData();
+     form.append('file', p.file);
+     form.append('caption', p.caption);
+     saved = await api.postForm(`/api/medical/appointments/${saved.id}/photos`, form);
+    }
+   }
+   syncParent(saved);
+   onclose();
+  } catch (err) {
+   error = err.message;
+  } finally {
+   busy = false;
+  }
  }
 
  async function remove() {
- if (onremove) {
- onremove(appt);
- onclose();
- return;
- }
- busy = true;
- try {
- await api.del(`/api/medical/appointments/${appt.id}`);
- onclose();
- } catch (err) {
- error = err.message;
- busy = false;
- }
+  if (onremove) {
+   onremove(appt);
+   onclose();
+   return;
+  }
+  busy = true;
+  try {
+   await api.del(`/api/medical/appointments/${appt.id}`);
+   onclose();
+  } catch (err) {
+   error = err.message;
+   busy = false;
+  }
  }
 </script>
 
 <!-- unslop-anything-ignore clickable-div -->
 <div class="overlay" use:backguard={onclose} role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
  <form class="modal" onsubmit={save}>
- <h3>{appt?.id ? 'Editar cita': 'Nueva cita médica'}</h3>
+ <h3>{existing ? 'Editar cita': 'Nueva cita médica'}</h3>
 
  <label>
  ¿Quién va?
@@ -88,19 +203,94 @@
  <label>Hora <input type="time" bind:value={time} required /></label>
  </div>
 
+ <label>
+ Estado
+ <select bind:value={status}>
+ {#each STATUS_OPTIONS as s (s.key)}
+ <option value={s.key}>{s.label}</option>
+ {/each}
+ </select>
+ </label>
+
  <input type="text" placeholder="Doctor/a (opcional)" aria-label="Doctor/a (opcional)" bind:value={doctor} />
  <input type="text" placeholder="Lugar (opcional)" aria-label="Lugar (opcional)" bind:value={place} />
  <textarea rows="2" placeholder="Notas (síntomas, indicaciones…)" aria-label="Notas (síntomas, indicaciones…)" bind:value={notes}></textarea>
 
+ <div class="photos-section">
+ <div class="photos-head">
+ <span class="photos-title">Fotos</span>
+ <button type="button" class="add-photo" onclick={pickFiles} disabled={busy}>
+ <Icon name="camera" size={15} /> {busy ? 'Subiendo…' : 'Añadir foto'}
+ </button>
+ <input
+ type="file"
+ accept="image/*"
+ multiple
+ hidden
+ bind:this={fileInput}
+ onchange={onFilesChange}
+ />
+ </div>
+
+ {#if existing}
+ {#if photos.length === 0}
+ <p class="hint">Añade fotos de la receta, indicaciones o comprobante.</p>
+ {:else}
+ <div class="photo-grid">
+ {#each photos as photo (photo.id)}
+ <div class="photo-card">
+ <img src={photo.url} alt={photo.caption || 'Foto de la cita'} loading="lazy" />
+ <button type="button" class="remove-photo" onclick={() => removePhoto(photo)} title="Quitar foto" aria-label="Quitar foto">
+ <Icon name="trash" size={13} />
+ </button>
+ <input
+ type="text"
+ class="caption-input"
+ placeholder="Pie de foto"
+ aria-label="Pie de foto"
+ maxlength="200"
+ value={photo.caption}
+ onchange={(e) => updateCaption(photo, e.currentTarget.value)}
+ />
+ </div>
+ {/each}
+ </div>
+ {/if}
+ {:else}
+ {#if pendingPhotos.length === 0}
+ <p class="hint">Las fotos se subirán al crear la cita.</p>
+ {:else}
+ <div class="photo-grid">
+ {#each pendingPhotos as p (p.key)}
+ <div class="photo-card">
+ <img src={p.preview} alt="Vista previa de la foto" />
+ <button type="button" class="remove-photo" onclick={() => removePending(p.key)} title="Quitar foto" aria-label="Quitar foto">
+ <Icon name="trash" size={13} />
+ </button>
+ <input
+ type="text"
+ class="caption-input"
+ placeholder="Pie de foto"
+ aria-label="Pie de foto"
+ maxlength="200"
+ bind:value={p.caption}
+ />
+ </div>
+ {/each}
+ </div>
+ {/if}
+ {/if}
+ </div>
+
  {#if error}<p class="error">{error}</p>{/if}
 
  <div class="actions">
- {#if appt?.id}
- <button type="button" class="danger" onclick={remove} disabled={busy}><Icon name="trash" size={15} /></button>
+ {#if existing}
+ <button type="button" class="danger" onclick={remove} disabled={busy} aria-label="Eliminar cita"><Icon name="trash" size={15} /></button>
  {/if}
  <span class="spacer"></span>
  <button type="button" onclick={onclose}>Cancelar</button>
- <button type="submit" class="primary" disabled={busy}>{appt?.id ? 'Guardar': 'Crear cita'}</button>
+ <button type="submit" class="primary" disabled={busy}>{existing ? 'Guardar': 'Crear cita'}</button>
  </div>
  </form>
 </div>
@@ -121,7 +311,9 @@
  border: 1px solid var(--border);
  border-radius: 16px;
  padding: 1.25rem;
- width: min(440px, 100%);
+ width: min(480px, 100%);
+ max-height: 90dvh;
+ overflow-y: auto;
  display: flex;
  flex-direction: column;
  gap: 0.65rem;
@@ -144,6 +336,100 @@
  font-size: 0.85rem;
  }
 
+.photos-section {
+ display: flex;
+ flex-direction: column;
+ gap: 0.5rem;
+ border-top: 1px solid var(--border);
+ padding-top: 0.75rem;
+ }
+
+.photos-head {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 0.5rem;
+ }
+
+.photos-title {
+ font-size: 0.85rem;
+ font-weight: 600;
+ }
+
+.add-photo {
+ display: inline-flex;
+ align-items: center;
+ gap: 0.35rem;
+ font-size: 0.85rem;
+ padding: 0.35rem 0.65rem;
+ }
+
+.hint {
+ margin: 0;
+ font-size: 0.82rem;
+ color: var(--muted);
+ }
+
+.photo-grid {
+ display: grid;
+ grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+ gap: 0.6rem;
+ }
+
+.photo-card {
+ position: relative;
+ display: flex;
+ flex-direction: column;
+ gap: 0.35rem;
+ border: 1px solid var(--border);
+ border-radius: 8px;
+ padding: 0.35rem;
+ background: var(--surface);
+ }
+
+.photo-card img {
+ width: 100%;
+ aspect-ratio: 4 / 3;
+ object-fit: cover;
+ border-radius: 6px;
+ display: block;
+ background: var(--bg);
+ }
+
+.remove-photo {
+ position: absolute;
+ top: 0.55rem;
+ right: 0.55rem;
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ width: 26px;
+ height: 26px;
+ padding: 0;
+ border-radius: 999px;
+ border: 1px solid var(--border);
+ background: var(--surface);
+ color: var(--text);
+ opacity: 0.9;
+ }
+
+.remove-photo:hover {
+ border-color: var(--danger, #dc2626);
+ color: var(--danger, #dc2626);
+ }
+
+.caption-input {
+ width: 100%;
+ font-size: 0.8rem;
+ padding: 0.3rem 0.4rem;
+ }
+
+.error {
+ margin: 0;
+ color: #ef4444;
+ font-size: 0.85rem;
+ }
+
 .actions {
  display: flex;
  align-items: center;
@@ -153,4 +439,19 @@
 .spacer {
  flex: 1;
  }
+
+@media (max-width: 480px) {
+ .overlay {
+  padding: 0.5rem;
+ }
+
+ .modal {
+  padding: 1rem;
+  max-height: 92dvh;
+ }
+
+ .photo-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+ }
+}
 </style>

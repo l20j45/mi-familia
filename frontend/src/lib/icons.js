@@ -7,7 +7,7 @@ import {
   AlertTriangle, MapPin, Cake, Package, Images, MessageSquare, Wallet,
   HandCoins, FolderOpen, Contact, Monitor, Settings, UtensilsCrossed,
   BookOpen, CircleDot, Sun, Moon, Bell, Smartphone, Palette, Globe, Lock,
-  Download, Camera, Check, Clock, TrendingUp, TrendingDown, MoonStar, X, Pencil, Trash2, Plus, Send, Search, LogOut,
+  Download, Camera, Check, Clock, TrendingUp, TrendingDown, MoonStar, X, Pencil, Trash2, Plus, Send, Search, LogOut, Dices,
 } from 'lucide-svelte';
 
 export const ICONS = {
@@ -61,6 +61,7 @@ export const ICONS = {
   monitor: Monitor,
   settings: Settings,
   package: Package,
+  dices: Dices,
   pin: MapPin,
   cake: Cake,
   bell: Bell,

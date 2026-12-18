@@ -1,6 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
  import { api, session } from '../lib/api.svelte.js';
+ import { apiUrl } from '../lib/server.js';
  import { on } from '../lib/realtime.js';
  import { tempId, reconcile, takeById, insertAt, isTemp } from '../lib/optimistic.js';
  import MedicalEntryModal from './MedicalEntryModal.svelte';
@@ -304,7 +305,7 @@
  async function downloadStudy(s) {
  if (!s.papra_id) return;
  try {
- const res = await fetch(`/api/papra/documents/${s.papra_id}/file`, {
+ const res = await fetch(apiUrl(`/api/papra/documents/${s.papra_id}/file`), {
  headers: { Authorization: `Bearer ${session.token}` },
  });
  if (!res.ok) throw new Error('No se pudo descargar el estudio');

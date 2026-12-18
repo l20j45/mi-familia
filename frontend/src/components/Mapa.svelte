@@ -5,6 +5,8 @@
   import { api, session } from '../lib/api.svelte.js';
   import { on } from '../lib/realtime.js';
   import Icon from './Icon.svelte';
+  import { getCurrentPositionCompat } from '../lib/native.js';
+  import { isNativeApp } from '../lib/server.js';
 
   let el = $state(null);
   let map;
@@ -64,12 +66,12 @@
 
   function share() {
     error = msg = '';
-    if (!navigator.geolocation) {
+    if (!isNativeApp() && !navigator.geolocation) {
       error = 'Este navegador no permite geolocalización.';
       return;
     }
     busy = true;
-    navigator.geolocation.getCurrentPosition(
+    getCurrentPositionCompat(
       async (pos) => {
         // Optimista: mi punto aparece en el mapa al instante
         const before = points;

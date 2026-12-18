@@ -193,7 +193,7 @@ export function parseIntent(text) {
     const num = t.match(/(\d+(?:[.,]\d+)?)/);
     if (num) {
       const amount = parseFloat(num[1].replace(',', '.'));
-      let category = 'General';
+      let category = '';
       const catMap = [
         ['super', 'Supermercado'], ['gasolin', 'Coche'], ['combustibl', 'Coche'],
         ['taller', 'Coche'], ['mecánic', 'Coche'], ['mecanic', 'Coche'],
@@ -209,7 +209,7 @@ export function parseIntent(text) {
         title: cleanTitle(raw),
         amount,
         category,
-        description: `Registrar gasto de ${amount} (${category})`,
+        description: `Registrar gasto de ${amount}${category ? ` (${category})` : ''}`,
       };
     }
   }
@@ -335,14 +335,33 @@ export async function executeIntent(intent, text, lists, members = []) {
   const todayIso = new Date().toISOString().slice(0, 10);
 
   if (intent.type === 'expense') {
+    // Las categorías las define la familia: se elige una existente según la pista
+    let cats = [];
+    try {
+      cats = await api.get('/api/budget/categories');
+    } catch { /* el aviso de error sale al registrar */ }
+    if (!cats.length) {
+      return 'Primero crea una categoría de gasto en Gastos.';
+    }
+    const wanted = (intent.category || '').toLowerCase();
+    const hit =
+      cats.find((c) => c.name.toLowerCase() === wanted) ||
+      (wanted
+        ? cats.find(
+            (c) =>
+              c.name.toLowerCase().includes(wanted) ||
+              wanted.includes(c.name.toLowerCase())
+          )
+        : null) ||
+      cats[0];
     await api.post('/api/budget', {
       title: intent.title,
       amount: intent.amount,
-      category: intent.category,
+      category: hit.name,
       day: todayIso,
       member_id: null,
     });
-    return `Gasto registrado: ${intent.title} (${intent.amount}) — ${intent.category}`;
+    return `Gasto registrado: ${intent.title} (${intent.amount}) — ${hit.name}`;
   }
 
   if (intent.type === 'list') {

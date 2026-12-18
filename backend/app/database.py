@@ -41,6 +41,17 @@ def _migrate() -> None:
             for col, sqltype in cols.items():
                 if col not in present:
                     conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {col} {sqltype}")
+        # listitem.status (kanban): pendientes / haciendo / hechos
+        item_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(listitem)")}
+        if item_cols:
+            if "status" not in item_cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE listitem ADD COLUMN status VARCHAR NOT NULL DEFAULT 'todo'"
+                )
+            # los hechos de antes del tablero pasan a 'done'
+            conn.exec_driver_sql(
+                "UPDATE listitem SET status = 'done' WHERE done = 1 AND status = 'todo'"
+            )
         # tasklist.updated_at en instalaciones viejas: arrancar desde created_at
         tasklist_cols = {
             row[1] for row in conn.exec_driver_sql("PRAGMA table_info(tasklist)")
@@ -93,8 +104,9 @@ def _migrate() -> None:
                 if col not in home_cols:
                     conn.exec_driver_sql(f"ALTER TABLE homeitem ADD COLUMN {col} {sqltype}")
         # deuda: tipo, notas y vencimiento (instalaciones existentes)
-        debt_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(debt)")}
-        if debt_cols:
+        debt_cols_info = list(conn.exec_driver_sql("PRAGMA table_info(debt)"))
+        if debt_cols_info:
+            debt_cols = {row[1] for row in debt_cols_info}
             for col, sqltype in {
                 "kind": "VARCHAR DEFAULT 'familiar'",
                 "notes": "VARCHAR DEFAULT ''",
@@ -102,6 +114,65 @@ def _migrate() -> None:
             }.items():
                 if col not in debt_cols:
                     conn.exec_driver_sql(f"ALTER TABLE debt ADD COLUMN {col} {sqltype}")
+            # Personas externas (fuera de la app) y compras a meses sin
+            # intereses. lender_id/debtor_id pasan a ser opcionales; SQLite no
+            # deja quitar NOT NULL con ALTER, así que se reconstruye la tabla
+            # conservando deudas y abonos.
+            info = {row[1]: row for row in conn.exec_driver_sql("PRAGMA table_info(debt)")}
+            needs_rebuild = (
+                "lender_person_id" not in info
+                or "debtor_person_id" not in info
+                or "installments" not in info
+                or info["lender_id"][3] == 1
+                or info["debtor_id"][3] == 1
+            )
+            if needs_rebuild:
+                conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+                conn.exec_driver_sql("DROP TABLE IF EXISTS debt_new")
+                conn.exec_driver_sql(
+                    """
+                    CREATE TABLE debt_new (
+                        id INTEGER PRIMARY KEY,
+                        lender_id INTEGER,
+                        debtor_id INTEGER,
+                        lender_person_id INTEGER,
+                        debtor_person_id INTEGER,
+                        amount FLOAT NOT NULL,
+                        description VARCHAR NOT NULL DEFAULT '',
+                        kind VARCHAR NOT NULL DEFAULT 'familiar',
+                        installments INTEGER NOT NULL DEFAULT 0,
+                        notes VARCHAR NOT NULL DEFAULT '',
+                        due_date DATE,
+                        settled BOOLEAN NOT NULL DEFAULT 0,
+                        day DATE,
+                        created_by INTEGER,
+                        created_at DATETIME,
+                        FOREIGN KEY(lender_id) REFERENCES member(id),
+                        FOREIGN KEY(debtor_id) REFERENCES member(id),
+                        FOREIGN KEY(lender_person_id) REFERENCES debtperson(id),
+                        FOREIGN KEY(debtor_person_id) REFERENCES debtperson(id)
+                    )
+                    """
+                )
+                conn.exec_driver_sql(
+                    """
+                    INSERT INTO debt_new (
+                        id, lender_id, debtor_id, lender_person_id, debtor_person_id,
+                        amount, description, kind, installments, notes, due_date,
+                        settled, day, created_by, created_at
+                    )
+                    SELECT id, lender_id, debtor_id, NULL, NULL, amount,
+                           COALESCE(description, ''), COALESCE(kind, 'familiar'), 0,
+                           COALESCE(notes, ''), due_date, COALESCE(settled, 0),
+                           COALESCE(day, CURRENT_DATE),
+                           COALESCE(created_by, (SELECT id FROM member ORDER BY id LIMIT 1)),
+                           COALESCE(created_at, CURRENT_TIMESTAMP)
+                    FROM debt
+                    """
+                )
+                conn.exec_driver_sql("DROP TABLE debt")
+                conn.exec_driver_sql("ALTER TABLE debt_new RENAME TO debt")
+                conn.exec_driver_sql("PRAGMA foreign_keys=ON")
         # mantenimiento: categoria, proveedor, coste, responsable y foto
         maint_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(maintenanceitem)")}
         if maint_cols:
@@ -114,6 +185,10 @@ def _migrate() -> None:
             }.items():
                 if col not in maint_cols:
                     conn.exec_driver_sql(f"ALTER TABLE maintenanceitem ADD COLUMN {col} {sqltype}")
+        # despensa: foto del producto (instalaciones existentes)
+        pantry_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(pantryitem)")}
+        if pantry_cols and "image" not in pantry_cols:
+            conn.exec_driver_sql("ALTER TABLE pantryitem ADD COLUMN image VARCHAR DEFAULT ''")
         # expediente: dosis, pauta y fin de tratamiento
         entry_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(medicalentry)")}
         if entry_cols:
@@ -124,6 +199,31 @@ def _migrate() -> None:
             }.items():
                 if col not in entry_cols:
                     conn.exec_driver_sql(f"ALTER TABLE medicalentry ADD COLUMN {col} {sqltype}")
+        # juegos de mesa: hoja de puntos por juego y desglose por partida
+        game_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(boardgame)")}
+        if game_cols:
+            if "score_sheet" not in game_cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE boardgame ADD COLUMN score_sheet VARCHAR NOT NULL DEFAULT ''"
+                )
+            if "cost" not in game_cols:
+                conn.exec_driver_sql("ALTER TABLE boardgame ADD COLUMN cost FLOAT")
+            if "new_value" not in game_cols:
+                conn.exec_driver_sql("ALTER TABLE boardgame ADD COLUMN new_value FLOAT")
+        session_cols = {
+            row[1] for row in conn.exec_driver_sql("PRAGMA table_info(gamesession)")
+        }
+        if session_cols and "sheet" not in session_cols:
+            conn.exec_driver_sql(
+                "ALTER TABLE gamesession ADD COLUMN sheet VARCHAR NOT NULL DEFAULT ''"
+            )
+        score_cols = {
+            row[1] for row in conn.exec_driver_sql("PRAGMA table_info(gamescore)")
+        }
+        if score_cols and "details" not in score_cols:
+            conn.exec_driver_sql(
+                "ALTER TABLE gamescore ADD COLUMN details VARCHAR NOT NULL DEFAULT '{}'"
+            )
         conn.commit()
 
 

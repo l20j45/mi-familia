@@ -31,6 +31,8 @@ backend/
                      # maintenance, push, search, settings, activity
   smoke_test_*.py    # pruebas de humo con requests contra un backend vivo
 frontend/
+  android/           # proyecto Android (Capacitor 9; webDir ../dist)
+  capacitor.config.json
   src/
     App.svelte       # shell: login, menú lateral con grupos/submenús, WS
     lib/
@@ -133,6 +135,11 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   por push a los demás; si una lista lleva 5 días parada se recuerda una vez al día.
 - PWA: aviso de "versión nueva" con recarga (`SKIP_WAITING`) y cola offline
   (`lib/outbox.svelte.js`) que guarda las escrituras y las reenvía al volver la red.
+- Juegos de mesa (`routers/games.py`, `Games.svelte`): inventario con BGG o
+  manual, jugadores (familia + invitados), partidas con puntuaciones, ganador e
+  histórico; API BGG con `BGG_API_TOKEN` (sin token se añade a mano).
+- Deudas con personas externas y tipos tarjeta de crédito / meses sin intereses
+  (pago mensual y progreso).
 
 ## Verificación obligatoria
 

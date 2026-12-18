@@ -4,7 +4,7 @@
  Images, Wallet, HandCoins, Package, House, Wrench, Stethoscope, FolderOpen,
  Contact, Users, Monitor, Settings as SettingsIcon, ChevronsLeft, ChevronsRight, ChevronRight, Search as SearchIcon, LogOut, CalendarClock, Map, Menu, X, WifiOff,
  Car, Plug, CreditCard, ShieldCheck, PawPrint, BookOpen, ClipboardList,
- ShoppingCart, ListTodo, Tag,
+ ShoppingCart, ListTodo, Tag, Dices,
  } from 'lucide-svelte';
  import { api, session, settings, loadSettings, clearSession } from './lib/api.svelte.js';
  import { connectWS, disconnectWS, on, onReconnect } from './lib/realtime.js';
@@ -14,6 +14,7 @@
  import Lists from './components/Lists.svelte';
  import Members from './components/Members.svelte';
  import Meals from './components/Meals.svelte';
+ import Games from './components/Games.svelte';
  import Chat from './components/Chat.svelte';
  import Gallery from './components/Gallery.svelte';
  import Budget from './components/Budget.svelte';
@@ -31,12 +32,28 @@
  import Kiosk from './components/Kiosk.svelte';
  import Search from './components/Search.svelte';
  import Login from './components/Login.svelte';
+ import ServerSetup from './components/ServerSetup.svelte';
+ import { isNativeApp, getServerBase } from './lib/server.js';
 
- const HASH_VIEWS = new Set(['dashboard','calendar','schedule','map','lists','meals','chat','gallery','budget','debts','pantry','casa','maintenance','salud','documents','contacts','family','kiosk','settings']);
+ const HASH_VIEWS = new Set(['dashboard','calendar','schedule','map','lists','meals','games','chat','gallery','budget','debts','pantry','casa','maintenance','salud','documents','contacts','family','kiosk','settings']);
  function initialView() {
  const h = location.hash.replace('#', '');
  return HASH_VIEWS.has(h) ? h : 'dashboard';
  }
+ function initialServerSetup() {
+ try {
+ if (new URLSearchParams(location.search).has('setup')) return true;
+ } catch {
+ /* sin URLSearchParams */
+ }
+ return isNativeApp() && !getServerBase();
+ }
+ function finishServerSetup() {
+ const target = location.pathname + location.hash;
+ if (location.search) location.replace(target);
+ else location.reload();
+ }
+ let serverSetup = $state(initialServerSetup());
  let view = $state(initialView());
  let searchOpen = $state(false);
  let casaCategory = $state(null); // {cat, n} when arriving from a Casa submenu
@@ -119,19 +136,19 @@
  // ---- Menu structure: groups instead of scroll ----
  const MENU_ICONS = {
  dashboard: LayoutDashboard, calendar: CalendarDays, schedule: CalendarClock, map: Map, lists: ListChecks,
- meals: UtensilsCrossed, chat: MessageSquare, gallery: Images, budget: Wallet,
+ meals: UtensilsCrossed, games: Dices, chat: MessageSquare, gallery: Images, budget: Wallet,
  debts: HandCoins, pantry: Package, casa: House, maintenance: Wrench,
  salud: Stethoscope, documents: FolderOpen, contacts: Contact, family: Users,
  kiosk: Monitor, settings: SettingsIcon,
  };
  const MENU_LABELS = {
- dashboard: 'Inicio', calendar: 'Calendario', schedule: 'Horario', map: 'Mapa', lists: 'Listas', meals: 'Comidas',
+ dashboard: 'Inicio', calendar: 'Calendario', schedule: 'Horario', map: 'Mapa', lists: 'Listas', meals: 'Comidas', games: 'Juegos',
  chat: 'Chat', gallery: 'Fotos', budget: 'Gastos', debts: 'Deudas',
  pantry: 'Despensa', casa: 'Casa', maintenance: 'Mantenim.', salud: 'Salud', documents: 'Documentos',
  contacts: 'Contactos', family: 'Familia', kiosk: 'Cocina', settings: 'Ajustes',
  };
  const MENU_GROUPS = [
- { label: 'Día a día', items: ['calendar', 'schedule', 'lists', 'meals', 'chat', 'gallery'] },
+ { label: 'Día a día', items: ['calendar', 'schedule', 'lists', 'meals', 'games', 'chat', 'gallery'] },
  { label: 'Finanzas', items: ['budget', 'debts'] },
  { label: 'Hogar', items: ['pantry', 'casa', 'maintenance', 'salud'] },
  { label: 'Más', items: ['documents', 'contacts', 'family', 'map', 'kiosk'] },
@@ -266,7 +283,7 @@
 
  // Aviso de versión nueva: el service worker espera a que el usuario recargue.
  function registerServiceWorker() {
- if (!('serviceWorker' in navigator)) return;
+ if (isNativeApp() || !('serviceWorker' in navigator)) return;
  navigator.serviceWorker
  .register('/sw.js')
  .then((reg) => {
@@ -438,6 +455,12 @@
  const i = lists.findIndex((l) => l.id === e.payload.id);
  if (i >= 0) lists.splice(i, 1);
  });
+ on('list.updated', (e) => {
+ const l = e.payload;
+ if (!l || l.id == null) return;
+ const i = lists.findIndex((x) => x.id === l.id);
+ if (i >= 0) lists[i] = l;
+ });
  on('item.created', (e) => {
  const it = e.payload;
  if (!it || it.id == null) return;
@@ -523,7 +546,9 @@
  </button>
 {/snippet}
 
-{#if !session.member}
+{#if serverSetup}
+ <ServerSetup ondone={finishServerSetup} />
+{:else if !session.member}
  <Login />
 {:else}
  <div class="layout" class:collapsed={railCollapsed} class:menu-open={mobileMenu}>
@@ -665,6 +690,8 @@
  <Lists {lists} {members} kind={listKind} />
  {:else if view === 'meals'}
  <Meals section={mealSection} />
+ {:else if view === 'games'}
+ <Games {members} />
  {:else if view === 'chat'}
  <Chat {members} />
  {:else if view === 'gallery'}
@@ -678,9 +705,9 @@
  {:else if view === 'pantry'}
  <Pantry />
  {:else if view === 'casa'}
- <Casa {members} category={casaCategory} />
+ <Casa {members} category={casaCategory} goto={switchView} />
  {:else if view === 'debts'}
- <Debts />
+ <Debts {members} />
  {:else if view === 'maintenance'}
  <Maintenance />
  {:else if view === 'salud'}

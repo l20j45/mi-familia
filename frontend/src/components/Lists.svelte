@@ -1,8 +1,23 @@
 <script>
- import { api } from '../lib/api.svelte.js';
+ import { api, session } from '../lib/api.svelte.js';
  import { tempId, reconcile, takeById, isTemp } from '../lib/optimistic.js';
- import { Trash2, CalendarPlus, ListChecks, ChevronLeft, ChevronRight } from 'lucide-svelte';
+ import {
+  Trash2,
+  CalendarPlus,
+  ListChecks,
+  ChevronLeft,
+  ChevronRight,
+  Pencil,
+  Save,
+  SquareKanban,
+  CirclePlay,
+  GripVertical,
+  MessageSquare,
+  Send,
+  X,
+ } from 'lucide-svelte';
  import { onDestroy } from 'svelte';
+ import EventModal from './EventModal.svelte';
 
  let { lists, members, kind = null } = $props();
 
@@ -13,6 +28,18 @@
  let newListKindChoice = $state(null); // kind existente o '__new__'
  let newListKindCustom = $state('');
  let creating = $state(false);
+ let view = $state('lists'); // 'lists' | 'board'
+ let editing = $state(false); // edición del nombre y los elementos de la lista
+ let editName = $state('');
+ let editTexts = $state({});
+ let editingItemId = $state(null); // edición rápida de un elemento
+ let editingItemText = $state('');
+ let drag = $state(null); // tarjeta que se arrastra en el tablero
+ let dragOver = $state(null); // columna bajo el puntero
+ let reminderFor = $state(null); // elemento que se convierte en recordatorio
+ let openNotes = $state({}); // elementos con los seguimientos desplegados
+ let noteDraft = $state({}); // texto en curso de cada elemento
+ let busyNote = $state({}); // seguimiento enviándose
  let error = $state('');
  let toast = $state('');
  let canUndo = $state(false);
@@ -141,9 +168,365 @@
  visibleLists.find((l) => l.id === activeListId) ?? visibleLists[0] ?? null
 );
 
+ const STATUSES = [
+ { key: 'todo', label: 'Pendiente' },
+ { key: 'doing', label: 'Haciendo' },
+ { key: 'done', label: 'Hecho' },
+ ];
+ const STATUS_LABEL = { todo: 'Pendiente', doing: 'Haciendo', done: 'Hecho' };
+
+ function statusOf(item) {
+ if (item.done) return 'done';
+ return item.status === 'doing' ? 'doing' : 'todo';
+ }
+
+ // Tablero por categoría: todos los elementos de las listas visibles,
+ // repartidos en las tres columnas de estado.
+ const columns = $derived.by(() => {
+ const map = { todo: [], doing: [], done: [] };
+ for (const list of visibleLists) {
+ for (const item of list.items ?? []) {
+ const key = statusOf(item);
+ (map[key] ?? map.todo).push({ item, list });
+ }
+ }
+ return map;
+ });
+
+ async function setStatus(item, status) {
+ const beforeStatus = item.status;
+ const beforeDone = item.done;
+ item.status = status;
+ item.done = status === 'done';
+ error = '';
+ try {
+ await api.patch(`/api/lists/items/${item.id}`, { status });
+ } catch (err) {
+ item.status = beforeStatus;
+ item.done = beforeDone;
+ error = err.message;
+ }
+ }
+
+ function toggleDoing(item) {
+ return setStatus(item, statusOf(item) === 'doing' ? 'todo' : 'doing');
+ }
+
+ function moveCard(item, dir) {
+ const order = ['todo', 'doing', 'done'];
+ const i = order.indexOf(statusOf(item));
+ const next = order[i + dir];
+ if (next) setStatus(item, next);
+ }
+
+ function startEdit() {
+ if (!activeList) return;
+ editing = true;
+ editName = activeList.name;
+ editTexts = Object.fromEntries(
+ (activeList.items ?? []).map((i) => [i.id, i.text])
+ );
+ }
+
+ function cancelEdit() {
+ editing = false;
+ editName = '';
+ editTexts = {};
+ }
+
+ async function saveEdit() {
+ if (!activeList) return;
+ const list = activeList;
+ const name = editName.trim();
+ if (!name) {
+ error = 'La lista necesita un nombre';
+ return;
+ }
+ error = '';
+
+ // Solo se envían los textos que cambiaron (los temporales aún no existen)
+ const changed = (list.items ?? []).filter((i) => {
+ if (isTemp(i.id)) return false;
+ const next = (editTexts[i.id] ?? i.text).trim();
+ return next && next !== i.text;
+ });
+
+ const before = {
+ name: list.name,
+ items: (list.items ?? []).map((i) => ({ id: i.id, text: i.text })),
+ };
+ list.name = name;
+ for (const i of changed) i.text = (editTexts[i.id] ?? i.text).trim();
+ editing = false;
+ editTexts = {};
+
+ if (name === before.name && !changed.length) return; // nada que guardar
+
+ try {
+ await Promise.all([
+ ...(name !== before.name ? [api.patch(`/api/lists/${list.id}`, { name })] : []),
+ ...changed.map((i) => api.patch(`/api/lists/items/${i.id}`, { text: i.text })),
+ ]);
+ showToast('Cambios guardados');
+ } catch (err) {
+ // Rollback: la respuesta del servidor manda
+ list.name = before.name;
+ for (const o of before.items) {
+ const it = (list.items ?? []).find((x) => x.id === o.id);
+ if (it) it.text = o.text;
+ }
+ error = `No se pudo guardar: ${err.message}`;
+ }
+ }
+
+ function askReminder(item) {
+ reminderFor = item;
+ }
+
+ function todayIso() {
+ const now = new Date();
+ const pad = (n) => String(n).padStart(2, '0');
+ return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+ }
+
+ function fmtDay(iso) {
+ if (!iso) return '';
+ const d = new Date(`${iso.slice(0, 10)}T00:00:00`);
+ return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'long' });
+ }
+
+ function fmtWhen(iso) {
+ if (!iso) return '';
+ const d = new Date(iso);
+ if (Number.isNaN(d.getTime())) return '';
+ const diff = Date.now() - d.getTime();
+ if (diff < 60_000) return 'ahora';
+ if (diff < 3_600_000) return `hace ${Math.floor(diff / 60_000)} min`;
+ if (diff < 86_400_000) return `hace ${Math.floor(diff / 3_600_000)} h`;
+ return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
+ }
+
+ // --- seguimientos de un elemento ---
+ function findItem(id) {
+ for (const l of lists) {
+ const hit = (l.items ?? []).find((i) => i.id === id);
+ if (hit) return hit;
+ }
+ return null;
+ }
+
+ function applyItem(data) {
+ if (!data || data.id == null) return;
+ for (const l of lists) {
+ if (!l.items) continue;
+ const i = l.items.findIndex((x) => x.id === data.id);
+ if (i >= 0) {
+ l.items[i] = data;
+ return;
+ }
+ }
+ }
+
+ function toggleNotes(item) {
+ openNotes[item.id] = !openNotes[item.id];
+ }
+
+ function canDeleteNote(note) {
+ const me = session.member;
+ if (!me) return false;
+ return note.member_id === me.id || !!me.is_admin;
+ }
+
+ async function addNote(item) {
+ const text = (noteDraft[item.id] ?? '').trim();
+ if (!text || isTemp(item.id) || busyNote[item.id]) return;
+ noteDraft[item.id] = '';
+ busyNote[item.id] = true;
+ error = '';
+ const me = session.member ?? {};
+ const temp = {
+ id: tempId('note'),
+ item_id: item.id,
+ member_id: me.id ?? null,
+ member_name: me.name ?? '',
+ member_color: me.color ?? null,
+ member_avatar: me.avatar ?? '',
+ text,
+ created_at: new Date().toISOString(),
+ };
+ item.notes = [...(item.notes ?? []), temp];
+ try {
+ // La respuesta trae el elemento completo (con su autor y sus seguimientos)
+ applyItem(await api.post(`/api/lists/items/${item.id}/notes`, { text }));
+ } catch (err) {
+ const live = findItem(item.id) ?? item;
+ live.notes = (live.notes ?? []).filter((n) => n.id !== temp.id);
+ noteDraft[item.id] = text;
+ error = err.message;
+ } finally {
+ busyNote[item.id] = false;
+ }
+ }
+
+ async function removeNote(item, note) {
+ if (isTemp(note.id) || busyNote[item.id]) return;
+ const live = findItem(item.id) ?? item;
+ const before = live.notes ?? [];
+ live.notes = before.filter((n) => n.id !== note.id);
+ error = '';
+ try {
+ const data = await api.del(`/api/lists/notes/${note.id}`);
+ if (data && data.id != null) applyItem(data);
+ } catch (err) {
+ live.notes = before;
+ error = err.message;
+ }
+ }
+
+ // --- edición rápida de un elemento ---
+ function autofocus(node) {
+ node.focus();
+ if (node.select) node.select();
+ }
+
+ function startItemEdit(item) {
+ if (isTemp(item.id) || editing) return;
+ editingItemId = item.id;
+ editingItemText = item.text;
+ }
+
+ function cancelItemEdit() {
+ editingItemId = null;
+ editingItemText = '';
+ }
+
+ async function saveItemText(item) {
+ if (editingItemId !== item.id) return;
+ const next = editingItemText.trim();
+ editingItemId = null;
+ editingItemText = '';
+ if (!next || next === item.text) return;
+ const before = item.text;
+ item.text = next;
+ error = '';
+ try {
+ await api.patch(`/api/lists/items/${item.id}`, { text: next });
+ } catch (err) {
+ item.text = before;
+ error = err.message;
+ }
+ }
+
+ // --- arrastrar y soltar en el tablero ---
+ let dragRaf = 0;
+
+ function startDrag(e, item) {
+ if (e.pointerType === 'mouse' && e.button !== 0) return;
+ if (isTemp(item.id)) return;
+ e.preventDefault();
+ try {
+ e.currentTarget.setPointerCapture(e.pointerId);
+ } catch { /* el puntero ya se soltó */ }
+ drag = {
+ item,
+ startX: e.clientX,
+ startY: e.clientY,
+ x: e.clientX,
+ y: e.clientY,
+ active: false,
+ };
+ dragOver = null;
+ }
+
+ function onCardPointerDown(e, item) {
+ // Con el ratón se arrastra la tarjeta entera; en táctil, el asa
+ if (e.pointerType !== 'mouse' || e.target.closest('button')) return;
+ startDrag(e, item);
+ }
+
+ function onGripPointerDown(e, item) {
+ e.stopPropagation();
+ startDrag(e, item);
+ }
+
+ function dropTargetAt(x, y) {
+ const cols = [...document.querySelectorAll('.kanban [data-status]')];
+ for (const col of cols) {
+ const r = col.getBoundingClientRect();
+ if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+ return col.getAttribute('data-status');
+ }
+ }
+ // Entre columnas o justo debajo: la más cercana en horizontal
+ const board = document.querySelector('.kanban');
+ if (!board) return null;
+ const b = board.getBoundingClientRect();
+ if (x < b.left || x > b.right || y < b.top - 24 || y > b.bottom + 24) return null;
+ let best = null;
+ let bestDist = Infinity;
+ for (const col of cols) {
+ const r = col.getBoundingClientRect();
+ const d = Math.abs(x - (r.left + r.right) / 2);
+ if (d < bestDist) {
+ bestDist = d;
+ best = col.getAttribute('data-status');
+ }
+ }
+ return best;
+ }
+
+ // Desplaza el tablero mientras el dedo está cerca del borde (móvil)
+ function autoScroll() {
+ if (!drag || !drag.active) {
+ dragRaf = 0;
+ return;
+ }
+ const board = document.querySelector('.kanban');
+ if (board) {
+ const r = board.getBoundingClientRect();
+ if (drag.x > r.right - 48 && board.scrollLeft < board.scrollWidth - board.clientWidth - 1) {
+ board.scrollLeft += 12;
+ } else if (drag.x < r.left + 48 && board.scrollLeft > 0) {
+ board.scrollLeft -= 12;
+ }
+ }
+ dragRaf = requestAnimationFrame(autoScroll);
+ }
+
+ function onPointerMove(e) {
+ if (!drag) return;
+ drag.x = e.clientX;
+ drag.y = e.clientY;
+ if (!drag.active) {
+ if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 6) return;
+ drag.active = true;
+ if (!dragRaf) dragRaf = requestAnimationFrame(autoScroll);
+ }
+ dragOver = dropTargetAt(e.clientX, e.clientY);
+ }
+
+ function endDrag() {
+ if (!drag) return;
+ if (dragRaf) {
+ cancelAnimationFrame(dragRaf);
+ dragRaf = 0;
+ }
+ const { item, active } = drag;
+ const status = dragOver || dropTargetAt(drag.x, drag.y);
+ drag = null;
+ dragOver = null;
+ if (active && status && status !== statusOf(item)) setStatus(item, status);
+ }
+
  function pickTab(k) {
  tab = k;
  activeListId = null;
+ cancelEdit();
+ }
+
+ function openList(id) {
+ activeListId = id;
+ cancelEdit();
  }
 
  async function createList() {
@@ -170,7 +553,7 @@
  creating = false;
  tab = cat;
  activeListId = tmp.id;
- showToast(`Lista "${name}" creada en la categoría ${cat.charAt(0).toUpperCase() + cat.slice(1)}`);
+ showToast(`Lista "${name}" creada en la categoría ${KIND_LABELS[cat] ?? cat}`);
 
  try {
  const data = await api.post('/api/lists', { name, kind: cat, rotates: false });
@@ -198,6 +581,7 @@
  error = '';
  const gone = takeById(lists, lst.id);
  if (activeListId === lst.id) activeListId = null;
+ cancelEdit();
  stashDelete(`Lista "${lst.name}" eliminada`, () => api.del(`/api/lists/${lst.id}`), () => {
  if (gone) lists.splice(gone.index, 0, gone.value);
  });
@@ -278,30 +662,16 @@
  }
  }
 
- async function toCalendar(item) {
- error = toast = '';
- const today = new Date().toISOString().slice(0, 10);
- try {
- await api.post('/api/events', {
- title: item.text,
- all_day: true,
- start: today,
- end: today,
- member_id: null,
- });
- showToast('Recordatorio creado hoy en el calendario');
- } catch (err) {
- error = err.message;
- }
- }
-
  async function toggle(item) {
  const before = item.done;
+ const beforeStatus = item.status;
  item.done = !item.done; // optimista
+ item.status = item.done ? 'done' : 'todo';
  try {
  await api.patch(`/api/lists/items/${item.id}`, { done: item.done });
  } catch (err) {
  item.done = before;
+ item.status = beforeStatus;
  error = err.message;
  }
  }
@@ -356,12 +726,89 @@
 );
 </script>
 
+<svelte:window onpointermove={onPointerMove} onpointerup={endDrag} onpointercancel={endDrag} />
+
+{#snippet who(item)}
+ {#if item.created_by_name}
+ <span class="creator" title={`Añadido por ${item.created_by_name}`}>
+ {#if item.created_by_avatar}
+ <img class="creator-pic" src={item.created_by_avatar} alt={`Añadido por ${item.created_by_name}`} loading="lazy" />
+ {:else}
+ <span class="creator-name">{item.created_by_name}</span>
+ {/if}
+ </span>
+ {/if}
+{/snippet}
+
+{#snippet followups(item)}
+ {#if openNotes[item.id]}
+ <div class="thread" onpointerdown={(e) => e.stopPropagation()}>
+ {#each item.notes ?? [] as note (note.id)}
+ <div class="note">
+ <span
+ class="note-pic"
+ style={note.member_avatar ? '' : `background:${note.member_color || 'var(--surface-2)'}`}
+ >
+ {#if note.member_avatar}
+ <img src={note.member_avatar} alt="" loading="lazy" />
+ {:else}
+ {(note.member_name || '?').trim().charAt(0).toUpperCase()}
+ {/if}
+ </span>
+ <div class="note-main">
+ <div class="note-head">
+ <strong>{note.member_name || 'Alguien'}</strong>
+ <time datetime={note.created_at ?? ''}>{fmtWhen(note.created_at)}</time>
+ <span class="spacer"></span>
+ {#if canDeleteNote(note) && !isTemp(note.id)}
+ <button
+ class="ghost note-del"
+ onclick={() => removeNote(item, note)}
+ title="Borrar seguimiento"
+ aria-label={`Borrar el seguimiento de ${note.member_name || 'este elemento'}`}
+ ><Trash2 size={13} strokeWidth={1.5} /></button>
+ {/if}
+ </div>
+ <p class="note-text">{note.text}</p>
+ </div>
+ </div>
+ {:else}
+ <p class="empty small">Sin seguimientos todavía. Escribe el primero.</p>
+ {/each}
+ <form class="note-form" onsubmit={(e) => { e.preventDefault(); addNote(item); }}>
+ <input
+ type="text"
+ placeholder="Añadir seguimiento…"
+ aria-label={`Añadir seguimiento a ${item.text}`}
+ maxlength="500"
+ bind:value={noteDraft[item.id]}
+ />
+ <button
+ class="primary"
+ type="submit"
+ disabled={busyNote[item.id] || !(noteDraft[item.id] ?? '').trim()}
+ title="Enviar seguimiento"
+ aria-label="Enviar seguimiento"
+ ><Send size={15} strokeWidth={1.5} /></button>
+ </form>
+ </div>
+ {/if}
+{/snippet}
+
 <div class="lists">
  <div class="tabs">
  {#each kinds as k (k.kind)}
  <button class:active={tab === k.kind} onclick={() => pickTab(k.kind)}>{k.label}</button>
  {/each}
  <span class="spacer"></span>
+ <div class="view-switch" role="group" aria-label="Vista de las listas">
+ <button class:active={view === 'lists'} onclick={() => (view = 'lists')} title="Vista de listas" aria-label="Vista de listas">
+ <ListChecks size={15} strokeWidth={1.5} /> Listas
+ </button>
+ <button class:active={view === 'board'} onclick={() => (view = 'board')} title="Tablero por estado" aria-label="Tablero por estado">
+ <SquareKanban size={15} strokeWidth={1.5} /> Tablero
+ </button>
+ </div>
  <button
  class="primary"
  onclick={() => {
@@ -405,13 +852,80 @@
 
  {#if error}<p class="error">{error}</p>{/if}
 
+ {#if view === 'board'}
+ <div class="kanban" aria-label="Tablero por estado">
+ {#each STATUSES as col, ci (col.key)}
+ <section class="kcol" data-status={col.key} class:drop-target={drag?.active && dragOver === col.key}>
+ <header class="kcol-head">
+ <h4>{col.label}</h4>
+ <span class="kcount">{columns[col.key].length}</span>
+ </header>
+ {#each columns[col.key] as card (card.item.id)}
+ <article
+ class="kcard"
+ class:done={col.key === 'done'}
+ class:dragging={drag?.active && drag.item.id === card.item.id}
+ onpointerdown={(e) => onCardPointerDown(e, card.item)}
+ >
+ <div class="kwho">{@render who(card.item)}</div>
+ <p class="ktext">{card.item.text}</p>
+ <div class="kmeta">
+ <button
+ class="ghost kgrip"
+ onpointerdown={(e) => onGripPointerDown(e, card.item)}
+ title="Arrastra para cambiar de estado"
+ aria-label={`Arrastrar ${card.item.text}`}
+ ><GripVertical size={15} strokeWidth={1.5} /></button>
+ <span class="klist">{card.list.name}</span>
+ {#if card.item.member_color}
+ <span class="dot" style={`background:${card.item.member_color}`}></span>
+ {/if}
+ <span class="spacer"></span>
+ <button
+ class="ghost kmove"
+ class:active={openNotes[card.item.id]}
+ onclick={() => toggleNotes(card.item)}
+ title="Seguimientos"
+ aria-label={`Seguimientos de ${card.item.text}`}
+ >
+ <MessageSquare size={15} strokeWidth={1.5} />
+ {#if (card.item.notes ?? []).length}
+ <span class="ncount">{(card.item.notes ?? []).length}</span>
+ {/if}
+ </button>
+ {#if ci > 0}
+ <button
+ class="ghost kmove"
+ onclick={() => moveCard(card.item, -1)}
+ title={`Mover a ${STATUS_LABEL[STATUSES[ci - 1].key]}`}
+ aria-label={`Mover ${card.item.text} a ${STATUS_LABEL[STATUSES[ci - 1].key]}`}
+ ><ChevronLeft size={15} strokeWidth={1.5} /></button>
+ {/if}
+ {#if ci < STATUSES.length - 1}
+ <button
+ class="ghost kmove"
+ onclick={() => moveCard(card.item, 1)}
+ title={`Mover a ${STATUS_LABEL[STATUSES[ci + 1].key]}`}
+ aria-label={`Mover ${card.item.text} a ${STATUS_LABEL[STATUSES[ci + 1].key]}`}
+ ><ChevronRight size={15} strokeWidth={1.5} /></button>
+ {/if}
+ </div>
+ {@render followups(card.item)}
+ </article>
+ {:else}
+ <p class="empty">Sin elementos</p>
+ {/each}
+ </section>
+ {/each}
+ </div>
+ {:else}
  <div class="board">
  <nav class="sidebar" bind:this={sideEl}>
  {#each visibleLists as lst (lst.id)}
  <button
  class="list-btn"
  class:active={activeList && activeList.id === lst.id}
- onclick={() => (activeListId = lst.id)}
+ onclick={() => openList(lst.id)}
  >
  {lst.name}
  <span class="count">{(lst.items ?? []).filter((i) => !i.done).length}</span>
@@ -424,13 +938,34 @@
  {#if activeList}
  <section class="panel">
  <header>
- <h3>{activeList.name}{activeList.rotates ? ' ': ''}</h3>
+ {#if editing}
+ <input
+ class="edit-name"
+ type="text"
+ aria-label="Nombre de la lista"
+ placeholder="Nombre de la lista"
+ bind:value={editName}
+ />
+ {:else}
+ <h3>{activeList.name}</h3>
+ {/if}
  <div class="head-actions">
+ {#if editing}
+ <button class="ghost" onclick={cancelEdit} title="Cancelar la edición" aria-label="Cancelar la edición">
+ <X size={16} strokeWidth={1.5} />
+ </button>
+ {:else}
  {#if activeList.rotates}
  <button onclick={() => rotate(activeList)} title="Asignar pendientes al siguiente miembro">
  Rotar turno
  </button>
  {/if}
+ <button
+ class="ghost"
+ onclick={startEdit}
+ title="Editar el nombre y los elementos"
+ aria-label={`Editar la lista ${activeList.name}`}
+ ><Pencil size={16} strokeWidth={1.5} /></button>
  <button class="ghost" onclick={() => moveList(-1)} disabled={!canMove(-1)} title="Mover antes" aria-label="Mover la lista antes">
  <ChevronLeft size={16} strokeWidth={1.5} />
  </button>
@@ -440,9 +975,42 @@
  <button class="ghost danger" onclick={() => deleteList(activeList)} title="Eliminar la lista" aria-label={`Eliminar la lista ${activeList.name}`}>
  <Trash2 size={16} strokeWidth={1.5} />
  </button>
+ {/if}
  </div>
  </header>
 
+ {#if editing}
+ <div class="edit-actions">
+ <button class="primary" onclick={saveEdit}>
+ <Save size={15} strokeWidth={1.5} /> Guardar cambios
+ </button>
+ <button onclick={cancelEdit}>Cancelar</button>
+ </div>
+ {/if}
+
+ {#if editing}
+ {#each activeList.items ?? [] as item (item.id)}
+ <div class="item" class:done={item.done}>
+ <input type="checkbox" checked={item.done} onchange={() => toggle(item)} disabled={isTemp(item.id)} />
+ {#if isTemp(item.id)}
+ <span class="text">{item.text}</span>
+ {:else}
+ <input
+ class="edit-text"
+ type="text"
+ aria-label={`Texto de ${item.text}`}
+ value={editTexts[item.id] ?? item.text}
+ oninput={(e) => (editTexts[item.id] = e.currentTarget.value)}
+ />
+ {/if}
+ <button class="ghost" onclick={() => removeItem(item)} title="Quitar elemento" aria-label={`Quitar ${item.text}`}>
+ <Trash2 size={15} strokeWidth={1.5} />
+ </button>
+ </div>
+ {:else}
+ <p class="empty">La lista está vacía</p>
+ {/each}
+ {:else}
  <form class="add-item" onsubmit={(e) => { e.preventDefault(); addItem(); }}>
  <input type="text" placeholder="Añadir elemento…" aria-label="Añadir elemento…" bind:value={newText} />
  <button class="primary" type="submit">+</button>
@@ -451,12 +1019,58 @@
  {#each pending as item (item.id)}
  <div class="item">
  <input type="checkbox" checked={item.done} onchange={() => toggle(item)} />
- <span class="text">{item.text}</span>
+ {@render who(item)}
+ {#if editingItemId === item.id}
+ <input
+ class="inline-edit"
+ type="text"
+ aria-label={`Editar ${item.text}`}
+ bind:value={editingItemText}
+ use:autofocus
+ onkeydown={(e) => {
+ if (e.key === 'Enter') {
+ e.preventDefault();
+ saveItemText(item);
+ } else if (e.key === 'Escape') {
+ cancelItemEdit();
+ }
+ }}
+ onblur={() => saveItemText(item)}
+ />
+ {:else}
+ <button
+ class="text text-btn"
+ onclick={() => startItemEdit(item)}
+ title="Toca para editar el texto"
+ >{item.text}</button>
+ {/if}
+ {#if statusOf(item) === 'doing'}
+ <span class="status-tag">Haciendo</span>
+ {/if}
  <button
  class="ghost"
- onclick={() => toCalendar(item)}
- title="Convertir en recordatorio para el calendario (hoy)"
- aria-label={`Convertir ${item.text} en recordatorio`}
+ class:active={openNotes[item.id]}
+ onclick={() => toggleNotes(item)}
+ title="Seguimientos"
+ aria-label={`Seguimientos de ${item.text}`}
+ >
+ <MessageSquare size={15} strokeWidth={1.5} />
+ {#if (item.notes ?? []).length}
+ <span class="ncount">{(item.notes ?? []).length}</span>
+ {/if}
+ </button>
+ <button
+ class="ghost"
+ class:active={statusOf(item) === 'doing'}
+ onclick={() => toggleDoing(item)}
+ title={statusOf(item) === 'doing' ? 'Volver a pendiente' : 'Marcar como en curso'}
+ aria-label={statusOf(item) === 'doing' ? `Volver a pendiente ${item.text}` : `Marcar como en curso ${item.text}`}
+ ><CirclePlay size={15} strokeWidth={1.5} /></button>
+ <button
+ class="ghost"
+ onclick={() => askReminder(item)}
+ title="Crear recordatorio en el calendario"
+ aria-label={`Crear recordatorio de ${item.text} en el calendario`}
  ><CalendarPlus size={15} strokeWidth={1.5} /></button>
  {#if activeList.kind !== 'todo'}
  <button
@@ -484,6 +1098,7 @@
  <Trash2 size={15} strokeWidth={1.5} />
  </button>
  </div>
+ {@render followups(item)}
  {:else}
  <p class="empty">Nada pendiente</p>
  {/each}
@@ -496,12 +1111,50 @@
  {#each doneItems as item (item.id)}
  <div class="item done">
  <input type="checkbox" checked onchange={() => toggle(item)} />
- <span class="text">{item.text}</span>
+ {@render who(item)}
+ {#if editingItemId === item.id}
+ <input
+ class="inline-edit"
+ type="text"
+ aria-label={`Editar ${item.text}`}
+ bind:value={editingItemText}
+ use:autofocus
+ onkeydown={(e) => {
+ if (e.key === 'Enter') {
+ e.preventDefault();
+ saveItemText(item);
+ } else if (e.key === 'Escape') {
+ cancelItemEdit();
+ }
+ }}
+ onblur={() => saveItemText(item)}
+ />
+ {:else}
+ <button
+ class="text text-btn"
+ onclick={() => startItemEdit(item)}
+ title="Toca para editar el texto"
+ >{item.text}</button>
+ {/if}
+ <button
+ class="ghost"
+ class:active={openNotes[item.id]}
+ onclick={() => toggleNotes(item)}
+ title="Seguimientos"
+ aria-label={`Seguimientos de ${item.text}`}
+ >
+ <MessageSquare size={15} strokeWidth={1.5} />
+ {#if (item.notes ?? []).length}
+ <span class="ncount">{(item.notes ?? []).length}</span>
+ {/if}
+ </button>
  <button class="ghost" onclick={() => removeItem(item)} title="Quitar elemento" aria-label={`Quitar ${item.text}`}>
  <Trash2 size={15} strokeWidth={1.5} />
  </button>
  </div>
+ {@render followups(item)}
  {/each}
+ {/if}
  {/if}
  </section>
  {:else}
@@ -510,6 +1163,27 @@
  </section>
  {/if}
  </div>
+ {/if}
+
+ {#if drag?.active}
+ <div class="drag-ghost" style={`left:${drag.x}px; top:${drag.y}px`}>{drag.item.text}</div>
+ {/if}
+
+ {#if reminderFor}
+ <EventModal
+ date={todayIso()}
+ presetDate={todayIso()}
+ presetTitle={reminderFor.text}
+ presetMemberId={reminderFor.member_id ?? null}
+ {members}
+ onclose={() => (reminderFor = null)}
+ onsaved={(entry) => {
+ const day = entry?.start?.slice(0, 10) ?? todayIso();
+ reminderFor = null;
+ showToast(`Recordatorio para el ${fmtDay(day)} en el calendario`);
+ }}
+ />
+ {/if}
 
  {#if toast}
  <div class="toast">
@@ -545,6 +1219,36 @@
  flex: 1;
  }
 
+.view-switch {
+ display: inline-flex;
+ gap: 0.15rem;
+ padding: 0.15rem;
+ border: 1px solid var(--border);
+ border-radius: 10px;
+ background: var(--surface);
+ }
+
+.view-switch button {
+ display: inline-flex;
+ align-items: center;
+ gap: 0.3rem;
+ border: none;
+ background: transparent;
+ padding: 0.35rem 0.6rem;
+ font-size: 0.82rem;
+ border-radius: 7px;
+ color: var(--muted);
+ }
+
+.view-switch button:hover {
+ background: var(--surface-2);
+ }
+
+.view-switch button.active {
+ background: var(--primary-soft);
+ color: var(--primary);
+ }
+
 .new-list {
  display: flex;
  gap: 0.4rem;
@@ -573,6 +1277,10 @@
  grid-template-columns: 220px 1fr;
  gap: 0.75rem;
  align-items: start;
+ }
+
+.board > * {
+ min-width: 0;
  }
 
 .sidebar {
@@ -620,23 +1328,31 @@
  display: flex;
  align-items: center;
  justify-content: space-between;
+ flex-wrap: wrap;
  gap: 0.5rem;
  }
 
 .panel h3 {
  margin: 0;
  font-size: 1.05rem;
+ min-width: 0;
+ overflow-wrap: anywhere;
  }
 
 .head-actions {
  display: flex;
  gap: 0.35rem;
+ margin-left: auto;
  }
 
 .add-item {
  display: flex;
  gap: 0.4rem;
  margin: 0.2rem 0 0.5rem;
+ }
+
+.add-item input {
+ min-width: 0;
  }
 
 .item {
@@ -651,9 +1367,7 @@
 .item .text {
  flex: 1 1 7rem;
  min-width: 0;
- overflow: hidden;
- text-overflow: ellipsis;
- white-space: nowrap;
+ overflow-wrap: anywhere;
  }
 
 .item.done .text {
@@ -670,9 +1384,345 @@
  justify-content: center;
  }
 
+.item button.ghost.active {
+ color: var(--primary);
+ background: var(--primary-soft);
+ }
+
+.item button.text-btn {
+ border: none;
+ background: transparent;
+ padding: 0.1rem 0.15rem;
+ text-align: left;
+ font: inherit;
+ color: inherit;
+ border-radius: 4px;
+ cursor: text;
+ }
+
+.item button.text-btn:hover {
+ background: var(--surface-2);
+ }
+
+.inline-edit {
+ flex: 1 1 7rem;
+ min-width: 0;
+ }
+
+.status-tag {
+ font-size: 0.7rem;
+ color: var(--primary);
+ background: var(--primary-soft);
+ border-radius: 999px;
+ padding: 0.05rem 0.45rem;
+ white-space: nowrap;
+ }
+
+/* Quién añadió el elemento */
+.creator {
+ display: inline-flex;
+ align-items: center;
+ gap: 0.28rem;
+ min-width: 0;
+ flex: 0 1 auto;
+ }
+
+.creator-pic {
+ width: 1.25rem;
+ height: 1.25rem;
+ border-radius: 50%;
+ object-fit: cover;
+ flex-shrink: 0;
+ }
+
+.creator-name {
+ font-size: 0.72rem;
+ color: var(--muted);
+ max-width: 5.5rem;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+ }
+
+.creator-name::after {
+ content: '·';
+ margin-left: 0.3rem;
+ color: var(--border);
+ }
+
+.kwho {
+ display: flex;
+ align-items: center;
+ min-height: 1.25rem;
+ }
+
+/* Seguimientos */
+.thread {
+ margin: 0.1rem 0 0.8rem 1.9rem;
+ padding-left: 0.6rem;
+ border-left: 2px solid var(--border);
+ display: flex;
+ flex-direction: column;
+ gap: 0.5rem;
+ }
+
+.kcard .thread {
+ margin-left: 0;
+ margin-bottom: 0.1rem;
+ }
+
+.note {
+ display: flex;
+ gap: 0.4rem;
+ }
+
+.note-pic {
+ width: 1.4rem;
+ height: 1.4rem;
+ border-radius: 50%;
+ flex-shrink: 0;
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ font-size: 0.62rem;
+ font-weight: 600;
+ color: #fff;
+ overflow: hidden;
+ }
+
+.note-pic img {
+ width: 100%;
+ height: 100%;
+ object-fit: cover;
+ }
+
+.note-main {
+ flex: 1;
+ min-width: 0;
+ }
+
+.note-head {
+ display: flex;
+ align-items: center;
+ gap: 0.4rem;
+ font-size: 0.72rem;
+ color: var(--muted);
+ min-width: 0;
+ }
+
+.note-head strong {
+ font-size: 0.76rem;
+ font-weight: 500;
+ color: var(--text);
+ white-space: nowrap;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ }
+
+.note-text {
+ margin: 0.1rem 0 0;
+ font-size: 0.85rem;
+ overflow-wrap: anywhere;
+ }
+
+.note-del {
+ padding: 0.1rem;
+ min-width: 1.5rem;
+ min-height: 1.5rem;
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ }
+
+.note-form {
+ display: flex;
+ gap: 0.35rem;
+ }
+
+.note-form input {
+ min-width: 0;
+ }
+
+.note-form .primary {
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ padding: 0.4rem 0.55rem;
+ }
+
+.ncount {
+ font-size: 0.66rem;
+ line-height: 1;
+ background: var(--primary-soft);
+ color: var(--primary);
+ border-radius: 999px;
+ padding: 0.12rem 0.28rem;
+ font-variant-numeric: tabular-nums;
+ }
+
+.note-head .spacer {
+ flex: 1;
+ }
+
+.empty.small {
+ font-size: 0.8rem;
+ margin: 0;
+ }
+
+.edit-name {
+ flex: 1;
+ min-width: 0;
+ font-weight: 500;
+ }
+
+.item .edit-text {
+ flex: 1 1 8rem;
+ min-width: 0;
+ }
+
+.edit-actions {
+ display: flex;
+ align-items: center;
+ gap: 0.5rem;
+ margin: 0.2rem 0 0.4rem;
+ }
+
+.edit-actions .primary {
+ display: inline-flex;
+ align-items: center;
+ gap: 0.35rem;
+ }
+
+/* Tablero kanban */
+.kanban {
+ display: grid;
+ grid-template-columns: repeat(3, minmax(0, 1fr));
+ gap: 0.6rem;
+ align-items: start;
+ }
+
+.kcol {
+ background: var(--surface);
+ border: 1px solid var(--border);
+ border-radius: 12px;
+ padding: 0.6rem;
+ display: flex;
+ flex-direction: column;
+ gap: 0.45rem;
+ min-width: 0;
+ }
+
+.kcol-head {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 0.4rem;
+ }
+
+.kcol-head h4 {
+ margin: 0;
+ font-size: 0.82rem;
+ text-transform: uppercase;
+ letter-spacing: 0.04em;
+ color: var(--muted);
+ }
+
+.kcount {
+ background: var(--surface-2);
+ border-radius: 999px;
+ font-size: 0.72rem;
+ padding: 0.05rem 0.45rem;
+ font-variant-numeric: tabular-nums;
+ }
+
+.kcard {
+ background: var(--bg);
+ border: 1px solid var(--border);
+ border-radius: 10px;
+ padding: 0.5rem 0.55rem;
+ display: flex;
+ flex-direction: column;
+ gap: 0.35rem;
+ cursor: grab;
+ }
+
+.kcard.dragging {
+ opacity: 0.45;
+ }
+
+.kcol.drop-target {
+ border-color: var(--primary);
+ background: var(--primary-soft);
+ }
+
+.kgrip {
+ touch-action: none;
+ cursor: grab;
+ padding: 0.2rem;
+ min-width: 1.7rem;
+ min-height: 1.7rem;
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ color: var(--muted);
+ }
+
+.drag-ghost {
+ position: fixed;
+ z-index: 90;
+ pointer-events: none;
+ background: var(--surface);
+ border: 1px solid var(--primary);
+ border-radius: 10px;
+ padding: 0.45rem 0.6rem;
+ box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
+ transform: translate(-50%, -120%);
+ max-width: 70vw;
+ font-size: 0.85rem;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+ }
+
+.kcard.done .ktext {
+ text-decoration: line-through;
+ color: var(--muted);
+ }
+
+.ktext {
+ margin: 0;
+ font-size: 0.9rem;
+ overflow-wrap: anywhere;
+ }
+
+.kmeta {
+ display: flex;
+ align-items: center;
+ gap: 0.35rem;
+ min-width: 0;
+ }
+
+.klist {
+ font-size: 0.72rem;
+ color: var(--muted);
+ overflow: hidden;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+ }
+
+.kmove {
+ padding: 0.25rem;
+ min-width: 1.9rem;
+ min-height: 1.9rem;
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ }
+
 .assign {
  max-width: 8.5rem;
- min-width: 0;
+ min-width: 4.5rem;
+ width: auto;
  font-size: 0.8rem;
  padding: 0.2rem 0.3rem;
  }
@@ -750,7 +1800,7 @@
  opacity: 0.35;
  }
 /* En el móvil la lista ocupa el ancho completo y las listas van en fila */
-@media (max-width: 760px) {
+@media (max-width: 900px) {
  .board {
  grid-template-columns: 1fr;
  }
@@ -767,6 +1817,28 @@
  flex: 0 0 auto;
  white-space: nowrap;
  max-width: 70vw;
+ }
+
+ .search-row input {
+ max-width: 100%;
+ }
+
+ .view-switch button {
+ padding: 0.35rem 0.5rem;
+ }
+
+ /* Kanban: tres columnas que se deslizan en horizontal */
+ .kanban {
+ display: flex;
+ overflow-x: auto;
+ gap: 0.5rem;
+ padding-bottom: 0.4rem;
+ }
+
+ .kcol {
+ flex: 0 0 78vw;
+ /* zona de soltado cómoda aunque la columna esté vacía */
+ min-height: 46vh;
  }
 
  .toast {

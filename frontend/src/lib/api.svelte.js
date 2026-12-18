@@ -2,6 +2,7 @@
 
 import { enqueue } from "./outbox.svelte.js";
 import { tempId } from "./optimistic.js";
+import { apiUrl, rewriteUrls } from "./server.js";
 
 const TOKEN_KEY = "fw_token";
 const MEMBER_KEY = "fw_member";
@@ -65,7 +66,7 @@ async function request(path, options = {}) {
   if (session.token) headers.Authorization = `Bearer ${session.token}`;
   let res;
   try {
-    res = await fetch(path, { ...options, headers });
+    res = await fetch(apiUrl(path), { ...options, headers });
   } catch (err) {
     // Sin red: las escrituras JSON se guardan y se reenvían al volver.
     const method = (options.method ?? "GET").toUpperCase();
@@ -93,7 +94,7 @@ async function request(path, options = {}) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.detail ?? `Error ${res.status}`);
   }
-  return res.json();
+  return rewriteUrls(await res.json());
 }
 
 export const api = {
@@ -105,7 +106,7 @@ export const api = {
 
   // Multipart upload (photos, documents) with the session token.
   async postForm(path, form) {
-    const res = await fetch(path, {
+    const res = await fetch(apiUrl(path), {
       method: "POST",
       headers: { Authorization: `Bearer ${session.token}` },
       body: form,
@@ -118,12 +119,12 @@ export const api = {
       const body = await res.json().catch(() => ({}));
       throw new Error(body.detail ?? `Error ${res.status}`);
     }
-    return res.json();
+    return rewriteUrls(await res.json());
   },
 
   async login(username, password) {
     const form = new URLSearchParams({ username, password });
-    const res = await fetch("/api/auth/token", {
+    const res = await fetch(apiUrl("/api/auth/token"), {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: form,
@@ -132,7 +133,7 @@ export const api = {
       const body = await res.json().catch(() => ({}));
       throw new Error(body.detail ?? "Credenciales incorrectas");
     }
-    const data = await res.json();
+    const data = rewriteUrls(await res.json());
     saveSession(data.access_token, data.member);
     return data.member;
   },

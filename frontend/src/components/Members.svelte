@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte';
   import PasswordModal from './PasswordModal.svelte';
  import { api, session, settings, updateSessionMember } from '../lib/api.svelte.js';
+ import { apiUrl, rewriteUrls } from '../lib/server.js';
  import { tempId } from '../lib/optimistic.js';
 
  let { members, onadded, onremoved } = $props();
@@ -74,7 +75,7 @@
  try {
  const form = new FormData();
  form.append('file', file);
- const res = await fetch('/api/auth/profile/photo', {
+ const res = await fetch(apiUrl('/api/auth/profile/photo'), {
  method: 'POST',
  headers: { Authorization: `Bearer ${session.token}` },
  body: form,
@@ -83,7 +84,7 @@
  const body = await res.json().catch(() => ({}));
  throw new Error(body.detail ?? 'No se pudo subir la foto');
  }
- const updated = await res.json();
+ const updated = rewriteUrls(await res.json());
  updateSessionMember(updated);
  } catch (err) {
  updateSessionMember({ ...session.member, avatar: before });

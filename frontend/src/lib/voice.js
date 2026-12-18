@@ -1,6 +1,7 @@
 // Voice recording -> /api/transcribe (local Whisper backend).
 
 import { session } from './api.svelte.js';
+import { apiUrl } from './server.js';
 
 export function createRecorder() {
   let rec = null;
@@ -32,7 +33,7 @@ export function createRecorder() {
 
       const form = new FormData();
       form.append('file', blob, 'nota.webm');
-      const res = await fetch('/api/transcribe', {
+      const res = await fetch(apiUrl('/api/transcribe'), {
         method: 'POST',
         headers: { Authorization: `Bearer ${session.token}` },
         body: form,

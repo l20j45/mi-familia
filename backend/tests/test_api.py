@@ -99,6 +99,86 @@ def test_lists_flow(client, admin):
     assert client.delete(f"/api/lists/items/{item.json()['id']}", headers=admin).status_code == 200
 
 
+def test_lists_edit_status_and_rename(client, admin):
+    lst = client.post(
+        "/api/lists", headers=admin, json={"name": "Compra", "kind": "shopping"}
+    )
+    lid = lst.json()["id"]
+    item = client.post(f"/api/lists/{lid}/items", headers=admin, json={"text": "Pan"}).json()
+    assert item["status"] == "todo"
+
+    r = client.patch(
+        f"/api/lists/items/{item['id']}", headers=admin, json={"text": "Pan integral"}
+    )
+    assert r.status_code == 200 and r.json()["text"] == "Pan integral"
+
+    r = client.patch(f"/api/lists/items/{item['id']}", headers=admin, json={"status": "doing"})
+    assert r.status_code == 200
+    assert r.json()["status"] == "doing" and r.json()["done"] is False
+
+    r = client.patch(f"/api/lists/items/{item['id']}", headers=admin, json={"status": "done"})
+    assert r.json()["status"] == "done" and r.json()["done"] is True
+
+    # marcar pendiente desde el checkbox vuelve a 'todo'
+    r = client.patch(f"/api/lists/items/{item['id']}", headers=admin, json={"done": False})
+    assert r.json()["status"] == "todo" and r.json()["done"] is False
+
+    bad = client.patch(f"/api/lists/items/{item['id']}", headers=admin, json={"status": "raro"})
+    assert bad.status_code == 422
+
+    r = client.patch(f"/api/lists/{lid}", headers=admin, json={"name": "Súper"})
+    assert r.status_code == 200 and r.json()["name"] == "Súper"
+    assert r.json()["items"][0]["text"] == "Pan integral"
+
+
+def test_lists_creator_and_followups(client, admin, member):
+    lst = client.post(
+        "/api/lists", headers=admin, json={"name": "Mudanza", "kind": "todo"}
+    ).json()
+    item = client.post(
+        f"/api/lists/{lst['id']}/items", headers=admin, json={"text": "Cotizar flete"}
+    ).json()
+    # Quién lo añadió viaja en la respuesta
+    assert item["created_by"] == 1
+    assert item["created_by_name"] == "Admin"
+    assert item["notes"] == []
+
+    # Seguimiento firmado
+    r = client.post(
+        f"/api/lists/items/{item['id']}/notes",
+        headers=admin,
+        json={"text": "Pedí 3 cotizaciones"},
+    )
+    assert r.status_code == 200
+    notes = r.json()["notes"]
+    assert len(notes) == 1
+    assert notes[0]["text"] == "Pedí 3 cotizaciones"
+    assert notes[0]["member_name"] == "Admin"
+
+    # Otro miembro añade el suyo y no puede borrar el del admin
+    r = client.post(
+        f"/api/lists/items/{item['id']}/notes",
+        headers=member["headers"],
+        json={"text": "La más barata es la de Luis"},
+    )
+    assert r.status_code == 200 and len(r.json()["notes"]) == 2
+    del_admin = r.json()["notes"][0]["id"]
+    denied = client.delete(f"/api/lists/notes/{del_admin}", headers=member["headers"])
+    assert denied.status_code == 403
+
+    # El admin sí puede borrar cualquiera
+    assert client.delete(f"/api/lists/notes/{del_admin}", headers=admin).status_code == 200
+    lists = client.get("/api/lists", headers=admin).json()
+    saved = [i for l in lists if l["id"] == lst["id"] for i in l["items"]][0]
+    assert len(saved["notes"]) == 1
+
+    # Texto vacío no crea seguimientos
+    empty = client.post(
+        f"/api/lists/items/{item['id']}/notes", headers=admin, json={"text": "   "}
+    )
+    assert empty.status_code == 422
+
+
 def test_lists_reorder_and_position(client, admin):
     ids = []
     for name in ("Compra", "Tareas", "Viaje"):
@@ -184,6 +264,9 @@ def test_finance_income_limits_and_summary(client, admin):
         "/api/finance/incomes",
         headers=admin,
         json={"title": "Sueldo", "amount": 2000, "day": "2026-12-01"},
+    )
+    client.post(
+        "/api/budget/categories", headers=admin, json={"name": "Supermercado"}
     )
     client.post(
         "/api/budget",

@@ -1,15 +1,18 @@
 """Medical module: appointments + per-member medical record (expediente),
 vital signs and scanned studies (stored in Papra)."""
 import unicodedata
+import uuid
 from datetime import date, datetime
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, field_validator
 from sqlmodel import select
 
+from app.database import DATA_DIR
 from app.deps import CurrentMember, SessionDep
 from app.models import (
     Appointment,
+    AppointmentPhoto,
     Member,
     MedicalEntry,
     MedicalStudy,
@@ -21,6 +24,9 @@ from app.routers import push as push_utils
 from app.ws import manager
 
 router = APIRouter(prefix="/api/medical", tags=["medical"])
+
+APPT_MEDIA_DIR = DATA_DIR / "media" / "appointments"
+APPT_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
 APPOINTMENT_STATUS = ("scheduled", "done", "cancelled")
 ENTRY_KINDS = ("alergia", "condicion", "medicacion", "vacuna", "nota")
@@ -48,6 +54,10 @@ class AppointmentInput(BaseModel):
         if v not in APPOINTMENT_STATUS:
             raise ValueError("Estado inválido")
         return v
+
+
+class PhotoCaptionInput(BaseModel):
+    caption: str = ""
 
 
 class MedicalEntryInput(BaseModel):
@@ -104,8 +114,24 @@ class VitalInput(BaseModel):
         return v
 
 
+def _serialize_appt_photo(p: AppointmentPhoto, session: SessionDep) -> dict:
+    creator = session.get(Member, p.created_by)
+    return {
+        "id": p.id,
+        "url": f"/api/media/appointments/{p.filename}",
+        "caption": p.caption,
+        "created_by_name": full_name(creator) if creator else "?",
+        "created_at": p.created_at.isoformat() if p.created_at else None,
+    }
+
+
 def _serialize_appt(a: Appointment, session: SessionDep) -> dict:
     member = session.get(Member, a.member_id)
+    photos = session.exec(
+        select(AppointmentPhoto)
+        .where(AppointmentPhoto.appointment_id == a.id)
+        .order_by(AppointmentPhoto.id)
+    ).all()
     return {
         "id": a.id,
         "member_id": a.member_id,
@@ -117,6 +143,7 @@ def _serialize_appt(a: Appointment, session: SessionDep) -> dict:
         "at": a.at.isoformat(),
         "status": a.status,
         "notes": a.notes,
+        "photos": [_serialize_appt_photo(p, session) for p in photos],
     }
 
 
@@ -230,6 +257,79 @@ async def create_appointment(
     return data
 
 
+@router.post("/appointments/{appt_id}/photos")
+async def upload_appointment_photo(
+    appt_id: int,
+    session: SessionDep,
+    member: CurrentMember,
+    file: UploadFile = File(...),
+    caption: str = Form(""),
+) -> dict:
+    appt = session.get(Appointment, appt_id)
+    if appt is None:
+        raise HTTPException(status_code=404, detail="Cita no encontrada")
+    APPT_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        from PIL import Image
+
+        with Image.open(file.file) as img:
+            img = img.convert("RGB")
+            img.thumbnail((1400, 1400))
+            filename = f"appt_{appt_id}_{uuid.uuid4().hex[:8]}.jpg"
+            img.save(APPT_MEDIA_DIR / filename, "JPEG", quality=85)
+    except Exception:
+        raise HTTPException(status_code=422, detail="No se pudo procesar la imagen")
+    photo = AppointmentPhoto(
+        appointment_id=appt_id,
+        filename=filename,
+        caption=caption.strip()[:200],
+        created_by=member.id,
+    )
+    session.add(photo)
+    session.commit()
+    session.refresh(photo)
+    data = _serialize_appt(appt, session)
+    await manager.broadcast("appointment.updated", data)
+    return data
+
+
+@router.patch("/appointment-photos/{photo_id}")
+async def update_appointment_photo(
+    photo_id: int, body: PhotoCaptionInput, session: SessionDep, _: CurrentMember
+) -> dict:
+    photo = session.get(AppointmentPhoto, photo_id)
+    if photo is None:
+        raise HTTPException(status_code=404, detail="Foto no encontrada")
+    photo.caption = body.caption.strip()[:200]
+    session.add(photo)
+    session.commit()
+    session.refresh(photo)
+    appt = session.get(Appointment, photo.appointment_id)
+    data = _serialize_appt(appt, session)
+    await manager.broadcast("appointment.updated", data)
+    return data
+
+
+@router.delete("/appointment-photos/{photo_id}")
+async def delete_appointment_photo(
+    photo_id: int, session: SessionDep, _: CurrentMember
+) -> dict:
+    photo = session.get(AppointmentPhoto, photo_id)
+    if photo is None:
+        raise HTTPException(status_code=404, detail="Foto no encontrada")
+    appt_id = photo.appointment_id
+    filename = photo.filename
+    session.delete(photo)
+    session.commit()
+    (APPT_MEDIA_DIR / filename).unlink(missing_ok=True)
+    appt = session.get(Appointment, appt_id)
+    if appt is None:
+        raise HTTPException(status_code=404, detail="Cita no encontrada")
+    data = _serialize_appt(appt, session)
+    await manager.broadcast("appointment.updated", data)
+    return data
+
+
 @router.patch("/appointments/{appt_id}")
 async def update_appointment(
     appt_id: int, body: AppointmentInput, session: SessionDep, _: CurrentMember
@@ -257,8 +357,16 @@ async def delete_appointment(appt_id: int, session: SessionDep, _: CurrentMember
     appt = session.get(Appointment, appt_id)
     if appt is None:
         raise HTTPException(status_code=404, detail="Cita no encontrada")
+    photos = session.exec(
+        select(AppointmentPhoto).where(AppointmentPhoto.appointment_id == appt_id)
+    ).all()
+    filenames = [p.filename for p in photos]
+    for photo in photos:
+        session.delete(photo)
     session.delete(appt)
     session.commit()
+    for filename in filenames:
+        (APPT_MEDIA_DIR / filename).unlink(missing_ok=True)
     await manager.broadcast("appointment.deleted", {"id": appt_id})
     return {"ok": True}
 

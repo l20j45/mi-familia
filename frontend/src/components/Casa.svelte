@@ -9,6 +9,7 @@
  const CATEGORIES = [
  { key: 'vehiculo', icon: 'car', label: 'Vehículos' },
  { key: 'electrodomestico', icon: 'plug', label: 'Inventario' },
+ { key: 'juegos', icon: 'dices', label: 'Juegos' },
  { key: 'suscripcion', icon: 'credit-card', label: 'Suscripciones' },
  { key: 'poliza', icon: 'shield', label: 'Pólizas' },
  { key: 'mascota', icon: 'paw-print', label: 'Mascotas' },
@@ -21,12 +22,13 @@
  };
 
  let items = $state([]);
+ let games = $state([]); // juegos de mesa (pestaña Juegos del inventario)
  let filter = $state('todos');
  let editing = $state(null); // item or {}
  let detail = $state(null); // mini-perfil de vehículo/mascota
  let error = $state('');
 
- let { members = [], category = null } = $props();
+ let { members = [], category = null, goto = null } = $props();
 
  // Menu shortcut: sync the category filter when arriving from the submenu.
  $effect(() => {
@@ -39,9 +41,20 @@
  } catch { /* 401 handled globally */ }
  }
 
+ async function loadGames() {
+ try {
+ games = await api.get('/api/games');
+ } catch { /* 401 handled globally */ }
+ }
+
  $effect(() => {
  load();
+ loadGames();
  const off = on('*', (m) => {
+ if (m.type.startsWith('game.')) {
+ loadGames();
+ return;
+ }
  if (!m.type.startsWith('home.')) return;
  if (m.type === 'home.deleted') {
  const id = m.payload.id;
@@ -179,16 +192,34 @@
  ? items
 : items.filter((i) => (FILTER_CATS[filter] ?? [filter]).includes(i.category))
 );
+
+ const sortedGames = $derived(
+ [...games].sort((a, b) => String(a.title ?? '').localeCompare(String(b.title ?? ''), 'es'))
+ );
+ const ownedGames = $derived(games.filter((g) => (g.collection ?? 'owned') === 'owned'));
+ const collectionValue = $derived(
+ ownedGames.reduce((sum, g) => sum + (Number(g.new_value) || 0), 0)
+ );
+ const collectionCost = $derived(
+ ownedGames.reduce((sum, g) => sum + (Number(g.cost) || 0), 0)
+ );
 </script>
 
 <div class="wrap">
  <div class="toolbar">
  <h2>Registro del hogar</h2>
  <span class="spacer"></span>
+ {#if filter === 'juegos'}
+ <button
+ class="primary"
+ onclick={() => goto?.('games')}
+ >Abrir Juegos</button>
+ {:else}
  <button
  class="primary"
  onclick={() => (editing = filter === 'todos' ? {}: { category: filter })}
  >+ Registro</button>
+ {/if}
  </div>
 
  {#if !detail}
@@ -206,6 +237,50 @@
 
  {#if detail}
  <HomeDetail item={detail} onclose={() => (detail = null)} onedit={(i) => (editing = i)} />
+ {:else if filter === 'juegos'}
+ {#if sortedGames.length}
+ <div class="card games-summary">
+ <span class="muted">
+ {sortedGames.length} {sortedGames.length === 1 ? 'juego' : 'juegos'} · {ownedGames.length} en propiedad
+ </span>
+ <span class="spacer"></span>
+ <span class="value-line">¿Cuánto cuesta mi colección? <strong>{money(collectionValue)}</strong></span>
+ {#if collectionCost > 0}
+ <span class="muted">Costó {money(collectionCost)}</span>
+ {/if}
+ </div>
+ <div class="grid">
+ {#each sortedGames as g (g.id)}
+ <div class="card">
+ <div class="head">
+ {#if g.thumbnail || g.image}
+ <img src={g.thumbnail || g.image} alt={g.title} class="photo" />
+ {:else}
+ <span class="icon"><Icon name="dices" size={16} /></span>
+ {/if}
+ <div class="info">
+ <strong>{g.title}</strong>
+ <small class="muted">
+ {[g.year, g.collection_label, g.min_players ? `${g.min_players}–${g.max_players || g.min_players} jug.` : '']
+ .filter(Boolean)
+ .join(' · ')}
+ </small>
+ </div>
+ </div>
+ <div class="meta">
+ {#if g.cost != null}<small class="muted">Costó {money(g.cost)}</small>{/if}
+ {#if g.new_value != null}<small class="muted">· Nuevo {money(g.new_value)}</small>{/if}
+ {#if g.playing_time > 0}<small class="muted">· {g.playing_time} min</small>{/if}
+ </div>
+ <footer>
+ <button class="ghost open" onclick={() => goto?.('games')}>Abrir en Juegos</button>
+ </footer>
+ </div>
+ {/each}
+ </div>
+ {:else}
+ <p class="empty">Aún no hay juegos de mesa. Añádelos en la sección Juegos.</p>
+ {/if}
  {:else}
  <div class="grid">
  {#each visible as item (item.id)}
@@ -308,6 +383,21 @@
 
 .card.alert { border-color: rgb(239 68 68 / 0.55); }
 .card.warn { border-color: rgb(250 204 21 / 0.5); }
+
+.games-summary {
+ flex-direction: row;
+ align-items: center;
+ flex-wrap: wrap;
+ gap: 0.25rem 0.75rem;
+}
+
+.value-line {
+ font-size: 0.86rem;
+}
+
+.value-line strong {
+ font-size: 1rem;
+}
 
 .head {
  display: flex;

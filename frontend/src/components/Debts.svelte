@@ -9,6 +9,7 @@
 
  let debts = $state([]);
  let balances = $state([]);
+ let people = $state([]); // personas fuera de la app (prestamistas/deudores)
  let summary = $state({ pending_total: 0, overdue: 0, due_soon: 0, settled: 0 });
  let filter = $state('pending'); // pending | settled | all
  let editing = $state(null); // deuda o {}
@@ -20,6 +21,7 @@
  const res = await api.get('/api/debts');
  debts = res.debts;
  balances = res.balances;
+ people = res.people ?? [];
  summary = res.summary;
  // refrescar el detalle abierto con los datos nuevos
  if (detail) detail = debts.find((d) => d.id === detail.id) ?? null;
@@ -52,6 +54,8 @@
  pending = round2(pending + d.remaining);
  if (d.overdue) overdue += 1;
  if (d.due_soon) dueSoon += 1;
+ // Solo las deudas entre miembros entran en el balance interno
+ if (!d.debtor_id || !d.lender_id) continue;
  const debtor = bal.get(d.debtor_id) ?? {
  member_id: d.debtor_id,
  name: d.debtor_name,
@@ -163,6 +167,12 @@
  <div class="progress"><div class="fill" style={`width:${d.pct}%`}></div></div>
  <div class="meta">
  <span class="chip">{d.kind_label}</span>
+ {#if d.lender_external || d.debtor_external}
+ <span class="chip">Fuera de la app</span>
+ {/if}
+ {#if d.installments}
+ <span class="chip">{d.installments_paid}/{d.installments} meses · {money(d.monthly_amount)}/mes</span>
+ {/if}
  {#if d.description}<span class="desc">{d.description}</span>{/if}
  {#if d.due_date}
  <span class="chip" class:red={d.overdue} class:amber={d.due_soon}>
@@ -186,7 +196,7 @@
 {/if}
 
 {#if editing}
- <DebtModal debt={editing} {members} {debts} onsync={sync} onclose={() => (editing = null)} />
+ <DebtModal debt={editing} {members} {people} {debts} onsync={sync} onclose={() => (editing = null)} />
 {/if}
 
 <style>

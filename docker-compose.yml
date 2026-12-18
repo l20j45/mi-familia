@@ -12,6 +12,8 @@ services:
       - PAPRA_URL=${PAPRA_URL:-https://documentos.l20j45.us}
       - PAPRA_API_KEY=${PAPRA_API_KEY:-}
       - PAPRA_ORG_ID=${PAPRA_ORG_ID:-}
+      # Token de aplicación de BoardGameGeek (búsqueda de juegos de mesa)
+      - BGG_API_TOKEN=${BGG_API_TOKEN:-}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
       interval: 30s
