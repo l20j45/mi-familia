@@ -1,12 +1,17 @@
 #!/bin/sh
 # Backup diario de la app: base de datos + medios (fotos, avatares, archivos).
 # Copia consistente de la SQLite y tar de media/files. Guarda 14 dias.
+#
+# Uso: scripts/backup-app.sh [directorio-destino] [volumen-docker]
+#   DEST   por defecto $HOME/mi-familia-backups
+#   VOLUME por defecto mi-familia_backend-data (proyecto docker compose "mi-familia")
 set -e
-DEST=/home/l20j45/mi-familia-backups
+DEST="${1:-$HOME/mi-familia-backups}"
+VOLUME="${2:-mi-familia_backend-data}"
 TS=$(date +%F)
 mkdir -p "$DEST"
 docker run --rm \
-  -v mi-familia_backend-data:/data:ro \
+  -v "$VOLUME":/data:ro \
   -v "$DEST":/backup \
   alpine sh -c "
     apk add -q sqlite >/dev/null 2>&1

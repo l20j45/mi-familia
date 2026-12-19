@@ -7,7 +7,7 @@ services:
     environment:
       # Generate your own: python -c "import secrets; print(secrets.token_hex(32))"
       # Set it in the .env file next to this compose file (see .env.example).
-      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY is missing: copy .env.example to .env and set it}
+      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY is missing - copy .env.example to .env and set it}
       # Papra (document manager, optional) - API key lives only in the backend
       # .env next to the compose file: PAPRA_URL=... / PAPRA_API_KEY=ppapi_...
       - PAPRA_URL=${PAPRA_URL:-}
