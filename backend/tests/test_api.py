@@ -399,6 +399,47 @@ def test_map_share_and_stop(client, admin):
     assert client.get("/api/map", headers=admin).json() == []
 
 
+def test_map_place_geocoded(client, admin, monkeypatch):
+    from app.routers import map as map_router
+
+    async def fake_reverse(lat, lng):
+        return "Calle Mayor 1, Centro, Madrid"
+
+    monkeypatch.setattr(map_router, "_reverse_geocode", fake_reverse)
+    r = client.post("/api/map/me", headers=admin, json={"lat": 40.4168, "lng": -3.7038})
+    data = r.json()
+    assert data["place"] == "Calle Mayor 1, Centro, Madrid"
+    assert data["updated_at"] and "member_avatar" in data
+    listed = client.get("/api/map", headers=admin).json()
+    assert listed[0]["place"] == "Calle Mayor 1, Centro, Madrid"
+    assert listed[0]["updated_at"] == data["updated_at"]
+    # al dejar de compartir desaparece también el lugar
+    client.delete("/api/map/me", headers=admin)
+    assert client.get("/api/map", headers=admin).json() == []
+
+
+def test_short_place_prefers_road_and_city():
+    from app.routers.map import _short_place
+
+    assert (
+        _short_place(
+            {
+                "display_name": "Calle Mayor 1, Centro, Madrid, Comunidad de Madrid, España",
+                "address": {
+                    "road": "Calle Mayor",
+                    "house_number": "1",
+                    "suburb": "Centro",
+                    "city": "Madrid",
+                    "country": "España",
+                },
+            }
+        )
+        == "Calle Mayor 1, Centro, Madrid"
+    )
+    assert _short_place({"display_name": "Parque del Retiro"}) == "Parque del Retiro"
+    assert _short_place({}) == ""
+
+
 def test_reminders_check_and_no_duplicates(client, admin):
     # un vencimiento dentro de la ventana
     from datetime import date, timedelta

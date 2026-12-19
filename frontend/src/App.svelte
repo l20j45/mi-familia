@@ -3,6 +3,7 @@
  LayoutDashboard, CalendarDays, ListChecks, UtensilsCrossed, MessageSquare,
  Images, Wallet, HandCoins, Package, House, Wrench, Stethoscope, FolderOpen,
  Contact, Users, Monitor, Settings as SettingsIcon, ChevronsLeft, ChevronsRight, ChevronRight, Search as SearchIcon, LogOut, CalendarClock, Map, Menu, X, WifiOff,
+ Minimize2, Maximize2,
  Car, Plug, CreditCard, ShieldCheck, PawPrint, BookOpen, ClipboardList, CircleHelp,
  ShoppingCart, ListTodo, Tag, Dices,
  } from 'lucide-svelte';
@@ -261,6 +262,29 @@
  if (!openSubs[key]) {
  openSubs = {...openSubs, [key]: true };
  localStorage.setItem('fw_subs_v2', JSON.stringify(openSubs));
+ }
+ }
+
+ // Modo compacto: todos los grupos plegados y entradas más pequeñas.
+ let navCompact = $state(localStorage.getItem('fw_nav_compact') === '1');
+ if (navCompact) {
+ for (const g of MENU_GROUPS) openGroups[g.label] = false;
+ }
+
+ function toggleCompactNav() {
+ navCompact = !navCompact;
+ localStorage.setItem('fw_nav_compact', navCompact ? '1' : '0');
+ const narrow = isNarrow();
+ const active = MENU_GROUPS.find((g) => g.items.includes(view));
+ const next = {};
+ for (const g of MENU_GROUPS) {
+ next[g.label] = navCompact ? false : !narrow || g === active;
+ }
+ openGroups = next;
+ localStorage.setItem('fw_groups_v2', JSON.stringify(next));
+ if (navCompact) {
+ openSubs = {};
+ localStorage.setItem('fw_subs_v2', '{}');
  }
  }
  let members = $state([]);
@@ -575,13 +599,15 @@
  if (v === 'lists') listKind = opts?.kind ?? null;
  if (v === 'salud') saludTab = opts?.tab ?? null;
  if (v === 'meals') mealSection = opts?.section ?? null;
- if (opts && subsFor(v)) ensureSubOpen(v);
+ if (opts && subsFor(v) && !navCompact) ensureSubOpen(v);
  if (v === 'lists' && lists.length === 0) loadLists();
  // auto-open the group that contains the active section
+ if (!navCompact) {
  for (const g of MENU_GROUPS) {
  if (g.items.includes(v) && !openGroups[g.label]) {
  openGroups = {...openGroups, [g.label]: true };
  localStorage.setItem('fw_groups_v2', JSON.stringify(openGroups));
+ }
  }
  }
  }
@@ -634,8 +660,18 @@
  {#if mobileMenu}<X size={16} strokeWidth={1.5} />{:else if railCollapsed}<ChevronsRight size={16} strokeWidth={1.5} />{:else}<ChevronsLeft size={16} strokeWidth={1.5} />{/if}
  </span>
  </div>
- <nav>
+ <nav class:compact={navCompact}>
  {@render navItem('dashboard')}
+ <button
+ class="compact-toggle"
+ class:active={navCompact}
+ onclick={toggleCompactNav}
+ aria-pressed={navCompact}
+ title={navCompact ? 'Desplegar todos los grupos': 'Colapsar todos los grupos y reducir el menú'}
+ >
+ <span class="ic">{#if navCompact}<Maximize2 size={18} strokeWidth={1.5} />{:else}<Minimize2 size={18} strokeWidth={1.5} />{/if}</span>
+ <span class="label">{navCompact ? 'Desplegar todo': 'Colapsar todo'}</span>
+ </button>
 
  {#if railCollapsed && !isNarrow()}
  {#each MENU_GROUPS.flatMap((g) => g.items) as key (key)}
@@ -1068,6 +1104,48 @@
  flex-direction: column;
  gap: 0.1rem;
  }
+
+/* Botón "Colapsar todo": junto a Inicio, pliega los grupos y reduce el menú */
+.compact-toggle {
+ margin: 0.1rem 0 0.3rem;
+ border: 1px solid var(--border);
+ color: var(--muted);
+ font-size: 0.8rem;
+ padding: 4px 8px;
+}
+
+.compact-toggle:hover {
+ color: var(--text);
+ background: var(--surface-2);
+}
+
+.compact-toggle.active {
+ color: var(--primary);
+ border-color: var(--primary);
+ background: var(--primary-soft);
+}
+
+nav.compact > button,
+nav.compact .group-items button {
+ font-size: 0.8rem;
+ padding: 3px 8px;
+ gap: 7px;
+}
+
+nav.compact .group-head {
+ font-size: 0.66rem;
+ padding: 4px 8px 2px;
+}
+
+nav.compact .subitems button {
+ font-size: 0.76rem;
+ padding: 2px 8px 2px 30px;
+}
+
+nav.compact :global(svg) {
+ width: 15px;
+ height: 15px;
+}
 
 .item-row {
  display: flex;

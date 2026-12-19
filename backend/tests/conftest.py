@@ -9,6 +9,8 @@ os.environ["FAMILYWALL_DATA_DIR"] = str(_TMP)
 os.environ["FAMILYWALL_DB"] = f"sqlite:///{_TMP / 'test.db'}"
 # Sin Papra en las pruebas: los endpoints del proxy devuelven 503.
 os.environ["PAPRA_API_KEY"] = ""
+# Sin geocodificación inversa en las pruebas (no depender de Nominatim).
+os.environ["GEOCODE_URL"] = ""
 
 import pytest
 from fastapi.testclient import TestClient

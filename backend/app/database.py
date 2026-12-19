@@ -33,6 +33,7 @@ def _migrate() -> None:
             "private": "BOOLEAN NOT NULL DEFAULT 0",
         },
         "photo": {"thumb": "VARCHAR"},
+        "memberlocation": {"place": "VARCHAR NOT NULL DEFAULT ''"},
     }
     with engine.connect() as conn:
         for table, cols in added.items():

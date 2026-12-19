@@ -14,7 +14,8 @@
     "android:debug": "vite build && cap sync android && cd android && ./gradlew assembleDebug",
     "android:release": "vite build && cap sync android && cd android && ./gradlew assembleRelease",
     "desktop:dev": "tauri dev",
-    "desktop:build": "tauri build"
+    "desktop:build": "tauri build",
+    "desktop:build:win": "tauri build --bundles nsis"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.0",

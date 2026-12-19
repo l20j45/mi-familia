@@ -538,6 +538,7 @@ class MemberLocation(SQLModel, table=True):
     lat: float
     lng: float
     label: str = ""
+    place: str = ""  # nombre del sitio (geocodificación inversa, solo servidor)
     updated_at: datetime = Field(default_factory=utcnow)
 
 
