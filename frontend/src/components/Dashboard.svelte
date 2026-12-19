@@ -133,7 +133,7 @@
  await recorder.start();
  recording = true;
  } catch (err) {
- alert('No se pudo acceder al micrófono: ' + err.message);
+ alert(err.message);
  }
  }
 

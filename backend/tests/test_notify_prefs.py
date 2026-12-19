@@ -73,3 +73,42 @@ def test_notify_without_area_is_never_suppressed(client, member, monkeypatch):
     client.post("/api/push/presence", headers=member["headers"], json={"area": "chat"})
     push_utils.notify([member["id"]], "Recordatorio", "x")
     assert len(calls) == 1
+
+
+def test_map_share_notifies_family_and_opens_map(client, admin, member, monkeypatch):
+    from app.routers import map as map_router
+
+    assert push_utils.AREAS["map"][1] == "map"
+
+    calls = []
+    monkeypatch.setattr(
+        map_router,
+        "notify_all_except",
+        lambda *args, **kwargs: calls.append((args, kwargs)),
+    )
+
+    r = client.post(
+        "/api/map/me",
+        headers=member["headers"],
+        json={"lat": 19.43, "lng": -99.13, "label": "Casa"},
+    )
+    assert r.status_code == 200, r.text
+    assert len(calls) == 1
+    member_id, title, text = calls[0][0]
+    assert member_id == member["id"]
+    assert "Maria" in text and "Casa" in text
+    assert calls[0][1]["area"] == "map"
+    assert "Ubicación" in title
+
+    # Las actualizaciones periódicas no repiten el aviso.
+    r = client.post(
+        "/api/map/me",
+        headers=member["headers"],
+        json={"lat": 19.44, "lng": -99.14, "notify": False},
+    )
+    assert r.status_code == 200, r.text
+    assert len(calls) == 1
+
+    # El aviso de ubicación se puede silenciar como los demás.
+    prefs = client.get("/api/push/prefs", headers=admin).json()
+    assert {a["key"]: a for a in prefs["areas"]}["map"]["enabled"] is True

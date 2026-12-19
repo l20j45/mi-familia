@@ -24,6 +24,8 @@ export function clearSession() {
   session.member = null;
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(MEMBER_KEY);
+  // Al cerrar sesión se deja de compartir la ubicación automáticamente.
+  localStorage.removeItem("fw_map_periodic");
 }
 
 // Refresh the logged-in member's own data (profile edits) in storage.

@@ -36,6 +36,8 @@
  import { isNativeApp, getServerBase } from './lib/server.js';
  import { syncNativePush, initNativeRouting } from './lib/native.js';
  import { presenceArea, sendPresence } from './lib/presence.js';
+ import { locationSharing, bindLocationSharingVisibility } from './lib/locationSharing.svelte.js';
+ import { untrack } from 'svelte';
 
  const HASH_VIEWS = new Set(['dashboard','calendar','schedule','map','lists','meals','games','chat','gallery','budget','debts','pantry','casa','maintenance','salud','documents','contacts','family','kiosk','settings']);
  function initialView() {
@@ -339,8 +341,13 @@
  loadSettings();
  registerServiceWorker();
  initOutbox();
+ bindLocationSharingVisibility();
+ untrack(() => locationSharing.resume());
  }
- return () => disconnectWS();
+ return () => {
+ disconnectWS();
+ locationSharing.pause();
+ };
  });
 
  // Aviso tocado: abre su pantalla (si todavía no hay sesión, espera al login).

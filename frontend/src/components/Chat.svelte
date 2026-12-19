@@ -43,7 +43,7 @@
  await recorder.start();
  recording = true;
  } catch (err) {
- error = 'No se pudo acceder al micrófono: ' + err.message;
+ error = err.message;
  }
  }
 
@@ -272,6 +272,7 @@
 
 .messages {
  flex: 1;
+ min-height: 0;
  overflow-y: auto;
  display: flex;
  flex-direction: column;
@@ -361,6 +362,11 @@
  gap: 0.4rem;
  }
 
+.composer input {
+ flex: 1;
+ min-width: 0;
+}
+
 .voice-status {
  margin: -0.2rem 0 0;
  padding: 0.5rem 0.8rem;
@@ -387,4 +393,22 @@
  color: #fff;
  box-shadow: 0 0 0 3px rgb(239 68 68 / 0.25);
  }
+
+/* Móvil: el chat ocupa el alto visible (sin contar cabecera y barra inferior)
+   para que el compositor quede siempre a la vista, también con el teclado. */
+@media (max-width: 900px) {
+ .chat {
+ height: calc(
+ 100dvh - 3.6rem - 5.4rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+ );
+ min-height: 0;
+ }
+
+ .threadbar {
+ max-height: 3.2rem;
+ overflow-x: auto;
+ flex-wrap: nowrap;
+ scrollbar-width: none;
+ }
+}
 </style>

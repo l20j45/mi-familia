@@ -3,6 +3,27 @@
 import { session } from './api.svelte.js';
 import { apiUrl } from './server.js';
 
+/** Traduce los errores del micrófono a mensajes claros en español. */
+export function voiceErrorMessage(err) {
+  const name = err?.name ?? '';
+  const message = err?.message ?? String(err ?? '');
+  if (
+    name === 'NotAllowedError' ||
+    name === 'PermissionDeniedError' ||
+    name === 'SecurityError' ||
+    /permission|permiso|denied|bloquead/i.test(message)
+  ) {
+    return 'El micrófono está bloqueado. Actívalo en Ajustes de Android → Aplicaciones → Mi Familia → Permisos → Micrófono.';
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return 'No se encontró ningún micrófono en este dispositivo.';
+  }
+  if (name === 'NotReadableError' || name === 'TrackStartError') {
+    return 'El micrófono está en uso por otra aplicación.';
+  }
+  return message || 'No se pudo acceder al micrófono.';
+}
+
 export function createRecorder() {
   let rec = null;
   let chunks = [];
@@ -15,7 +36,14 @@ export function createRecorder() {
     },
     async start() {
       if (rec) return;
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+        throw new Error('Este dispositivo no permite grabar audio.');
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (err) {
+        throw new Error(voiceErrorMessage(err));
+      }
       chunks = [];
       rec = new MediaRecorder(stream);
       rec.ondataavailable = (e) => chunks.push(e.data);

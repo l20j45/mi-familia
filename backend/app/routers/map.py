@@ -7,6 +7,7 @@ from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
 from app.models import Member, MemberLocation, full_name, utcnow
+from app.routers.push import notify_all_except
 from app.ws import manager
 
 router = APIRouter(prefix="/api/map", tags=["map"])
@@ -16,6 +17,7 @@ class LocationInput(BaseModel):
     lat: float
     lng: float
     label: str = ""
+    notify: bool = True
 
     @field_validator("lat")
     @classmethod
@@ -83,6 +85,13 @@ async def share_location(
     session.refresh(loc)
     data = _serialize(loc, session)
     await manager.broadcast("map.updated", data)
+    if body.notify:
+        text = f"{full_name(member)} compartió su ubicación"
+        if data["label"]:
+            text += f": {data['label']}"
+        notify_all_except(
+            member.id, "Ubicación compartida", f"{text}.", area="map"
+        )
     return data
 
 

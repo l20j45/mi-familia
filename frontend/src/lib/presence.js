@@ -11,6 +11,7 @@ const AREA_BY_VIEW = {
   gallery: 'gallery',
   casa: 'casa',
   salud: 'salud',
+  map: 'map',
 };
 
 export function presenceArea(view) {
