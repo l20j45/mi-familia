@@ -17,7 +17,11 @@ import httpx
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 
+from sqlmodel import select
+
+from app.database import get_session
 from app.deps import CurrentMember
+from app.models import MedicalStudy
 
 router = APIRouter(prefix="/api/papra", tags=["papra"])
 
@@ -112,6 +116,20 @@ async def _attach_tag(client: httpx.AsyncClient, org: str, doc_id: str, tag_id: 
 
 def _has_family_tag(doc: dict, family_id: str) -> bool:
     return any(t.get("id") == family_id for t in doc.get("tags") or [])
+
+
+def _private_study_docs(member_id: int) -> dict[str, int]:
+    """Estudios médicos privados: papra_id → dueño. Solo su dueño los ve."""
+    with next(get_session()) as session:
+        rows = session.exec(
+            select(MedicalStudy).where(MedicalStudy.private == True)  # noqa: E712
+        ).all()
+    return {r.papra_id: r.created_by for r in rows if r.papra_id}
+
+
+def _study_access_denied(doc_id: str, member_id: int) -> bool:
+    owners = _private_study_docs(member_id)
+    return doc_id in owners and owners[doc_id] != member_id
 
 
 def _shape(doc: dict) -> dict:
@@ -230,8 +248,9 @@ async def status(_: CurrentMember) -> dict:
 
 
 @router.get("/documents")
-async def list_documents(_: CurrentMember) -> list[dict]:
+async def list_documents(member: CurrentMember) -> list[dict]:
     """Solo documentos con el tag `family` (hasta 500)."""
+    hidden = _private_study_docs(member.id)
     async with await _client() as client:
         org = await _org_id(client)
         family_id = await _tag_id(client, org, FAMILY_TAG)
@@ -244,7 +263,11 @@ async def list_documents(_: CurrentMember) -> list[dict]:
             if resp.status_code != 200:
                 raise _papra_error(resp, "listar documentos")
             batch = resp.json().get("documents") or []
-            docs.extend(d for d in batch if _has_family_tag(d, family_id))
+            docs.extend(
+                d for d in batch
+                if _has_family_tag(d, family_id)
+                and not (d.get("id") in hidden and hidden[d["id"]] != member.id)
+            )
             if len(batch) < 100:
                 break
         docs.sort(key=lambda d: d.get("createdAt") or "", reverse=True)
@@ -262,6 +285,8 @@ async def upload_document(
 
 @router.get("/documents/{doc_id}/file")
 async def download_document(doc_id: str, member: CurrentMember):
+    if _study_access_denied(doc_id, member.id):
+        raise HTTPException(status_code=404, detail="Documento no encontrado")
     async with await _client() as client:
         org = await _org_id(client)
         resp = await client.get(f"/api/organizations/{org}/documents/{doc_id}/file")
@@ -278,17 +303,20 @@ async def download_document(doc_id: str, member: CurrentMember):
 
 @router.delete("/documents/{doc_id}")
 async def delete_document(doc_id: str, member: CurrentMember) -> dict:
+    if _study_access_denied(doc_id, member.id):
+        raise HTTPException(status_code=404, detail="Documento no encontrado")
     await delete_bytes(doc_id)
     return {"ok": True}
 
 
 @router.get("/search")
 async def search_documents(
-    _: CurrentMember, q: str, limit: int = 20
+    member: CurrentMember, q: str, limit: int = 20
 ) -> list[dict]:
     """Búsqueda full-text (incluye OCR) restringida a documentos con tag `family`."""
     if not q.strip():
         return []
+    hidden = _private_study_docs(member.id)
     async with await _client() as client:
         org = await _org_id(client)
         family_id = await _tag_id(client, org, FAMILY_TAG)
@@ -307,4 +335,5 @@ async def search_documents(
             }
             for d in docs
             if _has_family_tag(d, family_id)
+            and not (d["id"] in hidden and hidden[d["id"]] != member.id)
         ][: max(0, min(limit, 50))]

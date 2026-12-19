@@ -252,6 +252,7 @@
  function calendarPresetFor(item) {
  let title = '';
  if (item.type === 'photo') title = item.caption || `Foto de ${item.member_name || 'la familia'}`;
+ else if (item.type === 'location') title = `Ubicación de ${item.member_name ?? 'la familia'}`;
  else if (item.type === 'list_item') title = item.text ?? '';
  else if (item.type === 'list_created') title = item.list_name ?? '';
  else if (item.type === 'pantry') title = item.name ?? '';
@@ -725,6 +726,14 @@
  onkeydown={(e) => e.key === 'Enter' && (viewer = item.url)}
  />
  {/if}
+
+ {:else if item.type === 'location'}
+ <button type="button" class="mini-card location" onclick={() => goto('map')}>
+ <strong><MapPin size={15} strokeWidth={1.5} /> {item.member_name} compartió su ubicación</strong>
+ {#if item.label}<span class="sub">{item.label}</span>{/if}
+ <span class="sub">Última actualización: {ago(item.created_at)}</span>
+ <span class="link feed-link">Ver en el mapa</span>
+ </button>
 
  {:else if item.type === 'event'}
  <div class="mini-card event">
@@ -1402,6 +1411,21 @@
 .feed-link {
  align-self: flex-start;
  margin-top: 0.15rem;
+ }
+
+.mini-card.location {
+ width: 100%;
+ border: 1px solid transparent;
+ background: var(--bg);
+ color: inherit;
+ font: inherit;
+ text-align: left;
+ cursor: pointer;
+ }
+
+.mini-card.location:hover,
+.mini-card.location:focus-visible {
+ border-color: var(--primary);
  }
 
 /* Acciones y comentarios del muro */

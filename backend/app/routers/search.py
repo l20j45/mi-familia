@@ -6,7 +6,7 @@ from sqlmodel import select
 from app.deps import CurrentMember, SessionDep
 from app.models import (
     Appointment, Contact, Debt, Event, Expense, FamilyFile, HomeItem, ListItem,
-    MaintenanceItem, MedicalEntry, Message, PantryItem, Photo, Recipe,
+    MaintenanceItem, MedicalEntry, Message, PantryItem, Photo, Recipe, TaskList,
 )
 
 router = APIRouter(prefix="/api/search", tags=["search"])
@@ -16,7 +16,7 @@ LIMIT_PER_TYPE = 5
 
 @router.get("")
 def global_search(
-    session: SessionDep, _: CurrentMember, q: str = Query(..., min_length=2)
+    session: SessionDep, member: CurrentMember, q: str = Query(..., min_length=2)
 ) -> list[dict]:
     q = q.strip()
     like = f"%{q}%"
@@ -35,10 +35,20 @@ def global_search(
     ).all():
         add("meals", "recipe", "book-open", r.title, "Receta")
 
-    for i in session.exec(
-        select(ListItem).where(ListItem.text.like(like)).limit(LIMIT_PER_TYPE)
-    ).all():
-        add("lists", "item", "shopping-cart", i.text, "Lista")
+    visible_lists = [
+        l.id for l in session.exec(select(TaskList)).all()
+        if not l.private or l.created_by == member.id
+    ]
+    if visible_lists:
+        for i in session.exec(
+            select(ListItem)
+            .where(
+                ListItem.text.like(like),
+                ListItem.list_id.in_(visible_lists),  # type: ignore[attr-defined]
+            )
+            .limit(LIMIT_PER_TYPE)
+        ).all():
+            add("lists", "item", "shopping-cart", i.text, "Lista")
 
     for m in session.exec(
         select(Message).where(Message.text.like(like)).order_by(Message.id.desc()).limit(LIMIT_PER_TYPE)
@@ -84,14 +94,22 @@ def global_search(
 
     for a in session.exec(
         select(Appointment).where(
-            or_(Appointment.title.like(like), Appointment.doctor.like(like))
+            or_(Appointment.title.like(like), Appointment.doctor.like(like)),
+            or_(
+                Appointment.private == False,  # noqa: E712
+                Appointment.created_by == member.id,
+            ),
         ).order_by(Appointment.at.desc()).limit(LIMIT_PER_TYPE)
     ).all():
         add("salud", "appointment", "stethoscope", a.title, f"Cita médica · {a.at:%d/%m/%Y}")
 
     for e in session.exec(
         select(MedicalEntry).where(
-            or_(MedicalEntry.title.like(like), MedicalEntry.detail.like(like))
+            or_(MedicalEntry.title.like(like), MedicalEntry.detail.like(like)),
+            or_(
+                MedicalEntry.private == False,  # noqa: E712
+                MedicalEntry.created_by == member.id,
+            ),
         ).limit(LIMIT_PER_TYPE)
     ).all():
         add("salud", "record", "clipboard", e.title, "Expediente médico")

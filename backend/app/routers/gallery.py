@@ -121,7 +121,7 @@ def _media_entry(
     )
 
 
-def _collect_all(session: SessionDep) -> list[dict]:
+def _collect_all(session: SessionDep, viewer_id: int | None = None) -> list[dict]:
     items: list[dict] = []
 
     # Galería propia
@@ -209,10 +209,14 @@ def _collect_all(session: SessionDep) -> list[dict]:
             filename=record.image,
         ))
 
-    # Citas médicas
-    appointments = {a.id: a.title for a in session.exec(select(Appointment)).all()}
+    # Citas médicas (las fotos de citas privadas solo las ve su dueño)
+    all_appts = session.exec(select(Appointment)).all()
+    appointments = {a.id: a for a in all_appts}
     for photo in session.exec(select(AppointmentPhoto)).all():
         if not photo.filename:
+            continue
+        appt = appointments.get(photo.appointment_id)
+        if appt is not None and appt.private and appt.created_by != viewer_id:
             continue
         items.append(_media_entry(
             session,
@@ -220,7 +224,7 @@ def _collect_all(session: SessionDep) -> list[dict]:
             uid=f"cita-{photo.id}",
             source="citas",
             url=f"/api/media/appointments/{photo.filename}",
-            caption=photo.caption or appointments.get(photo.appointment_id, ""),
+            caption=photo.caption or (appt.title if appt else ""),
             member_id=photo.created_by,
             created_at=photo.created_at,
             filename=photo.filename,
@@ -231,10 +235,10 @@ def _collect_all(session: SessionDep) -> list[dict]:
 
 
 @router.get("")
-def list_photos(session: SessionDep, _: CurrentMember, limit: int = 200) -> list[dict]:
+def list_photos(session: SessionDep, member: CurrentMember, limit: int = 200) -> list[dict]:
     if limit <= 0:
         return []
-    return _collect_all(session)[:limit]
+    return _collect_all(session, member.id)[:limit]
 
 
 @router.post("")

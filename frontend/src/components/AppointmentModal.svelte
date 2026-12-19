@@ -1,13 +1,17 @@
 <script>
  import { backguard } from '../lib/backguard.js';
  import Icon from './Icon.svelte';
- import { api } from '../lib/api.svelte.js';
+ import { api, session } from '../lib/api.svelte.js';
  import { tempId, isTemp } from '../lib/optimistic.js';
+ import PrivacyToggle from './PrivacyToggle.svelte';
 
  let { appt, members = [], onclose, onsave = null, onremove = null, onupdated = null } = $props();
 
  // Una cita recién creada puede seguir con id temporal.
  const existing = $derived(!!appt?.id && !isTemp(appt.id));
+ const canChangePrivacy = $derived(
+  !existing || appt?.created_by == null || appt.created_by === session.member?.id
+ );
  const apptAt = typeof appt?.at === 'string' ? appt.at : '';
  const today = new Date().toISOString().slice(0, 10);
 
@@ -19,6 +23,7 @@
  let time = $state(apptAt ? apptAt.slice(11, 16) : '10:00');
  let status = $state(appt?.status ?? 'scheduled');
  let notes = $state(appt?.notes ?? '');
+ let priv = $state(!!appt?.private);
  let error = $state('');
  let busy = $state(false);
  let photos = $state([...(appt?.photos ?? [])]);
@@ -133,6 +138,7 @@
    at: `${day}T${time}`,
    status,
    notes: notes.trim(),
+   private: priv,
   };
   const pending = pendingPhotos.map((p) => ({
    file: p.file,
@@ -215,6 +221,17 @@
  <input type="text" placeholder="Doctor/a (opcional)" aria-label="Doctor/a (opcional)" bind:value={doctor} />
  <input type="text" placeholder="Lugar (opcional)" aria-label="Lugar (opcional)" bind:value={place} />
  <textarea rows="2" placeholder="Notas (síntomas, indicaciones…)" aria-label="Notas (síntomas, indicaciones…)" bind:value={notes}></textarea>
+
+ <div class="privacy-row">
+  <span>Privacidad</span>
+  <PrivacyToggle value={priv} onchange={(v) => (priv = v)} disabled={!canChangePrivacy} ariaLabel="Privacidad de la cita" />
+ </div>
+ {#if !canChangePrivacy}<p class="hint">Solo quien la creó puede cambiar su privacidad.</p>{/if}
+ <p class="hint">
+  {priv
+   ? 'Privada: solo tú verás esta cita, sus fotos y sus recordatorios.'
+   : 'Compartida: toda la familia puede verla.'}
+ </p>
 
  <div class="photos-section">
  <div class="photos-head">
@@ -453,5 +470,12 @@
  .photo-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
  }
+}
+.privacy-row {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 0.5rem;
+ font-size: 0.85rem;
 }
 </style>

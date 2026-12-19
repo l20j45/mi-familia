@@ -358,6 +358,16 @@
  if (HASH_VIEWS.has(route)) switchView(route);
  });
 
+ // Enlace o aviso web que cambia el hash (#map): abre esa sección.
+ $effect(() => {
+ const onHash = () => {
+ const route = location.hash.replace('#', '').split('?')[0];
+ if (HASH_VIEWS.has(route)) untrack(() => switchView(route));
+ };
+ window.addEventListener('hashchange', onHash);
+ return () => window.removeEventListener('hashchange', onHash);
+ });
+
  // Latido de pantalla actual para no avisar de lo que ya se está viendo.
  $effect(() => {
  if (!session.token) return;
@@ -501,6 +511,7 @@
  if (!l || l.id == null) return;
  const i = lists.findIndex((x) => x.id === l.id);
  if (i >= 0) lists[i] = l;
+ else lists.push(l);
  });
  on('item.created', (e) => {
  const it = e.payload;

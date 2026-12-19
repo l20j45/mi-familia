@@ -47,6 +47,7 @@ class AppointmentInput(BaseModel):
     at: datetime
     status: str = "scheduled"
     notes: str = ""
+    private: bool = False
 
     @field_validator("status")
     @classmethod
@@ -69,6 +70,7 @@ class MedicalEntryInput(BaseModel):
     dose: str = ""
     frequency: str = ""
     end_date: date | None = None
+    private: bool = False
 
     @field_validator("kind")
     @classmethod
@@ -105,6 +107,7 @@ class VitalInput(BaseModel):
     value2: float | None = None
     day: date | None = None
     notes: str = ""
+    private: bool = False
 
     @field_validator("kind")
     @classmethod
@@ -112,6 +115,42 @@ class VitalInput(BaseModel):
         if v not in VITAL_KINDS:
             raise ValueError("Tipo de medición inválido")
         return v
+
+
+def _can_see(obj, member: Member) -> bool:
+    """Lo privado solo lo ve quien lo creó; lo compartido lo ve la familia."""
+    return not bool(getattr(obj, "private", False)) or obj.created_by == member.id
+
+
+def _require_visible(obj, member: Member, detail: str):
+    if obj is None or not _can_see(obj, member):
+        raise HTTPException(status_code=404, detail=detail)
+    return obj
+
+
+def _check_privacy_change(existing, wanted: bool, member: Member) -> None:
+    if bool(wanted) != bool(getattr(existing, "private", False)) and existing.created_by != member.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Solo quien lo creó puede cambiar la privacidad",
+        )
+
+
+async def _broadcast_visibility(
+    type_: str, data: dict, obj, was_private: bool, deleted_type: str | None = None
+) -> None:
+    if obj.private:
+        await manager.broadcast(type_, data, only_member_id=obj.created_by)
+        if not was_private and deleted_type:
+            if deleted_type in ("medical.vital", "medical.study"):
+                payload = {"id": obj.id, "deleted": True}
+            else:
+                payload = {"id": obj.id}
+            await manager.broadcast(
+                deleted_type, payload, except_member_id=obj.created_by
+            )
+    else:
+        await manager.broadcast(type_, data)
 
 
 def _serialize_appt_photo(p: AppointmentPhoto, session: SessionDep) -> dict:
@@ -143,6 +182,8 @@ def _serialize_appt(a: Appointment, session: SessionDep) -> dict:
         "at": a.at.isoformat(),
         "status": a.status,
         "notes": a.notes,
+        "private": bool(a.private),
+        "created_by": a.created_by,
         "photos": [_serialize_appt_photo(p, session) for p in photos],
     }
 
@@ -166,6 +207,8 @@ def _serialize_entry(e: MedicalEntry, session: SessionDep) -> dict:
         "frequency": e.frequency,
         "end_date": e.end_date.isoformat() if e.end_date else None,
         "active": active,
+        "private": bool(e.private),
+        "created_by": e.created_by,
     }
 
 
@@ -182,6 +225,8 @@ def _serialize_vital(v: MedicalVital) -> dict:
         "value2": v.value2,
         "day": v.day.isoformat(),
         "notes": v.notes,
+        "private": bool(v.private),
+        "created_by": v.created_by,
     }
 
 
@@ -212,19 +257,23 @@ def _serialize_study(s: MedicalStudy, session: SessionDep) -> dict:
         "filename": s.filename,
         "papra_id": s.papra_id,
         "url": f"/api/papra/documents/{s.papra_id}/file" if s.papra_id else "",
+        "private": bool(s.private),
+        "created_by": s.created_by,
     }
 
 
 # ---------- Appointments ----------
 @router.get("/appointments")
 def list_appointments(
-    session: SessionDep, _: CurrentMember, member_id: int | None = None
+    session: SessionDep, member: CurrentMember, member_id: int | None = None
 ) -> list[dict]:
     q = select(Appointment)
     if member_id:
         q = q.where(Appointment.member_id == member_id)
     rows = session.exec(q).all()
-    return [_serialize_appt(a, session) for a in rows]
+    return [
+        _serialize_appt(a, session) for a in rows if _can_see(a, member)
+    ]
 
 
 @router.post("/appointments")
@@ -243,18 +292,23 @@ async def create_appointment(
         at=body.at,
         status=body.status,
         notes=body.notes.strip(),
+        private=body.private,
         created_by=member.id,
     )
     session.add(appt)
     session.commit()
     session.refresh(appt)
     data = _serialize_appt(appt, session)
-    await manager.broadcast("appointment.created", data)
-    push_utils.notify_all_except(
-        member.id, "🩺 Nueva cita médica",
-        f"{data['member_name']}: {appt.title} — {appt.at:%d/%m %H:%M}",
-        area="salud",
+    await manager.broadcast(
+        "appointment.created", data,
+        only_member_id=appt.created_by if appt.private else None,
     )
+    if not appt.private:
+        push_utils.notify_all_except(
+            member.id, "🩺 Nueva cita médica",
+            f"{data['member_name']}: {appt.title} — {appt.at:%d/%m %H:%M}",
+            area="salud",
+        )
     return data
 
 
@@ -266,9 +320,9 @@ async def upload_appointment_photo(
     file: UploadFile = File(...),
     caption: str = Form(""),
 ) -> dict:
-    appt = session.get(Appointment, appt_id)
-    if appt is None:
-        raise HTTPException(status_code=404, detail="Cita no encontrada")
+    appt = _require_visible(
+        session.get(Appointment, appt_id), member, "Cita no encontrada"
+    )
     APPT_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
     try:
         from PIL import Image
@@ -290,54 +344,67 @@ async def upload_appointment_photo(
     session.commit()
     session.refresh(photo)
     data = _serialize_appt(appt, session)
-    await manager.broadcast("appointment.updated", data)
+    await manager.broadcast(
+        "appointment.updated", data,
+        only_member_id=appt.created_by if appt.private else None,
+    )
     return data
 
 
 @router.patch("/appointment-photos/{photo_id}")
 async def update_appointment_photo(
-    photo_id: int, body: PhotoCaptionInput, session: SessionDep, _: CurrentMember
+    photo_id: int, body: PhotoCaptionInput, session: SessionDep, member: CurrentMember
 ) -> dict:
     photo = session.get(AppointmentPhoto, photo_id)
     if photo is None:
         raise HTTPException(status_code=404, detail="Foto no encontrada")
+    appt = _require_visible(
+        session.get(Appointment, photo.appointment_id), member, "Foto no encontrada"
+    )
     photo.caption = body.caption.strip()[:200]
     session.add(photo)
     session.commit()
     session.refresh(photo)
-    appt = session.get(Appointment, photo.appointment_id)
     data = _serialize_appt(appt, session)
-    await manager.broadcast("appointment.updated", data)
+    await manager.broadcast(
+        "appointment.updated", data,
+        only_member_id=appt.created_by if appt.private else None,
+    )
     return data
 
 
 @router.delete("/appointment-photos/{photo_id}")
 async def delete_appointment_photo(
-    photo_id: int, session: SessionDep, _: CurrentMember
+    photo_id: int, session: SessionDep, member: CurrentMember
 ) -> dict:
     photo = session.get(AppointmentPhoto, photo_id)
     if photo is None:
         raise HTTPException(status_code=404, detail="Foto no encontrada")
     appt_id = photo.appointment_id
+    appt = _require_visible(
+        session.get(Appointment, appt_id), member, "Foto no encontrada"
+    )
     filename = photo.filename
     session.delete(photo)
     session.commit()
     (APPT_MEDIA_DIR / filename).unlink(missing_ok=True)
-    appt = session.get(Appointment, appt_id)
-    if appt is None:
-        raise HTTPException(status_code=404, detail="Cita no encontrada")
     data = _serialize_appt(appt, session)
-    await manager.broadcast("appointment.updated", data)
+    await manager.broadcast(
+        "appointment.updated", data,
+        only_member_id=appt.created_by if appt.private else None,
+    )
     return data
 
 
 @router.patch("/appointments/{appt_id}")
 async def update_appointment(
-    appt_id: int, body: AppointmentInput, session: SessionDep, _: CurrentMember
+    appt_id: int, body: AppointmentInput, session: SessionDep, member: CurrentMember
 ) -> dict:
-    appt = session.get(Appointment, appt_id)
-    if appt is None:
-        raise HTTPException(status_code=404, detail="Cita no encontrada")
+    appt = _require_visible(
+        session.get(Appointment, appt_id), member, "Cita no encontrada"
+    )
+    _check_privacy_change(appt, body.private, member)
+    was_private = bool(appt.private)
     appt.member_id = body.member_id
     appt.title = body.title.strip()
     appt.doctor = body.doctor.strip()
@@ -345,19 +412,25 @@ async def update_appointment(
     appt.at = body.at
     appt.status = body.status
     appt.notes = body.notes.strip()
+    appt.private = body.private
     session.add(appt)
     session.commit()
     session.refresh(appt)
     data = _serialize_appt(appt, session)
-    await manager.broadcast("appointment.updated", data)
+    await _broadcast_visibility(
+        "appointment.updated", data, appt, was_private, "appointment.deleted"
+    )
     return data
 
 
 @router.delete("/appointments/{appt_id}")
-async def delete_appointment(appt_id: int, session: SessionDep, _: CurrentMember) -> dict:
-    appt = session.get(Appointment, appt_id)
-    if appt is None:
-        raise HTTPException(status_code=404, detail="Cita no encontrada")
+async def delete_appointment(
+    appt_id: int, session: SessionDep, member: CurrentMember
+) -> dict:
+    appt = _require_visible(
+        session.get(Appointment, appt_id), member, "Cita no encontrada"
+    )
+    was_private = bool(appt.private)
     photos = session.exec(
         select(AppointmentPhoto).where(AppointmentPhoto.appointment_id == appt_id)
     ).all()
@@ -368,21 +441,24 @@ async def delete_appointment(appt_id: int, session: SessionDep, _: CurrentMember
     session.commit()
     for filename in filenames:
         (APPT_MEDIA_DIR / filename).unlink(missing_ok=True)
-    await manager.broadcast("appointment.deleted", {"id": appt_id})
+    await manager.broadcast(
+        "appointment.deleted", {"id": appt_id},
+        only_member_id=appt.created_by if was_private else None,
+    )
     return {"ok": True}
 
 
 # ---------- Medical record ----------
 @router.get("/records")
 def list_records(
-    session: SessionDep, _: CurrentMember, member_id: int
+    session: SessionDep, member: CurrentMember, member_id: int
 ) -> list[dict]:
     rows = session.exec(
         select(MedicalEntry)
         .where(MedicalEntry.member_id == member_id)
         .order_by(MedicalEntry.kind, MedicalEntry.day.desc().nullslast(), MedicalEntry.id.desc())
     ).all()
-    return [_serialize_entry(e, session) for e in rows]
+    return [_serialize_entry(e, session) for e in rows if _can_see(e, member)]
 
 
 @router.post("/records")
@@ -402,23 +478,29 @@ async def create_record(
         dose=body.dose.strip(),
         frequency=body.frequency.strip(),
         end_date=body.end_date,
+        private=body.private,
         created_by=member.id,
     )
     session.add(entry)
     session.commit()
     session.refresh(entry)
     data = _serialize_entry(entry, session)
-    await manager.broadcast("medical.created", data)
+    await manager.broadcast(
+        "medical.created", data,
+        only_member_id=entry.created_by if entry.private else None,
+    )
     return data
 
 
 @router.patch("/records/{entry_id}")
 async def update_record(
-    entry_id: int, body: MedicalEntryInput, session: SessionDep, _: CurrentMember
+    entry_id: int, body: MedicalEntryInput, session: SessionDep, member: CurrentMember
 ) -> dict:
-    entry = session.get(MedicalEntry, entry_id)
-    if entry is None:
-        raise HTTPException(status_code=404, detail="Entrada no encontrada")
+    entry = _require_visible(
+        session.get(MedicalEntry, entry_id), member, "Entrada no encontrada"
+    )
+    _check_privacy_change(entry, body.private, member)
+    was_private = bool(entry.private)
     entry.member_id = body.member_id
     entry.kind = body.kind
     entry.title = body.title.strip()
@@ -427,29 +509,39 @@ async def update_record(
     entry.dose = body.dose.strip()
     entry.frequency = body.frequency.strip()
     entry.end_date = body.end_date
+    entry.private = body.private
     session.add(entry)
     session.commit()
     session.refresh(entry)
     data = _serialize_entry(entry, session)
-    await manager.broadcast("medical.updated", data)
+    await _broadcast_visibility(
+        "medical.updated", data, entry, was_private, "medical.deleted"
+    )
     return data
 
 
 @router.delete("/records/{entry_id}")
-async def delete_record(entry_id: int, session: SessionDep, _: CurrentMember) -> dict:
-    entry = session.get(MedicalEntry, entry_id)
-    if entry is None:
-        raise HTTPException(status_code=404, detail="Entrada no encontrada")
+async def delete_record(
+    entry_id: int, session: SessionDep, member: CurrentMember
+) -> dict:
+    entry = _require_visible(
+        session.get(MedicalEntry, entry_id), member, "Entrada no encontrada"
+    )
+    was_private = bool(entry.private)
+    created_by = entry.created_by
     session.delete(entry)
     session.commit()
-    await manager.broadcast("medical.deleted", {"id": entry_id})
+    await manager.broadcast(
+        "medical.deleted", {"id": entry_id},
+        only_member_id=created_by if was_private else None,
+    )
     return {"ok": True}
 
 
 # ---------- Signos vitales ----------
 @router.get("/vitals")
 def list_vitals(
-    session: SessionDep, _: CurrentMember, member_id: int, kind: str | None = None
+    session: SessionDep, member: CurrentMember, member_id: int, kind: str | None = None
 ) -> list[dict]:
     q = select(MedicalVital).where(MedicalVital.member_id == member_id)
     if kind:
@@ -457,7 +549,7 @@ def list_vitals(
     rows = session.exec(
         q.order_by(MedicalVital.day.desc(), MedicalVital.id.desc())
     ).all()
-    return [_serialize_vital(v) for v in rows]
+    return [_serialize_vital(v) for v in rows if _can_see(v, member)]
 
 
 @router.post("/vitals")
@@ -475,51 +567,71 @@ async def add_vital(
         value2=body.value2,
         day=body.day or date.today(),
         notes=body.notes.strip(),
+        private=body.private,
         created_by=member.id,
     )
     session.add(vital)
     session.commit()
     session.refresh(vital)
     data = _serialize_vital(vital)
-    await manager.broadcast("medical.vital", data)
+    await manager.broadcast(
+        "medical.vital", data,
+        only_member_id=vital.created_by if vital.private else None,
+    )
     return data
 
 
 @router.delete("/vitals/{vital_id}")
-async def delete_vital(vital_id: int, session: SessionDep, _: CurrentMember) -> dict:
-    vital = session.get(MedicalVital, vital_id)
-    if vital is None:
-        raise HTTPException(status_code=404, detail="Medición no encontrada")
+async def delete_vital(
+    vital_id: int, session: SessionDep, member: CurrentMember
+) -> dict:
+    vital = _require_visible(
+        session.get(MedicalVital, vital_id), member, "Medición no encontrada"
+    )
+    was_private = bool(vital.private)
+    created_by = vital.created_by
     session.delete(vital)
     session.commit()
-    await manager.broadcast("medical.vital", {"id": vital_id, "deleted": True})
+    await manager.broadcast(
+        "medical.vital", {"id": vital_id, "deleted": True},
+        only_member_id=created_by if was_private else None,
+    )
     return {"ok": True}
 
 
 @router.get("/overview")
-def overview(session: SessionDep, _: CurrentMember) -> dict:
+def overview(session: SessionDep, member: CurrentMember) -> dict:
     """Resumen del expediente por miembro: entradas, medicación activa,
     próxima cita, estudios y última medición de cada signo vital."""
     members = session.exec(select(Member).order_by(Member.name)).all()
     today = date.today()
     out = []
     for m in members:
-        entries = session.exec(
-            select(MedicalEntry)
-            .where(MedicalEntry.member_id == m.id)
-            .order_by(MedicalEntry.day.desc().nullslast(), MedicalEntry.id.desc())
-        ).all()
-        appts = session.exec(
-            select(Appointment)
-            .where(Appointment.member_id == m.id, Appointment.status == "scheduled")
-            .order_by(Appointment.at)
-        ).all()
+        entries = [
+            e for e in session.exec(
+                select(MedicalEntry)
+                .where(MedicalEntry.member_id == m.id)
+                .order_by(MedicalEntry.day.desc().nullslast(), MedicalEntry.id.desc())
+            ).all()
+            if _can_see(e, member)
+        ]
+        appts = [
+            a for a in session.exec(
+                select(Appointment)
+                .where(Appointment.member_id == m.id, Appointment.status == "scheduled")
+                .order_by(Appointment.at)
+            ).all()
+            if _can_see(a, member)
+        ]
         next_appt = next((a for a in appts if a.at.date() >= today), None)
-        vitals = session.exec(
-            select(MedicalVital)
-            .where(MedicalVital.member_id == m.id)
-            .order_by(MedicalVital.day.desc(), MedicalVital.id.desc())
-        ).all()
+        vitals = [
+            v for v in session.exec(
+                select(MedicalVital)
+                .where(MedicalVital.member_id == m.id)
+                .order_by(MedicalVital.day.desc(), MedicalVital.id.desc())
+            ).all()
+            if _can_see(v, member)
+        ]
         latest_vitals = {}
         for v in vitals:
             if v.kind not in latest_vitals:
@@ -528,11 +640,14 @@ def overview(session: SessionDep, _: CurrentMember) -> dict:
             e for e in entries
             if e.kind == "medicacion" and (e.end_date is None or e.end_date >= today)
         ]
-        studies = session.exec(
-            select(MedicalStudy)
-            .where(MedicalStudy.member_id == m.id)
-            .order_by(MedicalStudy.day.desc().nullslast(), MedicalStudy.id.desc())
-        ).all()
+        studies = [
+            st for st in session.exec(
+                select(MedicalStudy)
+                .where(MedicalStudy.member_id == m.id)
+                .order_by(MedicalStudy.day.desc().nullslast(), MedicalStudy.id.desc())
+            ).all()
+            if _can_see(st, member)
+        ]
         out.append({
             "member_id": m.id,
             "name": full_name(m),
@@ -554,14 +669,14 @@ def overview(session: SessionDep, _: CurrentMember) -> dict:
 # ---------- Estudios (escaneados a Papra) ----------
 @router.get("/studies")
 def list_studies(
-    session: SessionDep, _: CurrentMember, member_id: int
+    session: SessionDep, member: CurrentMember, member_id: int
 ) -> list[dict]:
     rows = session.exec(
         select(MedicalStudy)
         .where(MedicalStudy.member_id == member_id)
         .order_by(MedicalStudy.day.desc().nullslast(), MedicalStudy.id.desc())
     ).all()
-    return [_serialize_study(s, session) for s in rows]
+    return [_serialize_study(s, session) for s in rows if _can_see(s, member)]
 
 
 @router.post("/studies")
@@ -575,6 +690,7 @@ async def upload_study(
     day: str = Form(""),
     provider: str = Form(""),
     notes: str = Form(""),
+    private: bool = Form(False),
 ) -> dict:
     """Sube el estudio a Papra (tags: family, estudio, salud-<miembro>) y guarda
     los metadatos para listarlo en el expediente."""
@@ -611,21 +727,29 @@ async def upload_study(
         notes=notes.strip(),
         papra_id=uploaded["id"],
         filename=file.filename or "",
+        private=private,
         created_by=member.id,
     )
     session.add(study)
     session.commit()
     session.refresh(study)
     data_out = _serialize_study(study, session)
-    await manager.broadcast("medical.study", data_out)
+    await manager.broadcast(
+        "medical.study", data_out,
+        only_member_id=study.created_by if study.private else None,
+    )
     return data_out
 
 
 @router.delete("/studies/{study_id}")
-async def delete_study(study_id: int, session: SessionDep, _: CurrentMember) -> dict:
-    study = session.get(MedicalStudy, study_id)
-    if study is None:
-        raise HTTPException(status_code=404, detail="Estudio no encontrado")
+async def delete_study(
+    study_id: int, session: SessionDep, member: CurrentMember
+) -> dict:
+    study = _require_visible(
+        session.get(MedicalStudy, study_id), member, "Estudio no encontrado"
+    )
+    was_private = bool(study.private)
+    created_by = study.created_by
     if study.papra_id:
         try:
             await papra_proxy.delete_bytes(study.papra_id)
@@ -634,5 +758,8 @@ async def delete_study(study_id: int, session: SessionDep, _: CurrentMember) -> 
             pass
     session.delete(study)
     session.commit()
-    await manager.broadcast("medical.study", {"id": study_id, "deleted": True})
+    await manager.broadcast(
+        "medical.study", {"id": study_id, "deleted": True},
+        only_member_id=created_by if was_private else None,
+    )
     return {"ok": True}

@@ -7,8 +7,8 @@ router = APIRouter(prefix="/api/reminders", tags=["reminders"])
 
 
 @router.get("/pending")
-def pending(_: CurrentMember) -> list[dict]:
-    return pending_reminders()
+def pending(member: CurrentMember) -> list[dict]:
+    return pending_reminders(member.id)
 
 
 @router.post("/check")

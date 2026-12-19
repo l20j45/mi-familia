@@ -206,6 +206,7 @@
  const other = body.member_id !== member.member_id;
  const row = {
  ...body,
+ created_by: existing?.created_by ?? session.member?.id ?? null,
  member_name: other ? (members.find((m) => m.id === body.member_id)?.name ?? '?') : member.name,
  member_color: other ? (members.find((m) => m.id === body.member_id)?.color ?? '#64748b') : member.color,
  kind_label: KIND_LABEL[body.kind] ?? '',
@@ -274,6 +275,8 @@
  filename: p.file?.name ?? '',
  papra_id: null,
  url: '',
+ private: !!p.private,
+ created_by: session.member?.id ?? null,
  };
  studies.unshift(tmp);
  sortStudies();
@@ -414,7 +417,7 @@
  {#each byKind(s.kind) as e (e.id)}
  <div class="entry" class:inactive={e.active === false}>
  <div class="entry-main">
- <strong>{e.title}</strong>
+ <strong>{#if e.private}<span class="priv" title="Privada: solo la persona que la creó puede verla"><Icon name="lock" size={12} /></span>{/if}{e.title}</strong>
  {#if e.dose || e.frequency}
  <small class="muted">{e.dose}{e.dose && e.frequency ? ' · ': ''}{e.frequency}</small>
  {/if}
@@ -444,7 +447,7 @@
  {#each studies as s (s.id)}
  <div class="entry">
  <div class="entry-main">
- <strong><Icon name={s.icon} size={16} /> {s.title}</strong>
+ <strong>{#if s.private}<span class="priv" title="Privado: solo la persona que lo creó puede verlo"><Icon name="lock" size={12} /></span>{/if}<Icon name={s.icon} size={16} /> {s.title}</strong>
  <small class="muted">{s.kind_label}{s.provider ? ` · ${s.provider}`: ''}</small>
  {#if s.notes}<small class="muted">{s.notes}</small>{/if}
  </div>
@@ -465,7 +468,7 @@
  {#each vitals.slice(0, 10) as v (v.id)}
  <div class="entry">
  <div class="entry-main">
- <strong><Icon name={v.icon} size={16} /> {v.kind_label}: {v.value}{v.value2 !== null && v.value2 !== undefined ? `/${v.value2}`: ''} {v.unit}</strong>
+ <strong>{#if v.private}<span class="priv" title="Privada: solo la persona que la creó puede verla"><Icon name="lock" size={12} /></span>{/if}<Icon name={v.icon} size={16} /> {v.kind_label}: {v.value}{v.value2 !== null && v.value2 !== undefined ? `/${v.value2}`: ''} {v.unit}</strong>
  {#if v.notes}<small class="muted">{v.notes}</small>{/if}
  </div>
  <small class="muted">{fmtDate(v.day)}</small>
@@ -645,4 +648,10 @@
  color: #ef4444;
  font-size: 0.88rem;
  }
+.priv {
+ display: inline-flex;
+ vertical-align: -0.15em;
+ margin-right: 0.3rem;
+ color: var(--muted);
+}
 </style>

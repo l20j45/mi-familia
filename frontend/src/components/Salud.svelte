@@ -1,6 +1,8 @@
 <script>
   import Icon from './Icon.svelte';
- import { api } from '../lib/api.svelte.js';
+ import { api, session } from '../lib/api.svelte.js';
+ import { Lock } from 'lucide-svelte';
+ import PrivacyToggle from './PrivacyToggle.svelte';
  import { on } from '../lib/realtime.js';
  import { tempId, reconcile, takeById, insertAt, isTemp } from '../lib/optimistic.js';
  import AppointmentModal from './AppointmentModal.svelte';
@@ -38,6 +40,7 @@
  let vitalValue2 = $state('');
  let vitalDay = $state(new Date().toISOString().slice(0, 10));
  let vitalNotes = $state('');
+ let vitalPrivate = $state(false);
  let busy = $state(false);
 
  $effect(() => {
@@ -216,6 +219,7 @@
  const value2 = kindMeta.two ? parseFloat(String(vitalValue2).replace(',', '.')) || null: null;
  const day = vitalDay || todayIso;
  const notes = vitalNotes.trim();
+ const priv = !!vitalPrivate;
  // Optimista: la medición aparece ya y el formulario se limpia
  const tmp = {
  id: tempId('vital'),
@@ -228,10 +232,13 @@
  value2,
  day,
  notes,
+ private: priv,
+ created_by: session.member?.id ?? null,
  };
  vitals.unshift(tmp);
  sortVitals();
  vitalValue = vitalValue2 = vitalNotes = '';
+ vitalPrivate = false;
  busy = true;
  try {
  const saved = await api.post('/api/medical/vitals', {
@@ -241,6 +248,7 @@
  value2,
  day: vitalDay || null,
  notes,
+ private: priv,
  });
  if (saved.member_id === Number(vitalMember)) reconcile(vitals, tmp.id, saved);
  else takeById(vitals, tmp.id);
@@ -413,7 +421,7 @@
  </span>
  {/if}
  <span class="txt">
- <strong>{a.title}</strong>
+ <strong>{#if a.private}<span class="priv" title="Cita privada: solo tú la ves"><Lock size={12} strokeWidth={1.5} /></span>{/if}{a.title}</strong>
  <small class="muted">{a.member_name}{a.doctor ? ` · ${a.doctor}`: ''}{a.place ? ` · ${a.place}`: ''}</small>
  </span>
  <span class="when">{fmtWhen(a.at)}</span>
@@ -436,7 +444,7 @@
  </span>
  {/if}
  <span class="txt">
- <strong>{a.title}</strong>
+ <strong>{#if a.private}<span class="priv" title="Cita privada: solo tú la ves"><Lock size={12} strokeWidth={1.5} /></span>{/if}{a.title}</strong>
  <small class="muted">{a.member_name}{statusLabel(a.status) ? ` · ${statusLabel(a.status)}`: ''}</small>
  </span>
  <span class="when">{fmtWhen(a.at)}</span>
@@ -502,6 +510,10 @@
  <input type="date" bind:value={vitalDay} />
  </div>
  <input type="text" placeholder="Nota (opcional)" aria-label="Nota (opcional)" bind:value={vitalNotes} />
+ <div class="vital-privacy">
+ <span>Privacidad</span>
+ <PrivacyToggle value={vitalPrivate} onchange={(v) => (vitalPrivate = v)} ariaLabel="Privacidad de la medición" />
+ </div>
  <button class="primary" type="submit" disabled={busy}>Registrar medición</button>
  </form>
 
@@ -523,7 +535,7 @@
  {#each vitals.filter((v) => v.kind === vitalKind) as v (v.id)}
  <div class="row static">
  <span class="txt">
- <strong><Icon name={v.icon} size={15} /> {v.value}{v.value2 !== null && v.value2 !== undefined ? `/${v.value2}`: ''} {v.unit}</strong>
+ <strong>{#if v.private}<span class="priv" title="Medición privada: solo tú la ves"><Lock size={12} strokeWidth={1.5} /></span>{/if}<Icon name={v.icon} size={15} /> {v.value}{v.value2 !== null && v.value2 !== undefined ? `/${v.value2}`: ''} {v.unit}</strong>
  {#if v.notes}<small class="muted">{v.notes}</small>{/if}
  </span>
  <span class="when">{fmtDate(v.day)}</span>
@@ -772,4 +784,19 @@
  color: #ef4444;
  font-size: 0.88rem;
  }
+.vital-privacy {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 0.5rem;
+ font-size: 0.82rem;
+ margin: 0.1rem 0;
+}
+
+.priv {
+ display: inline-flex;
+ vertical-align: -0.15em;
+ margin-right: 0.3rem;
+ color: var(--muted);
+}
 </style>

@@ -138,7 +138,7 @@ async def websocket_endpoint(websocket: WebSocket):
     if member is None:
         await websocket.close(code=4001)
         return
-    await manager.connect(websocket)
+    await manager.connect(websocket, member.id)
     try:
         while True:
             await websocket.receive_text()  # keepalive / ignore client pings

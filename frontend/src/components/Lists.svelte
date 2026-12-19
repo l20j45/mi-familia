@@ -15,9 +15,11 @@
   MessageSquare,
   Send,
   X,
+  Lock,
  } from 'lucide-svelte';
  import { onDestroy } from 'svelte';
  import EventModal from './EventModal.svelte';
+ import PrivacyToggle from './PrivacyToggle.svelte';
 
  let { lists, members, kind = null } = $props();
 
@@ -27,10 +29,12 @@
  let newListName = $state('');
  let newListKindChoice = $state(null); // kind existente o '__new__'
  let newListKindCustom = $state('');
+ let newListPrivate = $state(false);
  let creating = $state(false);
  let view = $state('lists'); // 'lists' | 'board'
  let editing = $state(false); // edición del nombre y los elementos de la lista
  let editName = $state('');
+ let editPrivate = $state(false);
  let editTexts = $state({});
  let editingItemId = $state(null); // edición rápida de un elemento
  let editingItemText = $state('');
@@ -219,10 +223,17 @@
  if (next) setStatus(item, next);
  }
 
+ const canChangePrivacy = $derived(
+ !activeList ||
+ activeList.created_by == null ||
+ activeList.created_by === session.member?.id
+ );
+
  function startEdit() {
  if (!activeList) return;
  editing = true;
  editName = activeList.name;
+ editPrivate = !!activeList.private;
  editTexts = Object.fromEntries(
  (activeList.items ?? []).map((i) => [i.id, i.text])
  );
@@ -231,6 +242,7 @@
  function cancelEdit() {
  editing = false;
  editName = '';
+ editPrivate = false;
  editTexts = {};
  }
 
@@ -253,24 +265,34 @@
 
  const before = {
  name: list.name,
+ private: !!list.private,
  items: (list.items ?? []).map((i) => ({ id: i.id, text: i.text })),
  };
+ const privacyChanged = editPrivate !== before.private;
  list.name = name;
+ if (canChangePrivacy) list.private = editPrivate;
  for (const i of changed) i.text = (editTexts[i.id] ?? i.text).trim();
  editing = false;
  editTexts = {};
 
- if (name === before.name && !changed.length) return; // nada que guardar
+ if (name === before.name && !privacyChanged && !changed.length) return; // nada que guardar
+
+ const listBody = {};
+ if (name !== before.name) listBody.name = name;
+ if (privacyChanged && canChangePrivacy) listBody.private = editPrivate;
 
  try {
  await Promise.all([
- ...(name !== before.name ? [api.patch(`/api/lists/${list.id}`, { name })] : []),
+ ...(Object.keys(listBody).length
+ ? [api.patch(`/api/lists/${list.id}`, listBody)]
+ : []),
  ...changed.map((i) => api.patch(`/api/lists/items/${i.id}`, { text: i.text })),
  ]);
  showToast('Cambios guardados');
  } catch (err) {
  // Rollback: la respuesta del servidor manda
  list.name = before.name;
+ list.private = before.private;
  for (const o of before.items) {
  const it = (list.items ?? []).find((x) => x.id === o.id);
  if (it) it.text = o.text;
@@ -546,23 +568,33 @@
 
  // Optimista: la lista aparece antes de que conteste el servidor
  const nextPos = safeLists.reduce((m, l) => Math.max(m, l.position ?? 0), 0) + 1;
- const tmp = { id: tempId('list'), name, kind: cat, rotates: false, position: nextPos, items: [] };
+ const priv = !!newListPrivate;
+ const tmp = {
+ id: tempId('list'), name, kind: cat, rotates: false, private: priv,
+ created_by: session.member?.id ?? null, position: nextPos, items: [],
+ };
  lists.push(tmp);
  newListName = '';
  newListKindCustom = '';
+ newListPrivate = false;
  creating = false;
  tab = cat;
  activeListId = tmp.id;
- showToast(`Lista "${name}" creada en la categoría ${KIND_LABELS[cat] ?? cat}`);
+ showToast(
+ priv
+ ? `Lista privada "${name}" creada (solo tú la ves)`
+ : `Lista "${name}" creada en la categoría ${KIND_LABELS[cat] ?? cat}`,
+ );
 
  try {
- const data = await api.post('/api/lists', { name, kind: cat, rotates: false });
+ const data = await api.post('/api/lists', { name, kind: cat, rotates: false, private: priv });
  reconcile(lists, tmp.id, data);
  if (activeListId === tmp.id) activeListId = data.id;
  } catch (err) {
  error = err.message;
  takeById(lists, tmp.id);
  newListName = name;
+ newListPrivate = priv;
  creating = true;
  }
  }
@@ -813,6 +845,7 @@
  class="primary"
  onclick={() => {
  newListKindChoice = tab ?? kinds[0]?.kind ?? 'shopping';
+ newListPrivate = false;
  creating = true;
  }}
  >+ Lista</button>
@@ -841,9 +874,19 @@
  onkeydown={(e) => e.key === 'Enter' && createList()}
  />
  {/if}
+ <PrivacyToggle
+ value={newListPrivate}
+ onchange={(v) => (newListPrivate = v)}
+ ariaLabel="Privacidad de la nueva lista"
+ />
  <button class="primary" onclick={createList}>Crear</button>
- <button class="ghost" onclick={() => (creating = false)}>✕</button>
+ <button class="ghost" onclick={() => { newListPrivate = false; creating = false; }} aria-label="Cerrar nueva lista"><X size={15} strokeWidth={1.5} /></button>
  </div>
+ <p class="privacy-hint">
+ {newListPrivate
+ ? 'Privada: solo tú verás esta lista y sus elementos.'
+ : 'Compartida: toda la familia puede ver y editar esta lista.'}
+ </p>
  {/if}
 
  <div class="search-row">
@@ -927,6 +970,7 @@
  class:active={activeList && activeList.id === lst.id}
  onclick={() => openList(lst.id)}
  >
+ {#if lst.private}<span class="lock" title="Lista privada"><Lock size={13} strokeWidth={1.5} /></span>{/if}
  {lst.name}
  <span class="count">{(lst.items ?? []).filter((i) => !i.done).length}</span>
  </button>
@@ -947,7 +991,11 @@
  bind:value={editName}
  />
  {:else}
- <h3>{activeList.name}</h3>
+ <h3 class="list-title">
+ {#if activeList.private}<span class="lock" title="Lista privada"><Lock size={14} strokeWidth={1.5} /></span>{/if}
+ {activeList.name}
+ {#if activeList.private}<span class="private-badge">Privada</span>{/if}
+ </h3>
  {/if}
  <div class="head-actions">
  {#if editing}
@@ -980,6 +1028,16 @@
  </header>
 
  {#if editing}
+ <div class="edit-privacy">
+ <span>Privacidad</span>
+ <PrivacyToggle
+ value={editPrivate}
+ onchange={(v) => (editPrivate = v)}
+ disabled={!canChangePrivacy}
+ ariaLabel="Privacidad de la lista"
+ />
+ {#if !canChangePrivacy}<small class="muted">Solo quien creó la lista puede cambiarla</small>{/if}
+ </div>
  <div class="edit-actions">
  <button class="primary" onclick={saveEdit}>
  <Save size={15} strokeWidth={1.5} /> Guardar cambios
@@ -1845,4 +1903,47 @@
  bottom: calc(4.6rem + env(safe-area-inset-bottom));
  }
 }
+
+  .new-list {
+    flex-wrap: wrap;
+  }
+
+  .privacy-hint {
+    margin: -0.35rem 0 0;
+    color: var(--muted);
+    font-size: 0.78rem;
+  }
+
+  .list-btn .lock,
+  .list-title .lock {
+    display: inline-flex;
+    vertical-align: -0.15em;
+    margin-right: 0.25rem;
+    color: var(--muted);
+  }
+
+  .list-title {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .private-badge {
+    font-size: 0.68rem;
+    font-weight: 500;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 0.1rem 0.45rem;
+  }
+
+  .edit-privacy {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    font-size: 0.82rem;
+    margin: 0.25rem 0;
+  }
+
 </style>

@@ -14,6 +14,7 @@ from app.models import (
     Expense,
     ListItem,
     Member,
+    MemberLocation,
     PantryItem,
     Photo,
     Recipe,
@@ -61,6 +62,23 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
 
     def actor(member_id: int | None) -> dict:
         return _fields(members.get(member_id) if member_id else None)
+
+    for loc in session.exec(select(MemberLocation)).all():
+        m = members.get(loc.member_id)
+        if m is None:
+            continue
+        fields = _fields(m)
+        items.append({
+            "type": "location",
+            "id": f"location-{loc.member_id}",
+            "member_id": loc.member_id,
+            "label": loc.label,
+            "lat": loc.lat,
+            "lng": loc.lng,
+            "updated_at": _iso(loc.updated_at),
+            **fields,
+            "created_at": _iso(loc.updated_at),
+        })
 
     for p in session.exec(select(Photo).order_by(Photo.id.desc()).limit(limit)).all():
         ext = p.filename.rsplit(".", 1)[-1].lower()
@@ -173,11 +191,15 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
             "created_at": _iso(pay.created_at),
         })
 
-    # Lists: created lists and item added/done events
-    lists = {l.id: l for l in session.exec(select(TaskList)).all()}
-    for l in session.exec(
-        select(TaskList).order_by(TaskList.created_at.desc()).limit(limit)
-    ).all():
+    # Lists: created lists and item added/done events (las privadas no salen al muro)
+    all_lists = session.exec(select(TaskList)).all()
+    lists = {l.id: l for l in all_lists if not l.private}
+    public_lists = sorted(
+        (l for l in all_lists if not l.private),
+        key=lambda l: l.created_at.isoformat() if l.created_at else "",
+        reverse=True,
+    )[:limit]
+    for l in public_lists:
         items.append({
             "type": "list_created",
             "id": f"list-{l.id}",
@@ -189,12 +211,21 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
             "created_at": _iso(l.created_at),
         })
 
-    for it in session.exec(
-        select(ListItem).order_by(ListItem.created_at.desc()).limit(limit)
-    ).all():
+    public_ids = list(lists)
+    item_rows = []
+    if public_ids:
+        item_rows = session.exec(
+            select(ListItem)
+            .where(ListItem.list_id.in_(public_ids))  # type: ignore[attr-defined]
+            .order_by(ListItem.created_at.desc())
+            .limit(limit)
+        ).all()
+    for it in item_rows:
         parent = lists.get(it.list_id)
-        list_name = parent.name if parent else ""
-        list_kind = parent.kind if parent else "todo"
+        if parent is None:
+            continue
+        list_name = parent.name
+        list_kind = parent.kind
         base = {
             "type": "list_item",
             "list_id": it.list_id,

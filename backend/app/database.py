@@ -30,6 +30,7 @@ def _migrate() -> None:
             "rotation_index": "INTEGER",
             "position": "INTEGER NOT NULL DEFAULT 0",
             "updated_at": "DATETIME",
+            "private": "BOOLEAN NOT NULL DEFAULT 0",
         },
         "photo": {"thumb": "VARCHAR"},
     }
@@ -196,9 +197,17 @@ def _migrate() -> None:
                 "dose": "VARCHAR DEFAULT ''",
                 "frequency": "VARCHAR DEFAULT ''",
                 "end_date": "DATE",
+                "private": "BOOLEAN NOT NULL DEFAULT 0",
             }.items():
                 if col not in entry_cols:
                     conn.exec_driver_sql(f"ALTER TABLE medicalentry ADD COLUMN {col} {sqltype}")
+        # privacidad en salud (citas, mediciones y estudios)
+        for table in ("appointment", "medicalvital", "medicalstudy"):
+            cols = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
+            if cols and "private" not in cols:
+                conn.exec_driver_sql(
+                    f"ALTER TABLE {table} ADD COLUMN private BOOLEAN NOT NULL DEFAULT 0"
+                )
         # juegos de mesa: hoja de puntos por juego y desglose por partida
         game_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(boardgame)")}
         if game_cols:

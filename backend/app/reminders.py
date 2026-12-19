@@ -77,14 +77,15 @@ def _check_idle_shopping(session, today: date) -> int:
     setting = session.exec(select(Setting)).first()
     if setting is None or setting.list_reminder_day == today.isoformat():
         return 0
-    recipients = sorted(
+    all_recipients = sorted(
         {sub.member_id for sub in session.exec(select(PushSubscription)).all()}
     )
-    if not recipients:
-        return 0
     now = datetime.now(timezone.utc)
     sent = 0
     for lst in lists:
+        recipients = [lst.created_by] if lst.private else all_recipients
+        if not recipients:
+            continue
         pending = session.exec(
             select(ListItem).where(
                 ListItem.list_id == lst.id,
@@ -152,8 +153,11 @@ def check_reminders() -> dict:
             body = f"{appt.title} — {appt.at:%d/%m %H:%M}"
             if appt.place:
                 body = f"{body} · {appt.place}"
+            recipients = (
+                [appt.created_by] if appt.private else [appt.member_id]
+            )
             push_utils.notify(
-                [appt.member_id], f"Cita médica {_when_text(left)}", body, area="reminders"
+                recipients, f"Cita médica {_when_text(left)}", body, area="reminders"
             )
             _mark(session, key)
             sent += 1
@@ -164,7 +168,7 @@ def check_reminders() -> dict:
     return {"sent": sent, "days_ahead": days}
 
 
-def pending_reminders() -> list[dict]:
+def pending_reminders(member_id: int | None = None) -> list[dict]:
     """Lo que se avisaria ahora (para mostrarlo en Ajustes)."""
     today = date.today()
     out: list[dict] = []
@@ -182,6 +186,12 @@ def pending_reminders() -> list[dict]:
         for appt in session.exec(
             select(Appointment).where(Appointment.status == "scheduled")
         ).all():
+            if (
+                appt.private
+                and member_id is not None
+                and appt.created_by != member_id
+            ):
+                continue
             when = appt.at.date()
             if today <= when <= today + timedelta(days=1):
                 out.append({

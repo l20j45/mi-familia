@@ -7,11 +7,14 @@ class ConnectionManager:
 
     def __init__(self) -> None:
         self.active: list[WebSocket] = []
+        self.members: dict[WebSocket, int] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
 
-    async def connect(self, websocket: WebSocket) -> None:
+    async def connect(self, websocket: WebSocket, member_id: int | None = None) -> None:
         await websocket.accept()
         self.active.append(websocket)
+        if member_id is not None:
+            self.members[websocket] = int(member_id)
         try:
             self.loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -20,11 +23,25 @@ class ConnectionManager:
     def disconnect(self, websocket: WebSocket) -> None:
         if websocket in self.active:
             self.active.remove(websocket)
+        self.members.pop(websocket, None)
 
-    async def broadcast(self, type_: str, payload: dict) -> None:
+    async def broadcast(
+        self,
+        type_: str,
+        payload: dict,
+        *,
+        only_member_id: int | None = None,
+        except_member_id: int | None = None,
+    ) -> None:
+        """Envía a todos, o solo a un miembro / a todos menos a uno (privacidad)."""
         message = {"type": type_, "payload": payload}
         dead = []
         for ws in list(self.active):
+            owner = self.members.get(ws)
+            if only_member_id is not None and owner != int(only_member_id):
+                continue
+            if except_member_id is not None and owner == int(except_member_id):
+                continue
             try:
                 await ws.send_json(message)
             except Exception:

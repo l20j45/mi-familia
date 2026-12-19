@@ -245,8 +245,11 @@ def _muted_members(member_ids: list[int], area: str) -> set[int]:
     return set(rows)
 
 
-def _send_webpush(member_ids: list[int], title: str, body: str) -> None:
+def _send_webpush(
+    member_ids: list[int], title: str, body: str, route: str = "dashboard"
+) -> None:
     vapid = _load_vapid()
+    url = "/" if route in ("", "dashboard") else f"/#{route}"
     with next(get_session()) as session:
         subs = session.exec(select(PushSubscription)).all()
         for sub in subs:
@@ -260,7 +263,9 @@ def _send_webpush(member_ids: list[int], title: str, body: str) -> None:
                         "endpoint": sub.endpoint,
                         "keys": {"p256dh": sub.p256dh, "auth": sub.auth},
                     },
-                    data=json.dumps({"title": title, "body": body, "url": "/"}),
+                    data=json.dumps({
+                        "title": title, "body": body, "url": url, "route": route
+                    }),
                     vapid_private_key=vapid["private_key"],
                     vapid_claims={"sub": _CONTACT},
                 )
@@ -275,7 +280,7 @@ def _send_webpush(member_ids: list[int], title: str, body: str) -> None:
 def _deliver(member_ids: list[int], title: str, body: str, area: str, route: str) -> None:
     """Envío real (lento): corre en segundo plano para no bloquear la petición."""
     try:
-        _send_webpush(member_ids, title, body)
+        _send_webpush(member_ids, title, body, route)
     except Exception:
         pass
     manager.notify_members(member_ids, title, body, {"area": area, "route": route})

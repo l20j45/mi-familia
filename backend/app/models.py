@@ -216,6 +216,7 @@ class Appointment(SQLModel, table=True):
     at: datetime = Field(index=True)
     status: str = "scheduled"  # "scheduled" | "done" | "cancelled"
     notes: str = ""
+    private: bool = False  # solo lo ve quien lo creó
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -243,6 +244,7 @@ class MedicalEntry(SQLModel, table=True):
     dose: str = ""  # medicación: dosis (Ej. 500 mg)
     frequency: str = ""  # medicación: pauta (Ej. cada 8 h)
     end_date: Optional[date] = None  # fin del tratamiento / próxima dosis
+    private: bool = False  # solo lo ve quien lo creó
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -257,6 +259,7 @@ class MedicalVital(SQLModel, table=True):
     value2: Optional[float] = None  # presión diastólica
     day: date = Field(default_factory=date.today)
     notes: str = ""
+    private: bool = False  # solo lo ve quien lo creó
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -277,6 +280,7 @@ class MedicalStudy(SQLModel, table=True):
     notes: str = ""
     papra_id: str = ""  # id del documento en Papra
     filename: str = ""  # nombre original del archivo
+    private: bool = False  # solo lo ve quien lo creó
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -351,6 +355,7 @@ class TaskList(SQLModel, table=True):
     rotates: bool = False  # chore rotation: "rotate shift" assigns pending to next member
     rotation_index: int = 0
     position: int = 0  # orden manual en el menú de listas
+    private: bool = False  # solo la ve quien la creó
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)  # última actividad (recordatorio)

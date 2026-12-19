@@ -1,7 +1,8 @@
 <script>
   import { backguard } from '../lib/backguard.js';
   import Icon from './Icon.svelte';
- import { api } from '../lib/api.svelte.js';
+ import { api, session } from '../lib/api.svelte.js';
+ import PrivacyToggle from './PrivacyToggle.svelte';
 
  let { entry, memberId, members = [], onclose, onsave = null, onremove = null } = $props();
 
@@ -21,10 +22,14 @@
  let dose = $state(entry?.dose ?? '');
  let frequency = $state(entry?.frequency ?? '');
  let endDate = $state(entry?.end_date ?? '');
+ let priv = $state(!!entry?.private);
  let error = $state('');
  let busy = $state(false);
 
  const showMedFields = $derived(kind === 'medicacion' || kind === 'vacuna');
+ const canChangePrivacy = $derived(
+ !entry?.id || entry.created_by == null || entry.created_by === session.member?.id
+ );
 
  async function save(e) {
  e.preventDefault();
@@ -38,6 +43,7 @@
  dose: showMedFields ? dose.trim(): '',
  frequency: showMedFields ? frequency.trim(): '',
  end_date: showMedFields ? endDate || null: null,
+ private: priv,
  };
  // Con el padre al mando el modal se cierra ya; la petición viaja por detrás.
  if (onsave) {
@@ -121,6 +127,17 @@
  <input type="date" bind:value={day} />
  </label>
 
+ <div class="privacy-row">
+ <span>Privacidad</span>
+ <PrivacyToggle value={priv} onchange={(v) => (priv = v)} disabled={!canChangePrivacy} ariaLabel="Privacidad de la entrada" />
+ </div>
+ {#if !canChangePrivacy}<p class="hint">Solo quien la creó puede cambiar su privacidad.</p>{/if}
+ <p class="hint">
+ {priv
+ ? 'Privada: solo tú verás esta entrada en el expediente.'
+ : 'Compartida: toda la familia puede verla en el expediente.'}
+ </p>
+
  {#if error}<p class="error">{error}</p>{/if}
 
  <div class="actions">
@@ -182,4 +199,17 @@
 .spacer {
  flex: 1;
  }
+.privacy-row {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 0.5rem;
+ font-size: 0.85rem;
+}
+
+.hint {
+ margin: 0;
+ color: var(--muted);
+ font-size: 0.78rem;
+}
 </style>

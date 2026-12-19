@@ -210,14 +210,20 @@ async def add_to_list(
 
     if body.list_id is not None:
         lst = session.get(TaskList, body.list_id)
-        if lst is None or lst.kind != "shopping":
+        if (
+            lst is None
+            or lst.kind != "shopping"
+            or (lst.private and lst.created_by != member.id)
+        ):
             raise HTTPException(status_code=404, detail="Lista de compras no encontrada")
     else:
         all_lists = session.exec(select(TaskList)).all()
         lst = next(
             (
                 l for l in all_lists
-                if l.kind == "shopping" and l.name.lower() == body.list_name.lower()
+                if l.kind == "shopping"
+                and l.name.lower() == body.list_name.lower()
+                and (not l.private or l.created_by == member.id)
             ),
             None,
         )
@@ -230,8 +236,9 @@ async def add_to_list(
             session.commit()
             session.refresh(lst)
             await manager.broadcast("list.created", {
-                "id": lst.id, "name": lst.name, "kind": lst.kind,
-                "position": lst.position, "items": [],
+                "id": lst.id, "name": lst.name, "kind": lst.kind, "rotates": bool(lst.rotates),
+                "position": lst.position, "private": bool(lst.private),
+                "created_by": lst.created_by, "items": [],
             })
 
     ingredients = [line.strip() for line in recipe.ingredients.splitlines() if line.strip()]
@@ -256,6 +263,9 @@ async def add_to_list(
             "member_color": None,
         }
         added.append(data)
-        await manager.broadcast("item.created", data)
+        await manager.broadcast(
+            "item.created", data,
+            only_member_id=lst.created_by if lst.private else None,
+        )
 
     return {"list_id": lst.id, "list_name": lst.name, "added": len(added)}

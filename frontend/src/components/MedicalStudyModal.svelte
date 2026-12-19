@@ -1,6 +1,7 @@
 <script>
   import { backguard } from '../lib/backguard.js';
  import { api } from '../lib/api.svelte.js';
+ import PrivacyToggle from './PrivacyToggle.svelte';
 
  let { memberId, onclose, onsave = null } = $props();
 
@@ -18,6 +19,7 @@
  let day = $state(new Date().toISOString().slice(0, 10));
  let provider = $state('');
  let notes = $state('');
+ let priv = $state(false);
  let file = $state(null);
  let fileInput = $state(null);
  let error = $state('');
@@ -43,9 +45,10 @@
  form.append('day', day || '');
  form.append('provider', provider.trim());
  form.append('notes', notes.trim());
+ form.append('private', priv ? 'true' : 'false');
  // Con el padre al mando el modal se cierra ya; la subida viaja por detrás.
  if (onsave) {
- onsave({ form, file, kind, title: title.trim(), day: day || null, provider: provider.trim(), notes: notes.trim() });
+ onsave({ form, file, kind, title: title.trim(), day: day || null, provider: provider.trim(), notes: notes.trim(), private: priv });
  onclose();
  return;
  }
@@ -99,6 +102,16 @@
  </div>
 
  <textarea rows="2" placeholder="Notas o resultados destacados…" aria-label="Notas o resultados destacados…" bind:value={notes}></textarea>
+
+ <div class="privacy-row">
+ <span>Privacidad</span>
+ <PrivacyToggle value={priv} onchange={(v) => (priv = v)} ariaLabel="Privacidad del estudio" />
+ </div>
+ <p class="hint">
+ {priv
+ ? 'Privada: solo tú verás este estudio en el expediente y en Documentos.'
+ : 'Compartida: toda la familia puede verlo en el expediente y en Documentos.'}
+ </p>
 
  {#if error}<p class="error">{error}</p>{/if}
 
@@ -180,4 +193,11 @@
 .spacer {
  flex: 1;
  }
+.privacy-row {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 0.5rem;
+ font-size: 0.85rem;
+}
 </style>

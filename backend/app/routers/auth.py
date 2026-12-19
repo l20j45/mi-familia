@@ -371,7 +371,9 @@ async def delete_member(
         raise HTTPException(status_code=404, detail="Miembro no encontrado")
 
     # Keep their shared content: events become family events, items unassigned.
-    from app.models import Event, ListItem, MealEntry, Message, Photo
+    from app.models import (
+        Event, ListItem, ListItemNote, MealEntry, Message, Photo, TaskList,
+    )
 
     for ev in session.exec(select(Event).where(Event.member_id == member_id)).all():
         ev.member_id = None
@@ -379,6 +381,21 @@ async def delete_member(
     for item in session.exec(select(ListItem).where(ListItem.member_id == member_id)).all():
         item.member_id = None
         session.add(item)
+    # Sus listas privadas se van con la cuenta; las compartidas pasan al admin.
+    for lst in session.exec(select(TaskList)).all():
+        if lst.created_by != member_id:
+            continue
+        if not lst.private:
+            lst.created_by = admin.id
+            session.add(lst)
+            continue
+        for item in session.exec(select(ListItem).where(ListItem.list_id == lst.id)).all():
+            for note in session.exec(
+                select(ListItemNote).where(ListItemNote.item_id == item.id)
+            ).all():
+                session.delete(note)
+            session.delete(item)
+        session.delete(lst)
     for entry in session.exec(select(MealEntry).where(MealEntry.created_by == member_id)).all():
         entry.created_by = admin.id
         session.add(entry)
