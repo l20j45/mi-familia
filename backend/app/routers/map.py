@@ -38,7 +38,7 @@ class LocationInput(BaseModel):
 
 # Vacío = desactivar geocodificación (pruebas o instalación sin salida a internet)
 GEOCODE_URL = os.environ.get("GEOCODE_URL", "https://nominatim.openstreetmap.org/reverse")
-GEOCODE_UA = "MiFamilia/1.6 (+https://familia.l20j45.us)"
+GEOCODE_UA = "MiFamilia/1.7 (self-hosted family organizer)"
 _GEO_CACHE: dict[tuple[float, float], str] = {}
 
 

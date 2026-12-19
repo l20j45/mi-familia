@@ -6,17 +6,20 @@ services:
       - backend-data:/app/data
     environment:
       # Generate your own: python -c "import secrets; print(secrets.token_hex(32))"
-      - SECRET_KEY=${SECRET_KEY:-change-me-in-production}
-      # Papra (gestor documental) — clave de API del backend, nunca en el frontend
-      # .env junto al compose: PAPRA_URL=... / PAPRA_API_KEY=ppapi_...
-      - PAPRA_URL=${PAPRA_URL:-https://documentos.l20j45.us}
+      # Set it in the .env file next to this compose file (see .env.example).
+      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY is missing: copy .env.example to .env and set it}
+      # Papra (document manager, optional) - API key lives only in the backend
+      # .env next to the compose file: PAPRA_URL=... / PAPRA_API_KEY=ppapi_...
+      - PAPRA_URL=${PAPRA_URL:-}
       - PAPRA_API_KEY=${PAPRA_API_KEY:-}
       - PAPRA_ORG_ID=${PAPRA_ORG_ID:-}
-      # Token de aplicación de BoardGameGeek (búsqueda de juegos de mesa)
+      # Reverse geocoding for the map (Nominatim). Leave empty in .env to disable.
+      - GEOCODE_URL=${GEOCODE_URL-https://nominatim.openstreetmap.org/reverse}
+      # BoardGameGeek application token (tabletop games search)
       - BGG_API_TOKEN=${BGG_API_TOKEN:-}
-      # Cuenta de servicio de Firebase para notificaciones push Android
+      # Firebase service account for Android push notifications
       - FIREBASE_SERVICE_ACCOUNT=${FIREBASE_SERVICE_ACCOUNT:-}
-      # Modelo de Whisper local para dictar (base, small, tiny...) — Pi 4 8 GB usa base
+      # Whisper model for local voice dictation (base, small, tiny...) - base for Pi 4 8 GB
       - WHISPER_MODEL=${WHISPER_MODEL:-base}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]

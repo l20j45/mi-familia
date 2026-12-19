@@ -21,7 +21,7 @@
  try {
  parsed = new URL(clean);
  } catch {
- error = 'La dirección no es válida. Ejemplo: https://familia.l20j45.us';
+ error = 'La dirección no es válida. Ejemplo: https://familia.ejemplo.com';
  return;
  }
  if (!parsed.protocol.startsWith('http')) {
@@ -82,14 +82,14 @@
  autocomplete="url"
  autocorrect="off"
  spellcheck="false"
- placeholder="https://familia.l20j45.us"
+ placeholder="https://familia.ejemplo.com"
  aria-label="Dirección del servidor"
  bind:value={url}
  disabled={busy}
  />
  </label>
  <p class="hint">
- Ejemplos: <code>https://familia.l20j45.us</code> o <code>http://192.168.50.149:9040</code>
+ Ejemplos: <code>https://familia.ejemplo.com</code> o <code>http://192.168.1.100:9040</code>
  </p>
 
  {#if error}<p class="error" role="alert">{error}</p>{/if}

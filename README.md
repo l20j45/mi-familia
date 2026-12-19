@@ -1,263 +1,300 @@
-# Mi Familia — organizador familiar auto-alojado
+# Mi Familia
 
-App familiar self-hosted (estilo FamilyWall) preparada para correr en una
-Raspberry Pi con Docker Compose. UI y contenido en español, pensada para usarse
-desde Android (PWA instalable con Share Target) y desde el navegador.
+**English** | [Español](README.es.md)
 
-## Stack
+A self-hosted family organizer in the spirit of FamilyWall, made to run on your
+own server (a Raspberry Pi is plenty): shared calendar and weekly schedule,
+lists, chat, photo gallery, meal planning and recipes, budget and debts, health
+records, home inventory and maintenance, pantry, contacts, documents, board
+games and a live family map — all in one app, with no third-party cloud.
 
-| Capa       | Tecnología                                        |
-| ---------- | ------------------------------------------------- |
-| Backend    | FastAPI + SQLModel + SQLite + WebSockets (Python) |
-| Frontend   | Svelte 5 (runes) + Vite (PWA)                     |
-| Documentos | Papra (self-hosted, OCR + búsqueda full-text)     |
-| Despliegue | Docker Compose (nginx + uvicorn)                  |
+- **Mobile-first PWA** (Android install, Share Target, push notifications, offline queue).
+- **Android app** (Capacitor) and **desktop app** (Tauri 2, Windows installer in Releases).
+  Both ask for your server address on first launch, so the same build works with any instance.
+- **Backend**: FastAPI + SQLModel + SQLite + WebSockets.
+- **Frontend**: Svelte 5 + Vite.
+- **Deploy**: Docker Compose (nginx + uvicorn).
 
-## Fases implementadas
+> The interface is in Spanish. Code and docs are bilingual (English / Español).
 
-### Fase 1 — Base
-- **Calendario familiar** compartido, color por miembro (o "toda la familia")
-- **Listas** compartidas con asignación a miembros
-- **Tiempo real** (WebSocket): lo que añade uno aparece en el resto
-- **Login por miembro** (JWT); el primer registro crea la familia y su admin
+## Features
 
-### Fase 2 — Cocina
-- **Recetario** con ingredientes y preparación, editable por todos
-- **Plan de comidas semanal** (Desayuno/Comida/Cena × 7 días, navegación por semanas)
-- **Receta → lista de compra** con un clic
+- **Dashboard ("Muro")**: family activity feed with configurable widgets, quick
+  posts with photos, and a Spanish voice/text assistant that understands
+  expenses, list items, tasks, events (with natural dates and recurrence),
+  medical appointments, medical records, debts and pantry items.
+- **Calendar**: shared events with per-member colours, recurrences, birthdays,
+  and a weekly **schedule** with A/B weeks.
+- **Lists**: custom categories (shopping, tasks…), manual order, search,
+  "turn rotation" assignment between members, convert an item into a task or
+  calendar reminder, undo deletes instead of confirmations, "clear done",
+  push notification when someone adds to a shopping list, and a reminder when a
+  shopping list has been idle for 5 days.
+- **Chat**: family chat and private one-to-one threads, real time over WebSockets.
+- **Gallery**: photos and videos with multiple upload and captions.
+- **Meals & recipes**: recipe book with ingredients, steps and photos; weekly
+  meal plan (breakfast / lunch / dinner × 7 days); send recipe ingredients to a
+  shopping list.
+- **Budget & finance**: expenses and income by category and member, monthly
+  limits per category, balance and annual income vs. expense chart.
+- **Debts**: family and external people, types (family, loan, credit card,
+  installments), partial payments and per-member balance.
+- **Health**: medical appointments, per-person record (allergies, conditions,
+  medication with dose/schedule/end date, vaccines), vitals with charts
+  (weight, height, blood pressure, glucose, temperature, pulse, oxygen) and
+  scanned studies stored in Papra with OCR.
+- **Home**: inventory, vehicles (service history), subscriptions (renewals),
+  warranties/policies and pets, with photos and per-category detail; maintenance
+  tasks with recurrence, cost and history.
+- **Pantry**: locations, quantities, expiry dates and photos.
+- **Contacts**: clickable phone/email; on Android, share a vCard or text from
+  any app and it lands in Contacts.
+- **Documents**: optional self-hosted [Papra](https://github.com/papra-hq/papra)
+  integration (upload, download, delete, full-text search with OCR).
+- **Games**: board game collection (BoardGameGeek search or CSV import),
+  players (family + guests), sessions, scores, scoring sheets (7 Wonders Duel
+  included), stats and winner ranking, collection value.
+- **Map**: members share their location on demand or periodically; OpenStreetMap
+  view with avatar, place name (reverse geocoding) and the time it was sent.
+- **Family & settings**: admin-managed members and registration switch, profile
+  photo, dark theme, push notifications, server address (native apps), global
+  search (including Papra full-text search) and Android app updates.
+- **Resilient mobile UX**: optimistic updates everywhere, offline queue for
+  writes (replayed when back online), "new version available" banner, Android
+  back button handling, safe areas and bottom navigation.
 
-### Fase 3 — Comunicación
-- **Chat familiar** en tiempo real, avatar y color por miembro, borrado propio/admin
-- **Galería** de fotos y vídeos (subida múltiple, visor, pies de foto)
-- **Gestión de miembros** por el admin (al eliminar, sus eventos pasan a la familia)
+## Quick start (Docker Compose)
 
-### Fase 4 — Finanzas y hogar
-- **Presupuesto**: gastos por mes con categorías, quién pagó y barras
-- **Deudas** con tipos (familiar, préstamo, tarjeta, servicio), vencimiento,
-  **abonos parciales** con liquidación automática y balance real por miembro
-- **Documentos**, **Contactos** (teléfono/email clicables) y **Cumpleaños** (chip 🎂 en calendario)
-
-### Fase 5 — Vida familiar
-- **Muro de actividad** (dashboard) estilo red social, con barra lateral de widgets
-- **Salud 🩺**: citas médicas, **expediente por persona** (alergias, condiciones,
-  medicación con dosis/pauta/fin y vacunas), **signos vitales** (peso, talla,
-  presión, glucosa, temperatura, pulso, saturación) con gráficas y mini-perfil, y
-  **estudios** (análisis, radiografías, ecografías…) escaneados a Papra con OCR,
-  etiquetados por miembro (`family` + `estudio` + `salud-<miembro>`)
-- **Perfil de usuario** con foto recortada
-
-### Fase 6 — CRM del hogar
-- **Registro del hogar 🏠** con mini-perfiles:
-  - **Vehículos**: último servicio, historial de servicios/pagos/multas/seguros con totales
-  - **Inventario**: foto, costo, fecha de compra, ubicación, préstamos
-  - **Suscripciones**: ciclo mensual/trimestral/anual con renovación calculada automáticamente
-  - **Pólizas/garantías**: foto de póliza/ticket/producto, fin de garantía calculado
-  - **Mascotas**: mini-perfil con foto, cumpleaños, vacunas, desparasitaciones, seguimientos
-- Modal específico por categoría; tarjetas con detalle y filtro por grupo real
-- **Tarjeta "Esta semana"** y **buscador global** que indexa Salud, Hogar y Papra (OCR)
-
-### Extras que llegaron por el camino
-- **Finanzas ampliadas 💰**: ingresos, presupuesto (límite mensual por categoría con
-  alertas de exceso), balance ingresos−gastos y gráfico anual ingresos vs gastos
-- **Mantenimiento 🔧**: tareas recurrentes por categoría, historial de realizaciones
-  con coste, proveedor, responsable y foto del recibo; reprogramación automática
-- **Listas con categorías personalizables** (Compras, Tareas y las que quieras crear),
-  alta instantánea, y **convertir un ítem en tarea o recordatorio del calendario** (📅✅)
-- **Chat privado** entre miembros (hilos separados del chat familiar)
-- **Widgets configurables** del panel (mostrar/ocultar, reordenar, persistidos por usuario)
-- **Asistente de comandos** en el muro: entiende gastos, ítems de lista, tareas,
-  eventos (fechas naturales y recurrencias), citas médicas, expediente médico,
-  deudas ("le debo 20 a Juan") y despensa ("mete 2 litros de leche en la nevera")
-- **PWA Android**: Share Target para **compartir contactos (vCard) y textos** desde
-  otras apps → se importan en Contactos; instalación como app, notificaciones push
-- **Registro controlado por el admin**: cerrado por defecto; si se abre, quien
-  tenga la dirección se registra como miembro (sin admin)
-
-## Papra como repositorio central 🗂️
-
-- La pestaña **Documentos** vive en tu instancia de Papra
-  (https://documentos.l20j45.us): listar, subir (múltiple), descargar, borrar,
-  con búsqueda a texto completo y OCR
-- **Política de tags**: todo lo subido desde la app lleva automáticamente el tag
-  **`family`** (+ etiqueta opcional al subir); listar y buscar **solo alcanza
-  documentos con tag `family`** — lo que subas directo en Papra sin tag queda
-  privado e invisible a la app
-- **Ingesta por carpeta**: `papra-data/ingestion/<org>/` en la Pi — suelta ahí
-  escaneos/archivos y Papra los procesa y les asigna `family` automáticamente
-  (regla de etiquetado `ingesta → family`)
-- La **API key vive solo en el backend** (`PAPRA_API_KEY` en `.env`); el frontend
-  nunca la ve — todo pasa por los proxies `/api/papra/*`
-- Backup diario automático en la Pi (`papra-backup.sh`, cron 3:35, retención 14 días)
-
-## Estructura
-
-```
-backend/          FastAPI (app/, Dockerfile, requirements.txt)
-  app/routers/    auth, events, lists, chat, gallery, budget, finance, debts,
-                  documents, papra, contacts, pantry, medical, home, plan,
-                  recipes, calendar, maintenance, push, search, settings, activity
-  smoke_test_*.py pruebas de humo contra un backend vivo
-frontend/         Svelte 5 (src/, Dockerfile, nginx.conf)
-  src/components/ una vista por pestaña + modales *_Modal.svelte
-  src/lib/        api.svelte.js (fetch+JWT), realtime.js (WS), assistant.js
-                  (parser de comandos), voice.js (dictado)
-  public/         manifest.json (share_target), sw.js (push/share/offline)
-docker-compose.yml
-AGENTS.md         guía para agentes IA que trabajen en el repo
-```
-
-## Desarrollo local
-
-**Windows, lo rápido:** doble clic en `dev.bat` — prepara el entorno si falta,
-libera los puertos 8000/5173, arranca API y web en dos ventanas y abre el
-navegador. Para parar: `stop.bat`.
+Requirements: Docker with the Compose plugin (Docker Desktop on Windows/macOS,
+Docker Engine + compose on Linux / Raspberry Pi).
 
 ```bash
-# Terminal 1 — backend (backend/.env con SECRET_KEY, PAPRA_URL, PAPRA_API_KEY)
-cd backend
-uvicorn app.main:app --reload            # http://localhost:8000
+git clone https://github.com/l20j45/mi-familia.git
+cd mi-familia
 
-# Terminal 2 — frontend
-cd frontend
-pnpm install
-pnpm dev                              # http://localhost:5173 (proxyea /api al 8000)
-```
+cp .env.example .env
+# Edit .env and set SECRET_KEY. Generate one with:
+#   python3 -c "import secrets; print(secrets.token_hex(32))"
 
-Verificación antes de cada commit: `pnpm build` y `pnpm check` (svelte-check,
-0 errores: detecta nombres no declarados que el build no ve).
-
-Abre http://localhost:5173, registra el primer usuario (será el admin) y añade miembros.
-
-## Producción (Raspberry Pi / cualquier Docker host)
-
-En la Pi el proyecto vive en `/home/l20j45/mi-familia` con su `.env`:
-
-```env
-SECRET_KEY=<32 bytes en hex>
-PAPRA_URL=http://192.168.50.149:1221
-PAPRA_API_KEY=ppapi_...
-PAPRA_ORG_ID=org_...
-BGG_API_TOKEN=...  # opcional: token de aplicación de BoardGameGeek (juegos de mesa)
-FIREBASE_SERVICE_ACCOUNT=/app/data/firebase-service-account.json  # opcional: push Android con Firebase
-```
-
-```bash
 docker compose up -d --build
 ```
 
-- App en `http://192.168.50.149:9040`; API y WebSocket bajo la misma URL vía nginx
-- Los datos (SQLite) persisten en el volumen `backend-data`
-- **Actualizar desde el PC**: `.\scripts\deploy-pi.ps1` (empaqueta, copia y reconstruye)
-- **Backup diario**: `scripts/backup-app.sh` copia `app.db` con `sqlite3 .backup`
-  a `/home/l20j45/mi-familia-backups` (14 días)
-- La transcripción por voz queda desactivada en la imagen ARM (sin
-  `faster-whisper`); `/api/transcribe` responde 501. En local sí funciona.
+Open <http://localhost:9040> (or `http://<server-ip>:9040` from any device on
+your network):
 
-### Fase 7 — Horario y Mapa
-- **Horario semanal 📚**: bloques por día con hora, lugar y miembro, y
-  **semanas A / B** (o ambas) para horarios alternos
-- **Mapa 🗺️**: cada miembro comparte su ubicación cuando quiere (geolocalización
-  del navegador) y se ve en un mapa OpenStreetMap con su color y cuándo fue.
-  No hay seguimiento continuo; requiere internet y HTTPS para el GPS
-- **Enlaces directos**: #horario… la app acepta #schedule, #map, etc.
+1. Register the first account — it becomes the **family admin**.
+2. Add the rest of the family in **Familia → Miembros**.
+3. Registration is **closed by default**; the admin can open it with the
+   "Inscripciones" toggle in **Familia**.
 
-### App Android (Capacitor)
+Data (SQLite database `app.db`, media files, VAPID keys, downloaded Whisper
+model) lives in the Docker volume `backend-data` (`/app/data` in the backend
+container). Back up that volume — a reference script is in
+[`scripts/backup-app.sh`](scripts/backup-app.sh).
 
-La app Android está en `frontend/android` (Capacitor 9 + plugins `@capacitor/app`
-y `@capacitor/geolocation`). Empaqueta la web en el APK y al abrir por primera
-vez pide la dirección del servidor (p. ej. `https://familia.l20j45.us` o
-`http://192.168.50.149:9040`). Se puede cambiar luego en Ajustes → Servidor.
+To change the exposed port, edit `ports:` in `docker-compose.yml`
+(default `9040:80`).
 
-Requisitos para compilar: Android SDK + **JDK 21** (`brew install openjdk@21` en
-macOS; en Windows/Linux instala Temurin 21 y apunta `JAVA_HOME`).
+### HTTPS
+
+Plain HTTP is fine on your LAN, but **push notifications, microphone (voice
+dictation), geolocation and PWA installation require HTTPS** (except on
+`localhost`). Put a reverse proxy with TLS in front of the `frontend` container
+(Caddy, Traefik, nginx, Cloudflare Tunnel…). With Caddy it is just:
+
+```caddyfile
+familia.example.com {
+    reverse_proxy localhost:9040
+}
+```
+
+WebSockets (`/api/ws`) and the `/api/` prefix are proxied by the frontend nginx
+container; only port 9040 (HTTP) needs to be exposed.
+
+## Configuration
+
+All configuration is done through environment variables in `.env` next to
+`docker-compose.yml` (see [`.env.example`](.env.example)):
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| `SECRET_KEY` | Yes | Secret used to sign login tokens (JWT). Generate a long random hex string. Changing it invalidates open sessions. |
+| `PAPRA_URL` | No | Base URL of your Papra instance (reachable from the backend container), e.g. `http://papra:1221`. |
+| `PAPRA_API_KEY` | No | Papra API key (Papra → account menu → API keys). Lives only in the backend. |
+| `PAPRA_ORG_ID` | No | Papra organization id. Defaults to the first organization of the API key. |
+| `GEOCODE_URL` | No | Nominatim reverse-geocoding endpoint for placing names on the map. Defaults to OpenStreetMap's public instance. Set it to an empty value to disable place names. |
+| `BGG_API_TOKEN` | No | BoardGameGeek application token for game search. Without it, games can be added manually or imported from a BGG CSV export. |
+| `FIREBASE_SERVICE_ACCOUNT` | No | Path (inside the container) to a Firebase service-account JSON, e.g. `/app/data/firebase-service-account.json`, for Android push via FCM. |
+| `WHISPER_MODEL` | No | faster-whisper model for voice dictation (`tiny`, `base`, `small`…). Default `base`; downloaded lazily to `/app/data/whisper` on first use. |
+
+Never commit `.env`, `backend/data/` or any key. For local backend development
+you can also create `backend/.env` and start uvicorn with `--env-file .env`.
+
+### Optional integrations
+
+**Papra (documents).** Mi Familia proxies all document operations through the
+backend using `PAPRA_URL` + `PAPRA_API_KEY`. Uploads from the app are tagged
+`family` (plus an optional extra tag), and every list/search only returns
+documents tagged `family`; documents uploaded directly in Papra without that
+tag stay invisible to the app. If Papra is not configured, the **Documentos**
+section simply shows as disconnected and everything else works. For Papra's
+ingestion folder, tag incoming files with `family` (e.g. with an automatic
+tagging rule) so the app can see them.
+
+**Push notifications.** Web Push (PWA / browser) works out of the box over
+HTTPS: VAPID keys are generated automatically in `/app/data/vapid.json`. In the
+native Android app, notifications can use either the in-app foreground
+connection to your server (no extra services) or Firebase Cloud Messaging
+(place `google-services.json` in `frontend/android/app/` at build time and the
+service-account JSON in the backend data volume, then set
+`FIREBASE_SERVICE_ACCOUNT`).
+
+**BoardGameGeek.** The XML API requires an application token from
+<https://boardgamegeek.com/applications>. Without a token the app warns you and
+you can add games by hand or import your collection's CSV export from BGG.
+
+**Map place names.** The backend asks OpenStreetMap Nominatim for a short place
+name (road + number, district, city) when a location is shared, with an
+in-memory cache. The map, photos and timestamps work even without internet
+(only the map tiles need it); place names are blank if geocoding fails.
+
+## Apps
+
+### PWA (Android, iOS, desktop browsers)
+
+Open your instance in Chrome/Edge and choose **Install app** / **Add to Home
+screen**. On Android the PWA is a Share Target: sharing a contact (vCard) or
+text from another app opens Mi Familia and imports it into Contacts.
+
+### Android app (Capacitor)
+
+Build an APK that bundles the web app and asks for your server address on first
+launch (changeable later in Ajustes → Servidor):
 
 ```bash
 cd frontend
-pnpm check
-pnpm android:sync    # vite build + cap sync android
-pnpm android:debug   # genera android/app/build/outputs/apk/debug/app-debug.apk
-# o abre frontend/android en Android Studio para firmar un release
+pnpm install
+pnpm android:sync     # build web + sync Capacitor project
+pnpm android:debug    # debug APK → android/app/build/outputs/apk/debug/app-debug.apk
+# or, for a signed release:
+pnpm android:release  # release APK → android/app/build/outputs/apk/release/
 ```
 
-El APK de depuración se instala con `adb install -r
-frontend/android/app/build/outputs/apk/debug/app-debug.apk` o copiándolo al
-móvil. En la app, las URLs `/api/...` y el WebSocket se reescriben al servidor
-elegido; en web normal siguen siendo del mismo origen.
+Requirements: JDK 21 and the Android SDK (set `ANDROID_HOME` / `JAVA_HOME`).
+Release signing reads an optional `frontend/android/keystore.properties`
+(ignored by git) with `storeFile`, `storePassword`, `keyAlias` and
+`keyPassword`; without it the release APK is unsigned — use the debug APK or
+configure your own keystore.
 
-**Notificaciones nativas**: en la app Android, Ajustes → Notificaciones permite
-dos métodos:
-- **Firebase (recomendado)**: FCM HTTP v1 sin SDK pesado en el backend (JWT
-  RS256 + `httpx`). Configuración:
-  1. Crea un proyecto en https://console.firebase.google.com y registra la app
-     Android con paquete `us.l20j45.mifamilia`.
-  2. Descarga `google-services.json` y cópialo a
-     `frontend/android/app/google-services.json` (ignorado por git); vuelve a
-     compilar con `pnpm android:release`.
-  3. En Firebase → Configuración del proyecto → Cuentas de servicio genera una
-     clave JSON y colócala en el volumen de datos del backend como
-     `/app/data/firebase-service-account.json` (o apunta
-     `FIREBASE_SERVICE_ACCOUNT` del `.env` al archivo/JSON).
-  4. En la app: Ajustes → Notificaciones → *Activar notificaciones (Firebase)*.
-- **Conexión propia (sin Firebase ni apps extra)**: servicio en primer plano
-  dentro de la app conectado al WebSocket de la Pi; muestra un aviso fijo de
-  «Mi Familia conectada» y conviene quitar la optimización de batería.
+**Self-hosted app updates**: the app asks your server at
+`GET /api/app/version` and can download the new APK from `GET /api/app/apk`.
+If you build a release APK, publish it to your server with
+`scripts/publish-android.sh` (it copies the APK and `app-version.json` into the
+running containers; adapt the host to your deployment).
 
-El backend ya reenvía cada aviso (`push.py` → `ws.py` y FCM). La versión firmada
-sale con `pnpm android:release` (requiere `android/keystore.properties`, ignorado
-por git) y queda en
-`frontend/android/app/build/outputs/apk/release/app-release.apk`.
+### Desktop app (Tauri 2, no Electron)
 
-**Actualizaciones desde la app**: en la app Android, Ajustes → Actualizaciones
-consulta `GET /api/app/version`, descarga `GET /api/app/apk` y abre el instalador
-de Android (la primera vez pide permitir instalar apps desconocidas). La APK se
-sirve además en `https://familia.l20j45.us/api/app/apk` y, con la versión en el
-nombre para evitar caché del proxy, en
-`https://familia.l20j45.us/mi-familia-<versión>.apk` (p. ej.
-`mi-familia-1.4.0.apk`). El script de publicación también actualiza
-`/mi-familia.apk`, pero Cloudflare puede tardar unas horas en refrescarlo.
-
-Para publicar una versión nueva: sube `versionCode`/`versionName` en
-`frontend/android/app/build.gradle`, compila la release y ejecuta:
+- **Windows**: download `Mi Familia_<version>_x64-setup.exe` from
+  [Releases](https://github.com/l20j45/mi-familia/releases). It needs WebView2
+  (preinstalled on Windows 11 and updated Windows 10). The installer is not
+  code-signed, so SmartScreen may warn ("More info → Run anyway").
+- **macOS / Linux**: build from source with Rust and the platform toolchain:
 
 ```bash
-cd frontend && pnpm android:release
-scripts/publish-android.sh l20j45@192.168.50.149 "Novedades de la versión"
+cd frontend
+pnpm install
+pnpm desktop:build      # macOS: .app + .dmg; Linux: deb/AppImage/rpm; Windows: msi+nsis
+pnpm desktop:build:win  # Windows NSIS installer (x64) only
 ```
 
-El script copia la APK y `app-version.json` al volumen `/app/data` del backend
-(donde los lee `routers/app_update.py`) y actualiza la copia pública del frontend.
-Las instalaciones anteriores a la 1.4.0 no tienen aún el botón de actualizar y
-necesitan instalar una vez la APK a mano.
+Like the Android app, it asks for the server address on first launch and you
+can change it later in Ajustes → Servidor.
 
-### Juegos de mesa
+## Development
 
-Módulo **Juegos** (menú Día a día → Juegos): inventario con estados de
-colección (En propiedad / No propio / Lista de deseos), búsqueda en
-BoardGameGeek o alta manual, jugadores de la familia e invitados, partidas con
-fecha/hora, localización, duración, foto, puntuaciones, ganador (puntuación más
-alta o más baja), resumen de estadísticas y ranking de victorias. Todo se guarda
-en la Pi (sin nube). El modal de partida incluye **timer** (registra hora de
-inicio y duración automáticamente) y **hojas de puntos** por juego; incluye la
-de **7 Wonders Duel** (categorías por color, monedas ÷3 y victorias inmediatas
-militar/científica). Las plantillas viven en `frontend/src/lib/scoreSheets.js`
-(para añadir otra hoja basta agregar su definición y asignarla al juego).
-Cada juego tiene además los campos **Cuánto me costó** y **En cuánto está
-nuevo**, visibles en su tarjeta. El resumen muestra **¿Cuánto cuesta mi
-colección?** (valor nuevo de los juegos en propiedad) y los juegos aparecen
-también en **Casa → Inventario del hogar → pestaña Juegos**.
+Two terminals (or double-click `dev.bat` on Windows, which sets everything up
+and starts both; `stop.bat` stops them):
 
-La API XML de BoardGameGeek exige un **token de aplicación** desde 2025:
-regístrala gratis (uso no comercial) en https://boardgamegeek.com/applications y
-añade `BGG_API_TOKEN=<token>` al `.env` de la Pi. Sin token, la app avisa y se
-pueden añadir los juegos manualmente.
+```bash
+# Backend — http://localhost:8000
+cd backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate    Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+# optional: create backend/.env and add --env-file .env for Papra/SECRET_KEY
+# (in development a secret is generated automatically at backend/data/secret.key)
 
-Alternativa sin token: exporta tu colección en **CSV** desde BoardGameGeek (con
-tu sesión iniciada) y súbela en Juegos → **Importar CSV de BGG**. Se importan
-título, BGG id, año, portada/thumbnail, jugadores, duración y estado de
-colección (propiedad / lista de deseos / no propio), omitiendo los que ya
-existan.
+# Frontend — http://localhost:5173 (proxies /api and WebSockets to :8000)
+cd frontend
+pnpm install
+pnpm dev
+```
 
-## Roadmap
+Before sending a change, run the checks (they must be green):
 
-7. Ideas abiertas: reportes mensuales en PDF, recordatorios push de vencimientos,
-   modo kiosco por tablet y modo invitado de solo lectura.
+```bash
+cd frontend && pnpm check && pnpm build
+cd backend && .venv/Scripts/python -m pytest tests -q   # Windows
+cd backend && python -m pytest tests -q                 # Linux / macOS
+```
+
+The backend test suite uses a temporary database and does not need Papra,
+Firebase or network access.
+
+## Project structure
+
+```text
+backend/
+  app/
+    main.py          # FastAPI app, routers, /api/files and /api/media
+    models.py        # SQLModel tables (one main table per module)
+    database.py      # engine + create_all + lightweight _migrate()
+    security.py      # JWT + password hashing (SECRET_KEY: env > data/secret.key)
+    deps.py, ws.py   # session dependencies + WebSocket manager
+    routers/         # auth, events, lists, chat, gallery, budget, finance,
+                     # debts, documents, papra, contacts, pantry, medical,
+                     # home, plan, recipes, calendar, maintenance, push,
+                     # search, settings, activity, games, schedule, map…
+    tests/           # pytest API tests
+  smoke_test_*.py    # smoke scripts against a running backend
+
+frontend/
+  src/
+    App.svelte        # shell: login, sidebar (groups/submenus), WS, notices
+    lib/              # api (JWT fetch), realtime (shared WS), optimistic,
+                      # outbox (offline queue), assistant, voice, overlay…
+    components/       # one view per tab + *_Modal.svelte dialogs
+  public/             # manifest.json (PWA + share_target), sw.js
+  android/            # Capacitor Android project
+  src-tauri/          # Tauri 2 desktop project
+  scripts/            # small test helpers (assistant parser)
+
+scripts/              # deploy-pi.ps1, publish-android.sh, backup-app.sh
+docker-compose.yml    # backend + frontend (nginx) on port 9040
+.env.example          # environment template
+```
+
+UI conventions: Svelte 5 runes, optimistic updates (change the UI before the
+`await`, reconcile on response, roll back and show an error if rejected), all
+visible changes broadcast over WebSockets (`<module>.<action>`), Spanish copy.
+See [`AGENTS.md`](AGENTS.md) for the full contributor/agent guide (in Spanish).
+
+## Roadmap / ideas
+
+- Monthly PDF reports.
+- Push reminders for home due dates (warranties, subscriptions, maintenance).
+- Per-tablet kiosk mode.
+- Read-only guest mode.
+- English interface (i18n) — today the UI is Spanish-only.
+
+## Contributing
+
+Issues and pull requests are welcome, in English or Spanish. Please run the
+checks above before opening a PR and keep changes focused; screenshots or a
+short description of the UX change help a lot. By contributing you agree that
+your changes are released under the MIT license.
+
+## License
+
+[MIT](LICENSE) © 2026 l20j45

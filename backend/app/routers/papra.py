@@ -1,4 +1,4 @@
-"""Proxy to the Papra document manager (https://documentos.l20j45.us).
+"""Proxy to the Papra document manager (self-hosted, OCR + full-text search).
 
 Papra is the core file repository. Policy: every document uploaded through this
 app gets the `family` tag (plus any extra topical tag), and every list/search
@@ -25,7 +25,7 @@ from app.models import MedicalStudy
 
 router = APIRouter(prefix="/api/papra", tags=["papra"])
 
-PAPRA_URL = os.environ.get("PAPRA_URL", "https://documentos.l20j45.us").rstrip("/")
+PAPRA_URL = os.environ.get("PAPRA_URL", "").rstrip("/")
 PAPRA_API_KEY = os.environ.get("PAPRA_API_KEY", "")
 PAPRA_ORG_ID = os.environ.get("PAPRA_ORG_ID", "")
 
@@ -46,10 +46,10 @@ def _papra_error(resp: httpx.Response, action: str) -> HTTPException:
 
 
 async def _client() -> httpx.AsyncClient:
-    if not PAPRA_API_KEY:
+    if not PAPRA_URL or not PAPRA_API_KEY:
         raise HTTPException(
             status_code=503,
-            detail="Papra no configurada: falta PAPRA_API_KEY en el backend",
+            detail="Papra no configurada: faltan PAPRA_URL y PAPRA_API_KEY en el backend",
         )
     return httpx.AsyncClient(
         base_url=PAPRA_URL,
@@ -229,6 +229,8 @@ async def delete_bytes(doc_id: str) -> None:
 
 @router.get("/status")
 async def status(_: CurrentMember) -> dict:
+    if not PAPRA_URL:
+        return {"connected": False, "url": PAPRA_URL, "error": "sin PAPRA_URL"}
     if not PAPRA_API_KEY:
         return {"connected": False, "url": PAPRA_URL, "error": "sin PAPRA_API_KEY"}
     try:

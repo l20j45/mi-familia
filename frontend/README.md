@@ -1,43 +1,23 @@
-# Svelte + Vite
+# Frontend — Mi Familia
 
-This template should help get you started developing with Svelte in Vite.
+Svelte 5 (runes) + Vite app, PWA manifest and service worker, plus the native
+wrappers (`android/` with Capacitor and `src-tauri/` with Tauri 2).
 
-## Recommended IDE Setup
+This folder is part of [Mi Familia](../README.md) ([Español](../README.es.md)).
+See the root README for the full feature list, configuration and self-hosting
+guide.
 
-[VS Code](https://code.visualstudio.com/) + [Svelte](https://marketplace.visualstudio.com/items?itemName=svelte.svelte-vscode).
-
-## Need an official Svelte framework?
-
-Check out [SvelteKit](https://github.com/sveltejs/kit#readme), which is also powered by Vite. Deploy anywhere with its serverless-first approach and adapt to various platforms, with out of the box support for TypeScript, SCSS, and Less, and easily-added support for mdsvex, GraphQL, PostCSS, Tailwind CSS, and more.
-
-## Technical considerations
-
-**Why use this over SvelteKit?**
-
-- It brings its own routing solution which might not be preferable for some users.
-- It is first and foremost a framework that just happens to use Vite under the hood, not a Vite app.
-
-This template contains as little as possible to get started with Vite + Svelte, while taking into account the developer experience with regards to HMR and intellisense. It demonstrates capabilities on par with the other `create-vite` templates and is a good starting point for beginners dipping their toes into a Vite + Svelte project.
-
-Should you later need the extended capabilities and extensibility provided by SvelteKit, the template has been structured similarly to SvelteKit so that it is easy to migrate.
-
-**Why include `.vscode/extensions.json`?**
-
-Other templates indirectly recommend extensions via the README, but this file allows VS Code to prompt the user to install the recommended extension upon opening the project.
-
-**Why enable `checkJs` in the JS template?**
-
-It is likely that most cases of changing variable types in runtime are likely to be accidental, rather than deliberate. This provides advanced typechecking out of the box. Should you like to take advantage of the dynamically-typed nature of JavaScript, it is trivial to change the configuration.
-
-**Why is HMR not preserving my local component state?**
-
-HMR state preservation comes with a number of gotchas! It has been disabled by default in both `svelte-hmr` and `@sveltejs/vite-plugin-svelte` due to its often surprising behavior. You can read the details [here](https://github.com/sveltejs/svelte-hmr/tree/master/packages/svelte-hmr#preservation-of-local-state).
-
-If you have state that's important to retain within a component, consider creating an external store which would not be replaced by HMR.
-
-```js
-// store.js
-// An extremely simple external store
-import { writable } from 'svelte/store'
-export default writable(0)
+```bash
+pnpm install
+pnpm dev            # http://localhost:5173 (proxies /api to the backend on :8000)
+pnpm check          # svelte-check, must report 0 errors
+pnpm build          # production build into dist/
+pnpm desktop:dev    # Tauri desktop app in development
+pnpm desktop:build  # native installer for the current OS (macOS .app/.dmg, Linux bundles)
+pnpm desktop:build:win  # Windows NSIS installer (x64)
+pnpm android:sync   # build + sync Capacitor project
+pnpm android:release    # signed release APK (needs Android SDK + JDK 21)
 ```
+
+UI copy is in Spanish; the app is mobile-first and designed to work from
+Android as an installed PWA.
