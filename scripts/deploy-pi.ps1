@@ -17,7 +17,7 @@ try {
 
   Write-Host "Empaquetando..." -ForegroundColor Cyan
   tar -czf $tgz --exclude=./.git --exclude=./frontend/node_modules --exclude=./frontend/dist `
-      --exclude=./frontend/android --exclude=./backend/.venv --exclude=./backend/data `
+      --exclude=./frontend/android --exclude=./frontend/src-tauri/target --exclude=./backend/.venv --exclude=./backend/data `
       --exclude=./.unslop-anything --exclude=./dev-log.txt --exclude=./.env `
       --exclude=./backend/.env --exclude=./.mcp.json .
   $mb = [math]::Round((Get-Item $tgz).Length / 1MB, 2)
