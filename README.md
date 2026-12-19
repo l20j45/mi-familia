@@ -194,8 +194,8 @@ running containers; adapt the host to your deployment).
 
 ### Desktop app (Tauri 2, no Electron)
 
-- **Windows**: download `Mi Familia_<version>_x64-setup.exe` from
-  [Releases](https://github.com/l20j45/mi-familia/releases). It needs WebView2
+- **Windows**: download the Windows installer (`MiFamilia-<version>-x64-setup.exe`)
+  from [Releases](https://github.com/l20j45/mi-familia/releases). It needs WebView2
   (preinstalled on Windows 11 and updated Windows 10). The installer is not
   code-signed, so SmartScreen may warn ("More info → Run anyway").
 - **macOS / Linux**: build from source with Rust and the platform toolchain:

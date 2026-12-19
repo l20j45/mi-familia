@@ -198,8 +198,8 @@ contenedores; adapta el host a tu despliegue).
 
 ### App de escritorio (Tauri 2, sin Electron)
 
-- **Windows**: descarga `Mi Familia_<versión>_x64-setup.exe` en
-  [Releases](https://github.com/l20j45/mi-familia/releases). Necesita WebView2
+- **Windows**: descarga el instalador de Windows (`MiFamilia-<versión>-x64-setup.exe`)
+  en [Releases](https://github.com/l20j45/mi-familia/releases). Necesita WebView2
   (viene en Windows 11 y Windows 10 actualizado). El instalador no está firmado,
   así que SmartScreen puede avisar ("Más información → Ejecutar de todas formas").
 - **macOS / Linux**: compila desde el código con Rust y las herramientas de la
