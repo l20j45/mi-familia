@@ -173,8 +173,15 @@ o un texto desde otra app, se abre Mi Familia y lo importa en Contactos.
 
 ### App Android (Capacitor)
 
-Compila una APK que empaqueta la web y pide la dirección del servidor al abrirse
-por primera vez (se puede cambiar luego en Ajustes → Servidor):
+Cada [release](https://github.com/l20j45/mi-familia/releases) incluye una APK ya
+compilada (`MiFamilia-<versión>-android.apk`) que empaqueta la web y pide la
+dirección de tu servidor al abrirse por primera vez (se cambia luego en
+Ajustes → Servidor). Se distribuye fuera de Google Play, así que permite instalar
+apps de orígenes desconocidos cuando Android lo pregunte. Si una instalación
+anterior estaba firmada con otra clave, desinstálala primero; tus datos viven en
+tu servidor.
+
+Para compilar tu propia APK release desde el código:
 
 ```bash
 cd frontend

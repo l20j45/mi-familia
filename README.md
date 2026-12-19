@@ -168,8 +168,14 @@ text from another app opens Mi Familia and imports it into Contacts.
 
 ### Android app (Capacitor)
 
-Build an APK that bundles the web app and asks for your server address on first
-launch (changeable later in Ajustes → Servidor):
+Every [release](https://github.com/l20j45/mi-familia/releases) includes a
+prebuilt APK (`MiFamilia-<version>-android.apk`) that bundles the web app and
+asks for your server address on first launch (changeable later in
+Ajustes → Servidor). It is distributed outside Google Play, so allow installing
+apps from unknown sources when Android prompts you. If an older install was
+signed with a different key, uninstall it first; your data lives on your server.
+
+To build your own release APK from source:
 
 ```bash
 cd frontend
