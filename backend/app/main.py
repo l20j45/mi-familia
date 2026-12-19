@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import FastAPI, Response, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -80,6 +80,12 @@ app.include_router(papra.router)
 app.include_router(schedule.router)
 app.include_router(map_router.router)
 app.include_router(reminders.router)
+
+# Las fotos de citas médicas solo se sirven desde /api/medical/photos (con comprobación).
+@app.get("/api/media/appointments/{path:path}")
+def appointment_media_blocked(path: str):
+    raise HTTPException(status_code=404, detail="No encontrado")
+
 
 # Media files are served without auth: fine on a private LAN, put the app
 # behind a proxy with basic auth if you ever expose it to the internet.

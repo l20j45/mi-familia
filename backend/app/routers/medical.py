@@ -4,7 +4,8 @@ import unicodedata
 import uuid
 from datetime import date, datetime
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, field_validator
 from sqlmodel import select
 
@@ -20,6 +21,7 @@ from app.models import (
     full_name,
 )
 from app.routers import papra as papra_proxy
+from app.security import decode_token
 from app.routers import push as push_utils
 from app.ws import manager
 
@@ -157,7 +159,7 @@ def _serialize_appt_photo(p: AppointmentPhoto, session: SessionDep) -> dict:
     creator = session.get(Member, p.created_by)
     return {
         "id": p.id,
-        "url": f"/api/media/appointments/{p.filename}",
+        "url": f"/api/medical/photos/{p.filename}",
         "caption": p.caption,
         "created_by_name": full_name(creator) if creator else "?",
         "created_at": p.created_at.isoformat() if p.created_at else None,
@@ -349,6 +351,23 @@ async def upload_appointment_photo(
         only_member_id=appt.created_by if appt.private else None,
     )
     return data
+
+
+@router.get("/photos/{filename}")
+def get_appointment_photo(filename: str, session: SessionDep, token: str = Query(...)):
+    """Foto de cita. Va con ?token= porque un <img> no envía cabeceras."""
+    member_id = decode_token(token)
+    member = session.get(Member, member_id) if member_id else None
+    if member is None:
+        raise HTTPException(status_code=401, detail="Sesión inválida o expirada")
+    photo = session.exec(
+        select(AppointmentPhoto).where(AppointmentPhoto.filename == filename)
+    ).first()
+    appt = session.get(Appointment, photo.appointment_id) if photo else None
+    path = APPT_MEDIA_DIR / filename
+    if appt is None or not _can_see(appt, member) or not path.is_file():
+        raise HTTPException(status_code=404, detail="Foto no encontrada")
+    return FileResponse(path)
 
 
 @router.patch("/appointment-photos/{photo_id}")

@@ -31,6 +31,130 @@ export function normalize(text) {
     .trim();
 }
 
+const SPOKEN_NUMBERS = {
+  cero: 0, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8,
+  nueve: 9, diez: 10, once: 11, doce: 12, trece: 13, catorce: 14, quince: 15,
+  dieciseis: 16, diecisiete: 17, dieciocho: 18, diecinueve: 19, veinte: 20,
+  veintiuno: 21, veintiuna: 21, veintidos: 22, veintitres: 23, veinticuatro: 24,
+  veinticinco: 25, veintiseis: 26, veintisiete: 27, veintiocho: 28, veintinueve: 29,
+  treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80,
+  noventa: 90, cien: 100, ciento: 100, doscientos: 200, doscientas: 200,
+  trescientos: 300, trescientas: 300, cuatrocientos: 400, quinientos: 500,
+  seiscientos: 600, setecientos: 700, ochocientos: 800, novecientos: 900, mil: 1000,
+  uno: 1, una: 1, un: 1,
+};
+const SINGULAR_ARTICLES = new Set(['uno', 'una', 'un']);
+
+function wordParts(token) {
+  if (!token || /^\s/.test(token)) return null;
+  const m = token.match(/^([^\p{L}\p{N}]*)(\p{L}+)([^\p{L}\p{N}]*)$/u);
+  return m ? { lead: m[1], word: normalize(m[2]), tail: m[3] } : null;
+}
+
+/** "veinte euros" → "20 euros"; "a las diez y media" → "a las 10 y media". "un/una" sueltos se mantienen. */
+function spokenNumbersToDigits(text) {
+  const toks = text.match(/\s+|\S+/g) ?? [];
+  const out = [];
+  let i = 0;
+  while (i < toks.length) {
+    const first = wordParts(toks[i]);
+    if (!first || !(first.word in SPOKEN_NUMBERS)) {
+      out.push(toks[i]);
+      i += 1;
+      continue;
+    }
+    let total = 0;
+    let cur = 0;
+    let count = 0;
+    let onlySingular = true;
+    let k = i;
+    let last = i;
+    let lastTail = first.tail;
+    for (;;) {
+      const w = wordParts(toks[k]);
+      if (!w || !(w.word in SPOKEN_NUMBERS)) break;
+      const v = SPOKEN_NUMBERS[w.word];
+      if (v === 1000) {
+        total += (cur || 1) * 1000;
+        cur = 0;
+      } else {
+        cur += v;
+      }
+      count += 1;
+      if (!SINGULAR_ARTICLES.has(w.word)) onlySingular = false;
+      last = k;
+      lastTail = w.tail;
+      // seguir con "treinta y dos" o "dos mil doscientos"
+      const sp = toks[k + 1];
+      if (sp === undefined || !/^\s+$/.test(sp)) break;
+      const nx = wordParts(toks[k + 2]);
+      if (nx && nx.word in SPOKEN_NUMBERS && !nx.lead && !SINGULAR_ARTICLES.has(nx.word)) {
+        k += 2;
+        continue;
+      }
+      if (nx && nx.word === 'y' && !nx.lead && !nx.tail && /^\s+$/.test(toks[k + 3] ?? '')) {
+        const nn = wordParts(toks[k + 4]);
+        if (nn && nn.word in SPOKEN_NUMBERS && !SINGULAR_ARTICLES.has(nn.word)) {
+          k += 4;
+          continue;
+        }
+      }
+      break;
+    }
+    if (onlySingular && count === 1) {
+      out.push(toks.slice(i, last + 1).join(''));
+    } else {
+      out.push(`${first.lead}${total + cur}${lastTail}`);
+    }
+    i = last + 1;
+  }
+  return out.join('');
+}
+
+/** Pasa la transcripción de voz a la forma que entiende el intérprete. */
+export function cleanSpeech(text) {
+  let s = String(text ?? '').replace(/\s+/g, ' ').trim();
+  s = s.replace(/(\d+)\s+coma\s+(\d+)/gi, '$1,$2');
+  s = s.replace(/\s+punto\s+y\s+coma\b/gi, ';').replace(/\s+punto\b/gi, '.').replace(/\s+coma\b/gi, ',');
+  while (/,\s*,/.test(s)) s = s.replace(/,\s*,/g, ',');
+  let prev;
+  do {
+    prev = s;
+    s = s.replace(/^(?:oye|eh+|ehm+|mm+|hmm+|mira|pues|ok|okay|por favor|porfa)[,.;:!?]*\s+/i, '');
+  } while (s !== prev);
+  do {
+    prev = s;
+    s = s.replace(/\s*(?:por favor|porfa|gracias)[\s.,;:!?]*$/i, '').replace(/[\s.,;:!?]+$/, '');
+  } while (s !== prev);
+  return s;
+}
+
+/** Números escritos en letras, decimales hablados y fechas relativas en forma de dígitos. */
+export function toDigits(text) {
+  let s = spokenNumbersToDigits(String(text ?? ''));
+  s = s.replace(/(\d+) y medio\b/gi, '$1,5');
+  s = s.replace(/\bdentro de (?:una?|1)\s+(d[ií]a|semana|mes)\b/gi, 'en 1 $1');
+  s = s.replace(/\bdentro de (\d+)\s+(d[ií]as?|semanas?|meses)\b/gi, 'en $1 $2');
+  return s;
+}
+
+/** Unifica "la compra", "lista de la compra" y "tareas" en la forma canónica de lista. */
+function canonicalLists(n) {
+  return n
+    .replace(/\blista\s+de\s+(?:la\s+|las\s+)?compras?\b/g, 'lista de compras')
+    .replace(/(?<!lista )\b(de|en|a|al)\s+(?:la\s+|las\s+)?compras?\b/g, '$1 la lista de compras')
+    .replace(/\blista\s+de\s+(?:la\s+|las\s+)?tareas?\b/g, 'lista de tareas')
+    .replace(/(?<!lista )\b(de|en|a|al)\s+(?:la\s+|las\s+)?tareas?\b/g, '$1 la lista de tareas');
+}
+
+/** "leche, huevos y pan" → ["leche", "huevos", "pan"]. */
+function splitItems(text) {
+  return String(text ?? '')
+    .split(/\s*,\s*|\s+y\s+/i)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 1);
+}
+
 function extractForName(text) {
   const m = String(text ?? '').match(/para\s+([a-záéíóúüñ]{2,})\s*$/i);
   if (!m) return null;
@@ -41,10 +165,10 @@ function extractForName(text) {
 export function parseWhen(text, base = new Date()) {
   const t = text.toLowerCase();
   // "por la mañana/tarde/noche" es una hora, no la fecha de mañana.
-  const dateText = t.replace(
-    /\b(?:de la|por la|a la|en la)\s+(?:mañana|tarde|noche)\b/g,
-    ' '
-  );
+  // "esta mañana/tarde/noche" es hoy.
+  const dateText = t
+    .replace(/\besta\s+(?:mañana|tarde|noche)\b/g, ' hoy ')
+    .replace(/\b(?:de la|por la|a la|en la)\s+(?:mañana|tarde|noche)\b/g, ' ');
   let date = null;
   let matched = '';
 
@@ -118,11 +242,21 @@ export function parseWhen(text, base = new Date()) {
 
   // hora
   let time = null;
+  const menos = t.match(/\ba\s+las?\s+(\d{1,2})\s+menos\s+(cuarto|veinticinco|veinte|diez|cinco|\d{1,2})\b/);
   const m = t.match(/\ba\s+las?\s+(\d{1,2})(?:[:.](\d{2})|\s+y\s+(media|cuarto))?/);
-  if (m) {
+  const pm = /(de la tarde|de la noche|por la tarde|por la noche|esta tarde|esta noche)/.test(t);
+  if (menos) {
+    const minutesBefore = { cuarto: 15, veinticinco: 25, veinte: 20, diez: 10, cinco: 5 }[menos[2]] ?? +menos[2];
+    let h = +menos[1] - 1;
+    if (pm && h < 12) h += 12;
+    const min = 60 - minutesBefore;
+    if (h >= 0 && h <= 23) {
+      time = `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+    }
+  } else if (m) {
     let h = +m[1];
     const min = m[2] ? +m[2] : m[3] === 'media' ? 30 : m[3] === 'cuarto' ? 15 : 0;
-    if (/(de la tarde|de la noche|por la tarde|por la noche)/.test(t) && h < 12) h += 12;
+    if (pm && h < 12) h += 12;
     if (h >= 0 && h <= 23) {
       time = `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
     }
@@ -130,11 +264,11 @@ export function parseWhen(text, base = new Date()) {
     time = '12:00';
   } else if (/\bmedianoche\b/.test(t)) {
     time = '00:00';
-  } else if (/(de la tarde|por la tarde)/.test(t)) {
+  } else if (/(de la tarde|por la tarde|esta tarde)/.test(t)) {
     time = '18:00';
-  } else if (/(de la noche|por la noche)/.test(t)) {
+  } else if (/(de la noche|por la noche|esta noche)/.test(t)) {
     time = '21:00';
-  } else if (/(de la mañana|por la mañana)/.test(t)) {
+  } else if (/(de la mañana|por la mañana|esta mañana)/.test(t)) {
     time = '09:00';
   }
 
@@ -152,6 +286,7 @@ export function parseWhen(text, base = new Date()) {
 
 export function cleanTitle(text) {
   let t = text.trim();
+  t = t.replace(/\b(?:todos los|cada)\s+(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados?|domingos?)\b/gi, '');
   t = t.replace(
     /^(agenda|agéndame|agendame|apunta|apúntame|apuntame|apúntate|apúntale|crea|creame|creáme|recuérdame|recordarme|recuerdame|guarda|guárdame|meteme|méteme|anota|anótame|añade|añádeme)\s+/i,
     ''
@@ -173,12 +308,12 @@ export function cleanTitle(text) {
   t = t.replace(/\bpara\s+[a-záéíóúñ]+\s*$/i, '');
   t = t.replace(/\s{2,}/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '');
   t = t.replace(/\s+(?:el|la|los|las|de|del|por|a|en)\s*$/i, '').trim();
-  return t || text.trim();
+  return t;
 }
 
 function parseDebt(raw, t) {
   // "le debo 20 a Juan" / "debo 20 euros a Juan" → yo le debo a Juan
-  let m = raw.match(/(?:le\s+)?debo\s+(\d+(?:[.,]\d+)?)\s+a\s+([a-záéíóúüñ]{3,})/i);
+  let m = raw.match(/(?:le\s+)?debo\s+(\d+(?:[.,]\d+)?)(?:\s*(?:euros?|€))?\s+a\s+([a-záéíóúüñ]{3,})/i);
   if (m) {
     return {
       type: 'debt',
@@ -200,7 +335,7 @@ function parseDebt(raw, t) {
     };
   }
   // "me debe 15 Juan"
-  m = raw.match(/me\s+debe\s+(\d+(?:[.,]\d+)?)\s+([a-záéíóúüñ]{3,})/i);
+  m = raw.match(/me\s+debe\s+(\d+(?:[.,]\d+)?)(?:\s*(?:euros?|€))?\s+([a-záéíóúüñ]{3,})/i);
   if (m) {
     return {
       type: 'debt',
@@ -211,7 +346,7 @@ function parseDebt(raw, t) {
     };
   }
   // "le presté 20 a Juan" → Juan me debe
-  m = raw.match(/(?:le\s+)?prest[eé]\s+(\d+(?:[.,]\d+)?)\s+a\s+([a-záéíóúüñ]{3,})/i);
+  m = raw.match(/(?:le\s+)?prest[eé]\s+(\d+(?:[.,]\d+)?)(?:\s*(?:euros?|€))?\s+a\s+([a-záéíóúüñ]{3,})/i);
   if (m) {
     return {
       type: 'debt',
@@ -345,11 +480,12 @@ const NAV_TARGETS = [
   [/^(?:familia|miembros|ajustes de familia)$/, 'family', 'Familia'],
   [/^(?:ajustes|configuracion|opciones)$/, 'settings', 'Ajustes'],
   [/^kiosco$/, 'kiosk', 'Kiosco'],
+  [/^(?:ayudas?|manual|ayuda de la app|comandos de voz)$/, 'ayudas', 'Ayudas'],
 ];
 
 function parseNavigate(raw, n) {
   const m = n.match(
-    /^(?:abre|abrir|ve|ir|muestrame|muéstrame|llévame|llevame|entra|vamos|navega|muestra)\s+(?:a\s+)?(?:al\s+|a\s+la\s+|a\s+los\s+|a\s+las\s+|el\s+|la\s+|los\s+|las\s+|mi\s+|mis\s+)?(.+?)[.?!]*$/
+    /^(?:abre|abrir|abreme|ve|ir|muestrame|muéstrame|llévame|llevame|entra|vamos|navega|muestra|ensename|enseñame|ensena|enseña|quiero\s+(?:ver|abrir|ir)|quiero\s+ir\s+a|pasame\s+a|pásame\s+a|vete\s+a)\s+(?:a\s+)?(?:al\s+|a\s+la\s+|a\s+los\s+|a\s+las\s+|el\s+|la\s+|los\s+|las\s+|mi\s+|mis\s+)?(.+?)[.?!]*$/
   );
   if (!m) return null;
   const target = m[1].replace(/^(?:la|el|los|las|mi|mis)\s+/, '').trim();
@@ -398,6 +534,12 @@ function parseCancel(raw, n, base) {
   };
 }
 
+function kindFromWord(word) {
+  if (word === 'compras') return 'shopping';
+  if (word === 'tareas') return 'todo';
+  return '';
+}
+
 function parseListDone(raw, n) {
   let m = n.match(
     /^(?:marca|marcar|tacha|tachar|completa|completar|termina|terminar|hecho|listo|done)\s+(?:como\s+)?(?:hecho|completado|terminado|listo)?\s*(?:el|la|los|las)?\s*(.+?)(?:\s+de\s+la\s+lista(?:\s+de\s+(compras|tareas))?)?$/
@@ -414,7 +556,7 @@ function parseListDone(raw, n) {
     .replace(/\s+como\s+(?:hecho|hecha|completado|completada|terminado|terminada|listo|lista|comprado|comprada)$/, '')
     .trim();
   if (!query || query.length < 2) return null;
-  const kindHint = m[2] || (/\bcompras\b/.test(n) ? 'shopping' : /\btareas\b/.test(n) ? 'todo' : '');
+  const kindHint = kindFromWord(m[2]) || (/\bcompras\b/.test(n) ? 'shopping' : /\btareas\b/.test(n) ? 'todo' : '');
   return {
     type: 'list_done',
     query,
@@ -429,7 +571,7 @@ function parseListRemove(raw, n) {
   );
   if (!m) return null;
   const query = m[1].replace(/^(?:el\s+|la\s+|los\s+|las\s+|un\s+|una\s+)/, '').trim();
-  const kindHint = m[2] || (/\bcompras\b/.test(n) ? 'shopping' : /\btareas\b/.test(n) ? 'todo' : '');
+  const kindHint = kindFromWord(m[2]) || (/\bcompras\b/.test(n) ? 'shopping' : /\btareas\b/.test(n) ? 'todo' : '');
   if (/^(?:los\s+|las\s+)?(?:hechos|completados|tachados|todos)$/.test(query)) {
     return {
       type: 'list_clear_done',
@@ -547,7 +689,7 @@ function parsePantry(raw, n) {
   const consumeBody = locM ? n.slice(0, locM.index).trim() : n;
   const consumeLoc = locM ? locM[1] : '';
   m = consumeBody.match(
-    /^(?:me\s+)?(?:comi|tome|bebi|use|consumi|acabe|termine)\s+(?:el\s+|la\s+|los\s+|las\s+|un\s+|una\s+)?(.+)$/
+    /^(?:ya\s+)?(?:me\s+)?(?:comi|tome|bebi|use|consumi|acabe|termine)\s+(?:el\s+|la\s+|los\s+|las\s+|un\s+|una\s+)?(.+)$/
   );
   if (!m) {
     m = consumeBody.match(/^(?:tira|bota|desecha)\s+(?:el\s+|la\s+|los\s+|las\s+)?(.+?)\s+a\s+la\s+basura$/);
@@ -587,7 +729,7 @@ function parsePlan(raw, n, base) {
   if (!/^(?:pon|poner|apunta|apuntar|anota|anotar|anade|anadir|agenda|agendar|prepara|preparar)\b/.test(n)) return null;
   const slotMatch = n.match(/\b(desayuno|desayunar|cena|cenar|comida|comer|almuerzo|almorzar)\b/);
   const hasDate = /\b(?:hoy|mañana|manana|pasado\s+manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|semana)\b/.test(n);
-  if (!slotMatch && !hasDate) return null;
+  if (!slotMatch && !(hasDate && /\bmenu\b/.test(n))) return null;
   const slot = !slotMatch ? 'lunch'
     : /^(desayuno|desayunar)$/.test(slotMatch[1]) ? 'breakfast'
       : /^(cena|cenar)$/.test(slotMatch[1]) ? 'dinner'
@@ -597,6 +739,7 @@ function parsePlan(raw, n, base) {
   const dateIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   let dish = n
     .replace(/^(?:pon|poner|apunta|apuntar|anota|anotar|anade|anadir|agenda|agendar|prepara|preparar)\s+/, '')
+    .replace(/\b(?:en\s+)?(?:el\s+)?menu\b/g, ' ')
     .replace(/\b(?:para\s+)?(?:el\s+|la\s+)?(?:desayuno|desayunar|cena|cenar|comida|comer|almuerzo|almorzar)\b/g, ' ')
     .replace(/\b(?:hoy|mañana|manana|pasado\s+manana|la\s+semana\s+que\s+viene|lunes|martes|miercoles|jueves|viernes|sabado|domingo|el|la|los|las|del|de|para|que\s+viene|proximo|proxima)\b/g, ' ')
     .replace(/\b(?:de\s+la|por\s+la)\s+(?:manana|tarde|noche)\b/g, ' ')
@@ -615,7 +758,7 @@ function parsePlan(raw, n, base) {
 
 function cleanExpenseTitle(raw) {
   let t = raw.trim();
-  t = t.replace(/^(?:hoy\s+|ayer\s+)?(?:pagué|pague|gasté|gaste|compré|compre|costó|costo|factura(?: de)?)\s+/i, '');
+  t = t.replace(/^(?:hoy\s+|ayer\s+)?(?:(?:he|hemos)\s+)?(?:pagu[eé]|pagad[oa]|pagamos|gast[eé]|gastad[oa]|gastamos|compr[eé]|cost[oó]|factura(?: de)?)\s+/i, '');
   t = t.replace(/^(?:de\s+)?(?:\$|€)?\s*\d+(?:[.,]\d+)?\s*(?:€|\$|euros?|pesos?|d[oó]lares?)?\s*/i, '');
   t = t.replace(/^(?:de|en|por|para)\s+/i, '');
   t = t.replace(/\s{2,}/g, ' ').trim();
@@ -624,9 +767,10 @@ function cleanExpenseTitle(raw) {
 }
 
 export function parseIntent(text, base = new Date()) {
-  const raw = String(text ?? '').trim();
-  if (!raw) return null;
-  const n = normalize(raw);
+  const spoken = cleanSpeech(text);
+  if (!spoken) return null;
+  const raw = toDigits(spoken);
+  const n = canonicalLists(normalize(raw));
 
   // --- cancelar cita médica o evento ---
   const cancel = parseCancel(raw, n, base);
@@ -645,7 +789,7 @@ export function parseIntent(text, base = new Date()) {
   if (payment) return payment;
 
   // --- mensajes directos o al chat familiar ---
-  const msg = parseMessage(raw);
+  const msg = parseMessage(spoken);
   if (msg) return msg;
 
   // --- navegar por voz ---
@@ -678,10 +822,10 @@ export function parseIntent(text, base = new Date()) {
     return {
       type: 'record',
       kind,
-      title: cleanTitle(raw),
+      title: cleanTitle(raw) || raw.trim(),
       detail: detailM ? detailM[0] : '',
       forName: extractForName(raw),
-      description: `Expediente (${kind}): ${cleanTitle(raw)}`,
+      description: `Expediente (${kind}): ${cleanTitle(raw) || raw.trim()}`,
     };
   }
 
@@ -694,7 +838,7 @@ export function parseIntent(text, base = new Date()) {
   if (pantry) return pantry;
 
   // --- gasto ---
-  if (/(pagué|pague|gasté|gaste|gasto|compré|compre|costó|costo|factura)/.test(n)) {
+  if (/(pagué|pague|pagado|pagamos|gasté|gaste|gastado|gastamos|gasto|compré|compre|costó|costo|factura)/.test(n)) {
     const num = n.match(/(\d+(?:[.,]\d+)?)/);
     if (num) {
       const amount = parseFloat(num[1].replace(',', '.'));
@@ -735,25 +879,48 @@ export function parseIntent(text, base = new Date()) {
 
   // --- añadir a lista ---
   const lm = raw.match(
-    /(?:añade|añádeme|añademe|apunta|apúntame|apuntame|anota|méteme|meteme|mete|pon)\s+(?:que\s+)?(?:comprar\s+)?(.+?)\s+(?:a\s+la\s+lista|en\s+la\s+lista|al\s+carrito|a\s+las?\s+compras)(?:\s+de\s+(compras|tareas))?/i
+    /(?:añade|añádeme|añademe|apunta|apúntame|apuntame|anota|méteme|meteme|mete|ponme|pon|agrega|agrégame|agregame)\s+(?:que\s+)?(?:comprar\s+)?(.+?)\s+(?:a|en|al)\s+(?:la\s+|las\s+)?(?:lista\s+de\s+)?(?:la\s+|las\s+)?(?:lista|compras?|carrito|tareas?)\b(?:\s+de\s+(compras|tareas))?/i
   );
   if (lm) {
+    const rest = raw.slice(lm.index + lm[0].length).trim();
+    const extra = /^(?:y|,)\s+/i.test(rest) ? splitItems(rest.replace(/^(?:y|,)\s+/i, '')) : [];
+    const items = [...splitItems(lm[1]), ...extra];
     const kind = /(?:tareas?|quehacer)/.test(n) || lm[1] === 'tareas' ? 'todo' : 'shopping';
     return {
       type: 'list',
-      text: lm[1].trim(),
+      text: items[0] ?? lm[1].trim(),
+      items: items.length ? items : [lm[1].trim()],
       kind,
       forName: extractForName(raw),
-      description: `Añadir "${lm[1].trim()}" a ${kind === 'todo' ? 'Tareas' : 'Compras'}`,
+      description: `Añadir ${items.length > 1 ? `${items.length} cosas` : `"${lm[1].trim()}"`} a ${kind === 'todo' ? 'Tareas' : 'Compras'}`,
     };
+  }
+
+  // --- falta algo: "necesitamos huevos", "falta leche" → Compras ---
+  const need = raw.match(/^(?:necesitamos|necesito|nos falta|me falta|falta|faltan|hace falta|hacen falta)\s+(.+)$/i);
+  if (need) {
+    const body = need[1].replace(/^(?:comprar\s+)?(?:el\s+|la\s+|los\s+|las\s+|unos\s+|unas\s+)?/i, '').trim();
+    const words = body.split(/\s+/);
+    const hasDateOrPurpose = /\b(?:de|que|a|para|en|con|por|mañana|manana|hoy|lunes|martes|miercoles|miércoles|jueves|viernes|sabado|sábado|domingo|cita|las|hacer)\b/i.test(body);
+    if (words.length <= 3 && body.length >= 2 && !hasDateOrPurpose && !/(?:ar|er|ir)$/i.test(words[0])) {
+      const items = splitItems(body);
+      return {
+        type: 'list',
+        text: items[0],
+        items,
+        kind: 'shopping',
+        forName: null,
+        description: `Añadir ${items.length > 1 ? `${items.length} cosas` : `"${items[0]}"`} a Compras`,
+      };
+    }
   }
 
   // --- cita médica o evento ---
   if (/(cita|agenda|agendar|reunión|reunion|reserva|evento|quedo|partido|entrenamiento|turno|recuérdame el|recordar el)/.test(n)) {
     const when = parseWhen(raw, base);
-    const title = cleanTitle(raw);
-    if (title) {
-      const isMedical = /(médic|medic|doctor|doctora|dentista|pediatr|analítica|analitica|revisión médica|revision medica|médica|medica)/.test(n);
+    const isMedical = /(médic|medic|doctor|doctora|dentista|pediatr|analítica|analitica|revisión médica|revision medica|médica|medica)/.test(n);
+    const title = cleanTitle(raw) || (isMedical ? 'Cita médica' : 'Evento');
+    {
       const whenTxt = when ? `${when.matched}${when.time ? ` a las ${when.time}` : ''}` : '';
       return {
         type: isMedical ? 'appointment' : 'event',
@@ -776,6 +943,18 @@ export function parseIntent(text, base = new Date()) {
     let text = cleanTitle(tm[1]).replace(/\s*[,;.]$/, '').trim();
     const forName = extractForName(text);
     if (forName) text = text.replace(new RegExp(`\\s+para\\s+${forName}\\s*$`, 'i'), '').trim();
+    const buy = text.match(/^comprar\s+(.{2,})$/i);
+    if (buy) {
+      const items = splitItems(buy[1]);
+      return {
+        type: 'list',
+        kind: 'shopping',
+        text: items[0],
+        items,
+        forName: forName || extractForName(raw),
+        description: `Añadir ${items.length > 1 ? `${items.length} cosas` : `"${items[0]}"`} a Compras`,
+      };
+    }
     if (text) {
       return {
         type: 'list',
@@ -789,7 +968,7 @@ export function parseIntent(text, base = new Date()) {
 
   // --- reponer: "se acabó la leche" → Compras (y consume en despensa si existe) ---
   const sm = raw.match(
-    /(?:se acab[oó]|se termin[oó]|ya no hay|no queda)\s+(?:el|la|los|las|del|de la)?\s*([a-záéíóúñ][a-záéíóúñ\s]{2,40}?)(?:\s+(?:ni|porque|y ya|,))?\s*$/i
+    /(?:se (?:nos )?acab[oó]|se termin[oó]|ya no hay|no (?:nos |me )?queda|no hay m[aá]s)\s+(?:el|la|los|las|del|de la)?\s*([a-záéíóúñ][a-záéíóúñ\s]{2,40}?)(?:\s+(?:ni|porque|y ya|,))?\s*$/i
   );
   if (sm) {
     const text = sm[1].toLowerCase();
@@ -804,20 +983,36 @@ export function parseIntent(text, base = new Date()) {
   }
 
   // --- compra directa: "compra pan" ---
-  const cm = raw.match(/^compra(?:r)?\s+([a-záéíóúñ][a-záéíóúñ\s]{1,50})$/i);
+  const cm = raw.match(/^compra(?:r)?\s+([a-záéíóúñ][a-záéíóúñ\s,]{1,50})$/i);
   if (cm && !/\d/.test(cm[1]) && !/(mañana|hoy|lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo|a las|cita)/.test(n)) {
-    const text = cm[1].replace(/\s{2,}/g, ' ').trim();
+    const items = splitItems(cm[1].replace(/\s{2,}/g, ' ').trim());
+    const text = items[0];
     return {
       type: 'list',
       kind: 'shopping',
       text,
+      items,
       forName: null,
-      description: `Añadir "${text}" a Compras`,
+      description: `Añadir ${items.length > 1 ? `${items.length} cosas` : `"${text}"`} a Compras`,
+    };
+  }
+
+  // --- "añade pan" sin destino → Compras (sin fechas ni cifras, para no tragarse otras órdenes) ---
+  const bare = raw.match(/^(?:añade|añademe|añádeme|agrega|agregame|agrégame|apunta|apúntame|apuntame|ponme|mete|méteme|meteme)\s+(?:un\s+|una\s+|unos\s+|unas\s+|el\s+|la\s+|los\s+|las\s+)?(.{2,60})$/i);
+  if (bare && !/\d/.test(bare[1]) && !/\b(?:mañana|manana|hoy|lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo|semana|mes|cita|reunión|reunion|evento|cumpleaños|cumpleanos|de|que|para|en|a)\b/i.test(bare[1])) {
+    const items = splitItems(bare[1]);
+    return {
+      type: 'list',
+      kind: 'shopping',
+      text: items[0],
+      items,
+      forName: null,
+      description: `Añadir ${items.length > 1 ? `${items.length} cosas` : `"${items[0]}"`} a Compras`,
     };
   }
 
   // --- publicar en el muro ---
-  const wm = raw.match(/^(?:publica|publicar|anuncia|escribe\s+en\s+el\s+muro|pon\s+en\s+el\s+muro)\s+(?:que\s+)?(.{3,})$/i);
+  const wm = spoken.match(/^(?:publica|publicar|anuncia|escribe\s+en\s+el\s+muro|pon\s+en\s+el\s+muro)\s+(?:que\s+)?(.{3,})$/i);
   if (wm) {
     const text = wm[1].trim();
     return {

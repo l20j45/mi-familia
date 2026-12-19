@@ -7,6 +7,12 @@ import { apiUrl, rewriteUrls } from "./server.js";
 const TOKEN_KEY = "fw_token";
 const MEMBER_KEY = "fw_member";
 
+/** Las fotos de citas exigen sesión: un <img> no envía cabeceras, así que va el token en la URL. */
+export function mediaUrl(url) {
+  if (!url || !url.includes('/api/medical/photos/') || !session.token) return url;
+  return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(session.token)}`;
+}
+
 export const session = $state({
   token: localStorage.getItem(TOKEN_KEY) ?? "",
   member: JSON.parse(localStorage.getItem(MEMBER_KEY) ?? "null"),

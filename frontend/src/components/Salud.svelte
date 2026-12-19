@@ -1,6 +1,6 @@
 <script>
   import Icon from './Icon.svelte';
- import { api, session } from '../lib/api.svelte.js';
+ import { api, session, mediaUrl } from '../lib/api.svelte.js';
  import { Lock } from 'lucide-svelte';
  import PrivacyToggle from './PrivacyToggle.svelte';
  import { on } from '../lib/realtime.js';
@@ -416,7 +416,7 @@
  <span class="dot" style={`background:${a.member_color}`}></span>
  {#if a.photos?.length}
  <span class="thumb-wrap">
- <img class="thumb" src={a.photos[0].url} alt={a.photos[0].caption || 'Foto de la cita'} loading="lazy" />
+ <img class="thumb" src={mediaUrl(a.photos[0].url)} alt={a.photos[0].caption || 'Foto de la cita'} loading="lazy" />
  {#if a.photos.length > 1}<span class="thumb-more">+{a.photos.length - 1}</span>{/if}
  </span>
  {/if}
@@ -439,7 +439,7 @@
  <span class="dot" style={`background:${a.member_color}`}></span>
  {#if a.photos?.length}
  <span class="thumb-wrap">
- <img class="thumb" src={a.photos[0].url} alt={a.photos[0].caption || 'Foto de la cita'} loading="lazy" />
+ <img class="thumb" src={mediaUrl(a.photos[0].url)} alt={a.photos[0].caption || 'Foto de la cita'} loading="lazy" />
  {#if a.photos.length > 1}<span class="thumb-more">+{a.photos.length - 1}</span>{/if}
  </span>
  {/if}

@@ -1,7 +1,7 @@
 <script>
  import { backguard } from '../lib/backguard.js';
  import Icon from './Icon.svelte';
- import { api, session } from '../lib/api.svelte.js';
+ import { api, session, mediaUrl } from '../lib/api.svelte.js';
  import { tempId, isTemp } from '../lib/optimistic.js';
  import PrivacyToggle from './PrivacyToggle.svelte';
 
@@ -256,7 +256,7 @@
  <div class="photo-grid">
  {#each photos as photo (photo.id)}
  <div class="photo-card">
- <img src={photo.url} alt={photo.caption || 'Foto de la cita'} loading="lazy" />
+ <img src={mediaUrl(photo.url)} alt={photo.caption || 'Foto de la cita'} loading="lazy" />
  <button type="button" class="remove-photo" onclick={() => removePhoto(photo)} title="Quitar foto" aria-label="Quitar foto">
  <Icon name="trash" size={13} />
  </button>

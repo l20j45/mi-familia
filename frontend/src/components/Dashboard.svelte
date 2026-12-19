@@ -1,6 +1,6 @@
 <script>
   import { backguard } from '../lib/backguard.js';
- import { api, session, settings, money } from '../lib/api.svelte.js';
+ import { api, session, settings, money, mediaUrl } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
  import { createRecorder } from '../lib/voice.js';
  import { parseIntent, executeIntent } from '../lib/assistant.js';
@@ -713,17 +713,17 @@
  {#if item.type === 'photo'}
  {#if item.caption}<p class="msg">{item.caption}</p>{/if}
  {#if item.is_video}
- <video src={item.url} controls preload="metadata" class="media"></video>
+ <video src={mediaUrl(item.url)} controls preload="metadata" class="media"></video>
  {:else}
  <img
- src={item.thumb}
+ src={mediaUrl(item.thumb)}
  alt={item.caption || 'Foto'}
  class="media"
  loading="lazy"
- onclick={() => (viewer = item.url)}
+ onclick={() => (viewer = mediaUrl(item.url))}
  role="button"
  tabindex="0"
- onkeydown={(e) => e.key === 'Enter' && (viewer = item.url)}
+ onkeydown={(e) => e.key === 'Enter' && (viewer = mediaUrl(item.url))}
  />
  {/if}
 
@@ -1167,8 +1167,8 @@
  </header>
  <div class="photo-strip">
  {#each recentPhotos as p (p.uid ?? p.id)}
- <button class="photo-thumb" onclick={() => (viewer = p.thumb || p.url)} title={p.caption || 'Foto'}>
- <img src={p.thumb || p.url} alt={p.caption || 'Foto'} loading="lazy" />
+ <button class="photo-thumb" onclick={() => (viewer = mediaUrl(p.thumb || p.url))} title={p.caption || 'Foto'}>
+ <img src={mediaUrl(p.thumb || p.url)} alt={p.caption || 'Foto'} loading="lazy" />
  </button>
  {/each}
  </div>

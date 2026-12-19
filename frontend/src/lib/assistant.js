@@ -361,18 +361,27 @@ export async function executeIntent(intent, text, lists, members = [], opts = {}
         kind: intent.kind,
       });
     }
-    const duplicate = (target.items ?? []).find(
-      (i) => !i.done && normalize(i.text) === normalize(intent.text)
-    );
-    if (duplicate) {
-      return `Ya estaba en ${target.name}: ${duplicate.text}`;
-    }
     const member = resolveMember(members, intent.forName);
-    await api.post(`/api/lists/${target.id}/items`, {
-      text: intent.text,
-      member_id: member?.id ?? null,
-    });
-    return `Añadido a ${target.name}${member ? ` (para ${member.name})` : ''}: ${intent.text}`;
+    const known = [...(target.items ?? [])];
+    const added = [];
+    const repeated = [];
+    for (const text of intent.items?.length ? intent.items : [intent.text]) {
+      const duplicate = known.find((i) => !i.done && normalize(i.text) === normalize(text));
+      if (duplicate) {
+        repeated.push(duplicate.text);
+        continue;
+      }
+      const created = await api.post(`/api/lists/${target.id}/items`, {
+        text,
+        member_id: member?.id ?? null,
+      });
+      known.push(created ?? { text, done: false });
+      added.push(text);
+    }
+    const who = member ? ` (para ${member.name})` : '';
+    if (!added.length) return `Ya estaba en ${target.name}: ${repeated.join(', ')}`;
+    const repeatedTxt = repeated.length ? `. Ya estaban: ${repeated.join(', ')}` : '';
+    return `Añadido a ${target.name}${who}: ${added.join(', ')}${repeatedTxt}`;
   }
 
   if (intent.type === 'debt') {

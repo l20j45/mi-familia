@@ -3,7 +3,7 @@
  LayoutDashboard, CalendarDays, ListChecks, UtensilsCrossed, MessageSquare,
  Images, Wallet, HandCoins, Package, House, Wrench, Stethoscope, FolderOpen,
  Contact, Users, Monitor, Settings as SettingsIcon, ChevronsLeft, ChevronsRight, ChevronRight, Search as SearchIcon, LogOut, CalendarClock, Map, Menu, X, WifiOff,
- Car, Plug, CreditCard, ShieldCheck, PawPrint, BookOpen, ClipboardList,
+ Car, Plug, CreditCard, ShieldCheck, PawPrint, BookOpen, ClipboardList, CircleHelp,
  ShoppingCart, ListTodo, Tag, Dices,
  } from 'lucide-svelte';
  import { api, session, settings, loadSettings, clearSession } from './lib/api.svelte.js';
@@ -26,6 +26,7 @@
  import Salud from './components/Salud.svelte';
  import Casa from './components/Casa.svelte';
  import Settings from './components/Settings.svelte';
+ import Ayudas from './components/Ayudas.svelte';
  import Schedule from './components/Schedule.svelte';
  import Mapa from './components/Mapa.svelte';
  import Dashboard from './components/Dashboard.svelte';
@@ -39,7 +40,7 @@
  import { locationSharing, bindLocationSharingVisibility } from './lib/locationSharing.svelte.js';
  import { untrack } from 'svelte';
 
- const HASH_VIEWS = new Set(['dashboard','calendar','schedule','map','lists','meals','games','chat','gallery','budget','debts','pantry','casa','maintenance','salud','documents','contacts','family','kiosk','settings']);
+ const HASH_VIEWS = new Set(['dashboard','calendar','schedule','map','lists','meals','games','chat','gallery','budget','debts','pantry','casa','maintenance','salud','documents','contacts','family','kiosk','ayudas','settings']);
  function initialView() {
  const h = location.hash.replace('#', '');
  return HASH_VIEWS.has(h) ? h : 'dashboard';
@@ -145,19 +146,19 @@
  meals: UtensilsCrossed, games: Dices, chat: MessageSquare, gallery: Images, budget: Wallet,
  debts: HandCoins, pantry: Package, casa: House, maintenance: Wrench,
  salud: Stethoscope, documents: FolderOpen, contacts: Contact, family: Users,
- kiosk: Monitor, settings: SettingsIcon,
+ kiosk: Monitor, ayudas: CircleHelp, settings: SettingsIcon,
  };
  const MENU_LABELS = {
  dashboard: 'Inicio', calendar: 'Calendario', schedule: 'Horario', map: 'Mapa', lists: 'Listas', meals: 'Comidas', games: 'Juegos',
  chat: 'Chat', gallery: 'Fotos', budget: 'Gastos', debts: 'Deudas',
  pantry: 'Despensa', casa: 'Casa', maintenance: 'Mantenim.', salud: 'Salud', documents: 'Documentos',
- contacts: 'Contactos', family: 'Familia', kiosk: 'Cocina', settings: 'Ajustes',
+ contacts: 'Contactos', family: 'Familia', kiosk: 'Cocina', ayudas: 'Ayudas', settings: 'Ajustes',
  };
  const MENU_GROUPS = [
  { label: 'Día a día', items: ['calendar', 'schedule', 'lists', 'meals', 'games', 'chat', 'gallery'] },
  { label: 'Finanzas', items: ['budget', 'debts'] },
  { label: 'Hogar', items: ['pantry', 'casa', 'maintenance', 'salud'] },
- { label: 'Más', items: ['documents', 'contacts', 'family', 'map', 'kiosk'] },
+ { label: 'Más', items: ['documents', 'contacts', 'family', 'map', 'kiosk', 'ayudas'] },
  ];
  const CASA_SUBS = [
  { cat: 'vehiculo', icon: Car, label: 'Vehículos' },
@@ -766,6 +767,8 @@
  <Salud {members} initialTab={saludTab} />
  {:else if view === 'kiosk'}
  <Kiosk onexit={() => switchView('dashboard')} />
+ {:else if view === 'ayudas'}
+ <Ayudas />
  {:else if view === 'settings'}
  <Settings />
  {:else}

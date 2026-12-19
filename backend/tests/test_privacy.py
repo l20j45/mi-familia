@@ -383,3 +383,27 @@ def test_ws_broadcast_only_member_filters():
         assert len(a.sent) == 2 and len(b.sent) == 2
 
     asyncio.run(run())
+
+
+def test_private_appointment_photo_only_for_owner(client, admin, member):
+    r = client.post(
+        "/api/medical/appointments",
+        headers=admin,
+        json={"member_id": member["id"], "title": "Privada", "at": "2026-12-20T10:00", "private": True},
+    )
+    aid = r.json()["id"]
+    r = client.post(
+        f"/api/medical/appointments/{aid}/photos",
+        headers=admin,
+        files={"file": ("priv.png", _png_bytes(), "image/png")},
+        data={"caption": "Secreta"},
+    )
+    assert r.status_code == 200, r.text
+    url = r.json()["photos"][0]["url"]
+    assert url.startswith("/api/medical/photos/")
+
+    admin_token = admin["Authorization"].split()[1]
+    member_token = member["headers"]["Authorization"].split()[1]
+    assert client.get(f"{url}?token={admin_token}").status_code == 200
+    assert client.get(f"{url}?token={member_token}").status_code == 404
+    assert client.get(f"{url}?token=basura").status_code == 401

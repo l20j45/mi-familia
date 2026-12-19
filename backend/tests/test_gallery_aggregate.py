@@ -215,7 +215,7 @@ def test_gallery_aggregates_all_sources(client, admin):
     cita = by_uid[f"cita-{appt_photo_empty_id}"]
     assert cita["source"] == "citas"
     assert cita["source_label"] == "Citas médicas"
-    assert cita["url"] == "/api/media/appointments/appt_test.jpg"
+    assert cita["url"] == "/api/medical/photos/appt_test.jpg"
     assert cita["caption"] == "Pediatría"
 
     cita2 = by_uid[f"cita-{appt_photo_caption_id}"]

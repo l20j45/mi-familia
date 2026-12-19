@@ -1,7 +1,7 @@
 <script>
  import { Pencil, Trash2, Upload, Video, X } from 'lucide-svelte';
  import { backguard } from '../lib/backguard.js';
- import { api, session } from '../lib/api.svelte.js';
+ import { api, session, mediaUrl } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
  import { tempId, isTemp } from '../lib/optimistic.js';
 
@@ -281,14 +281,14 @@
         onkeydown={(e) => e.key === 'Enter' && (viewerUid = photo.uid)}
        >
         {#if photo.is_video}
-         <video src={photo.url} preload="metadata" muted></video>
+         <video src={mediaUrl(photo.url)} preload="metadata" muted></video>
          {#if !photo.subiendo}
           <span class="badge media-badge">
            <Video size={13} strokeWidth={1.5} /> Vídeo
           </span>
          {/if}
         {:else}
-         <img src={photo.thumb || photo.url} alt={photo.caption || 'Foto familiar'} loading="lazy" />
+         <img src={mediaUrl(photo.thumb || photo.url)} alt={photo.caption || 'Foto familiar'} loading="lazy" />
         {/if}
         {#if photo.source_label}
          <span class="origin-badge">{photo.source_label}</span>
@@ -321,9 +321,9 @@
  >
   <div class="viewer">
    {#if photo.is_video}
-    <video src={photo.url} controls autoplay></video>
+    <video src={mediaUrl(photo.url)} controls autoplay></video>
    {:else}
-    <img src={photo.url} alt={photo.caption || 'Foto familiar'} />
+    <img src={mediaUrl(photo.url)} alt={photo.caption || 'Foto familiar'} />
    {/if}
    <div class="viewer-bar">
     <span class="who">

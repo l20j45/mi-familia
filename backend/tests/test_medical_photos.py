@@ -42,7 +42,7 @@ def test_appointment_photos_flow(client, admin):
     data = r.json()
     assert len(data["photos"]) == 1
     photo = data["photos"][0]
-    assert photo["url"].startswith("/api/media/appointments/appt_")
+    assert photo["url"].startswith("/api/medical/photos/appt_")
     assert photo["url"].endswith(".jpg")
     assert photo["caption"] == "Receta del doctor"
     assert photo["created_by_name"] == "Admin"
@@ -50,10 +50,18 @@ def test_appointment_photos_flow(client, admin):
     disk_path = DATA_DIR / "media" / "appointments" / filename
     assert disk_path.exists()
 
-    # La imagen se sirve en la URL indicada
-    served = client.get(photo["url"])
+    # La imagen se sirve con el token de sesión en la URL
+    token = admin["Authorization"].split()[1]
+    served = client.get(f"{photo['url']}?token={token}")
     assert served.status_code == 200
     assert served.headers["content-type"].startswith("image/jpeg")
+
+    # Sin token o con uno inválido no hay foto
+    assert client.get(photo["url"]).status_code == 422
+    assert client.get(f"{photo['url']}?token=basura").status_code == 401
+
+    # La ruta pública antigua ya no sirve fotos de citas
+    assert client.get(f"/api/media/appointments/{filename}").status_code == 404
 
     # Listado con fotos
     listed = client.get("/api/medical/appointments", headers=admin).json()
