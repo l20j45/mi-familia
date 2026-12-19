@@ -10,7 +10,7 @@ funciones, considerar integración Android (Share Target, push, offline).
 | Capa       | Tecnología                                        |
 | ---------- | ------------------------------------------------- |
 | Backend    | FastAPI + SQLModel + SQLite + WebSockets (Python) |
-| Frontend   | Svelte 5 (runes) + Vite (PWA)                     |
+| Frontend   | Svelte 5 (runes) + Vite (PWA, Android y escritorio Tauri) |
 | Documentos | Papra self-hosted (OCR + full-text), proxy `/api/papra/*` |
 | Deploy     | Docker Compose (nginx + uvicorn)                  |
 
@@ -32,6 +32,7 @@ backend/
   smoke_test_*.py    # pruebas de humo con requests contra un backend vivo
 frontend/
   android/           # proyecto Android (Capacitor 9; webDir ../dist)
+  src-tauri/         # app de escritorio nativa (Tauri 2, sin Electron)
   capacitor.config.json
   src/
     App.svelte       # shell: login, menú lateral con grupos/submenús, WS
@@ -59,6 +60,8 @@ cd backend &amp;&amp; uvicorn app.main:app --reload --env-file .env
 
 # Frontend
 cd frontend &amp;&amp; pnpm dev        # http://localhost:5173 → proxy /api → 8000
+cd frontend &amp;&amp; pnpm desktop:dev    # app de escritorio Tauri en desarrollo
+cd frontend &amp;&amp; pnpm desktop:build  # .app y .dmg en src-tauri/target/release/bundle
 
 # Verificación rápida
 cd frontend &amp;&amp; pnpm build       # debe compilar sin errores
@@ -125,6 +128,10 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   Papra FTS), muro con widgets configurables, asistente de voz, PWA Android
   (share target, push), registro controlado por admin (interruptor de
   inscripciones en Familia; el primer usuario es el administrador).
+- App de escritorio nativa con Tauri 2 (sin Electron) para macOS/Windows/Linux,
+  configurada con el servidor configurable, micrófono y firma ad hoc.
+- Dictado: faster-whisper instalado en la imagen Docker de la Pi (ARM64) con
+  modelo en el volumen de datos; `WHISPER_MODEL` configurable por entorno.
 
 - Móvil: menú lateral como drawer con grupos plegados, barra inferior de
   accesos (Inicio, Calendario, Listas, Chat, Más), botón atrás de Android
@@ -147,6 +154,17 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
 - `pnpm check` (svelte-check, 0 errores: pilla identificadores no declarados en
   plantillas, que el build deja pasar y fallan en runtime)
 - `from app.main import app` (backend importa, routers registrados)
+
+## App de escritorio (Tauri, sin Electron)
+
+- `frontend/src-tauri/`: ventana propia (WKWebView/WebView2/WebKitGTK) con el mismo frontend; pide la dirección del servidor igual que Android (`ServerSetup`).
+- macOS: `src-tauri/Info.plist` lleva `NSMicrophoneUsageDescription` y `Entitlements.plist` el permiso `com.apple.security.device.audio-input`; se firma ad hoc (`signingIdentity: "-"`). Para distribución pública habría que firmar/notarizar con Apple.
+- Build: `cd frontend && pnpm desktop:build` (requiere Rust y, en macOS, Xcode CLT).
+
+## Transcripción de voz (Whisper)
+
+- `faster-whisper` (ctranslate2) se instala también en la imagen Docker de la Pi; requiere `libgomp1` y `av==16.1.0` (PyAV 17+ rompe faster-whisper 1.2.1).
+- Modelo perezoso en el volumen `/app/data/whisper`; se elige con `WHISPER_MODEL` (por defecto `base`).
 
 ## Despliegue (Raspberry Pi 192.168.50.149)
 

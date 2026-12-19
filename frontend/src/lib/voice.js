@@ -1,7 +1,7 @@
 // Voice recording -> /api/transcribe (local Whisper backend).
 
 import { session } from './api.svelte.js';
-import { apiUrl } from './server.js';
+import { apiUrl, isDesktopApp } from './server.js';
 
 /** Traduce los errores del micrófono a mensajes claros en español. */
 export function voiceErrorMessage(err) {
@@ -13,6 +13,9 @@ export function voiceErrorMessage(err) {
     name === 'SecurityError' ||
     /permission|permiso|denied|bloquead/i.test(message)
   ) {
+    if (isDesktopApp()) {
+      return 'El micrófono está bloqueado. Actívalo en Ajustes del sistema → Privacidad y seguridad → Micrófono → Mi Familia.';
+    }
     return 'El micrófono está bloqueado. Actívalo en Ajustes de Android → Aplicaciones → Mi Familia → Permisos → Micrófono.';
   }
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {

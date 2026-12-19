@@ -34,7 +34,7 @@
  import Search from './components/Search.svelte';
  import Login from './components/Login.svelte';
  import ServerSetup from './components/ServerSetup.svelte';
- import { isNativeApp, getServerBase } from './lib/server.js';
+ import { isNativeApp, isDesktopApp, getServerBase } from './lib/server.js';
  import { syncNativePush, initNativeRouting } from './lib/native.js';
  import { presenceArea, sendPresence } from './lib/presence.js';
  import { locationSharing, bindLocationSharingVisibility } from './lib/locationSharing.svelte.js';
@@ -51,7 +51,7 @@
  } catch {
  /* sin URLSearchParams */
  }
- return isNativeApp() && !getServerBase();
+ return (isNativeApp() || isDesktopApp()) && !getServerBase();
  }
  function finishServerSetup() {
  const target = location.pathname + location.hash;
@@ -290,7 +290,7 @@
 
  // Aviso de versión nueva: el service worker espera a que el usuario recargue.
  function registerServiceWorker() {
- if (isNativeApp() || !('serviceWorker' in navigator)) return;
+ if (isNativeApp() || isDesktopApp() || !('serviceWorker' in navigator)) return;
  navigator.serviceWorker
  .register('/sw.js')
  .then((reg) => {

@@ -17,6 +17,17 @@ export function isNativeApp() {
   }
 }
 
+/** App de escritorio Tauri (macOS, Windows, Linux). */
+export function isDesktopApp() {
+  try {
+    if (typeof window === 'undefined') return false;
+    if ('__TAURI_INTERNALS__' in window || 'isTauri' in window) return true;
+    return location.protocol === 'tauri:' || location.hostname === 'tauri.localhost';
+  } catch {
+    return false;
+  }
+}
+
 export function getServerBase() {
   try {
     return (localStorage.getItem(SERVER_KEY) ?? '').trim().replace(/\/+$/, '');

@@ -9,12 +9,14 @@ from pathlib import Path
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
+from app.database import DATA_DIR
 from app.deps import CurrentMember
 
 router = APIRouter(prefix="/api/transcribe", tags=["transcribe"])
 
 _model = None
 _model_name = None
+WHISPER_DIR = DATA_DIR / "whisper"
 
 ALLOWED = {".webm", ".mp3", ".m4a", ".wav", ".ogg", ".mp4", ".mpeg", ".mpga"}
 MAX_SIZE = 15 * 1024 * 1024
@@ -35,7 +37,7 @@ def _get_model():
             name,
             device="auto",
             compute_type="auto",
-            download_root=str(Path(__file__).resolve().parent.parent / "data" / "whisper"),
+            download_root=str(WHISPER_DIR),
         )
         _model_name = name
     return _model

@@ -2,11 +2,13 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
+# libgomp es necesaria para ctranslate2 (faster-whisper) tambien en ARM64.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt .
-# faster-whisper (ctranslate2) no tiene wheels fiables en ARM64: se omite en la
-# imagen y /api/transcribe responde 501 si falta. En local se instala normal.
-RUN grep -v '^faster-whisper' requirements.txt > /tmp/req.txt \
-    && pip install --no-cache-dir -r /tmp/req.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 

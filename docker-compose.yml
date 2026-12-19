@@ -16,6 +16,8 @@ services:
       - BGG_API_TOKEN=${BGG_API_TOKEN:-}
       # Cuenta de servicio de Firebase para notificaciones push Android
       - FIREBASE_SERVICE_ACCOUNT=${FIREBASE_SERVICE_ACCOUNT:-}
+      # Modelo de Whisper local para dictar (base, small, tiny...) — Pi 4 8 GB usa base
+      - WHISPER_MODEL=${WHISPER_MODEL:-base}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
       interval: 30s

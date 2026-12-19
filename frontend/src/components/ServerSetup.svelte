@@ -37,7 +37,7 @@
  res = await fetch(`${clean}/api/health`, { signal: controller.signal });
  } catch {
  clearTimeout(timer);
- error = 'No se pudo conectar con el servidor. Revisa la dirección y que el móvil tenga red.';
+ error = 'No se pudo conectar con el servidor. Revisa la dirección y que el dispositivo tenga red.';
  return;
  }
  clearTimeout(timer);
