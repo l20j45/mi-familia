@@ -513,7 +513,7 @@
  }
 
 .back {
- font-weight: 700;
+ font-weight: 500;
  }
 
 .spacer {
@@ -540,7 +540,7 @@
  display: grid;
  place-items: center;
  font-size: 1.2rem;
- font-weight: 700;
+ font-weight: 600;
  color: #fff;
  }
 

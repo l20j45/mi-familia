@@ -767,7 +767,7 @@
 
 .limit-row.over .cat-name {
  color: #ef4444;
- font-weight: 700;
+ font-weight: 600;
  }
 
 .cat-name {
@@ -873,7 +873,7 @@
  }
 
 .amt {
- font-weight: 700;
+ font-weight: 600;
  white-space: nowrap;
  }
 

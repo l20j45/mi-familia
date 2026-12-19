@@ -429,7 +429,7 @@
 
 .open {
  color: var(--primary);
- font-weight: 700;
+ font-weight: 600;
  }
 
 .info {
@@ -458,7 +458,7 @@
 
 .pill {
  font-size: 0.68rem;
- font-weight: 700;
+ font-weight: 600;
  padding: 0.18rem 0.5rem;
  border-radius: 999px;
  white-space: nowrap;

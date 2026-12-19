@@ -562,7 +562,7 @@
 
   .exp-badge {
     font-size: 0.7rem;
-    font-weight: 700;
+    font-weight: 600;
     padding: 0.12rem 0.45rem;
     border-radius: 999px;
     background: #fde68a;

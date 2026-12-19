@@ -304,7 +304,7 @@
  display: grid;
  place-items: center;
  color: #fff;
- font-weight: 700;
+ font-weight: 600;
  font-size: 0.85rem;
  flex-shrink: 0;
  overflow: hidden;

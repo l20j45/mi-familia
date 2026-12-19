@@ -315,7 +315,7 @@
  }
 
 .back {
- font-weight: 700;
+ font-weight: 500;
  }
 
 .spacer {

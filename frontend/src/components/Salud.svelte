@@ -699,7 +699,7 @@
  border-radius: 50%;
  display: grid;
  place-items: center;
- font-weight: 700;
+ font-weight: 600;
  color: #fff;
  flex-shrink: 0;
  }

@@ -1208,7 +1208,7 @@
  display: grid;
  place-items: center;
  color: #fff;
- font-weight: 700;
+ font-weight: 600;
  font-size: 1rem;
  border: none;
  padding: 0;

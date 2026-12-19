@@ -200,7 +200,7 @@
  }
 
 .back {
- font-weight: 700;
+ font-weight: 500;
  }
 
 .spacer {
@@ -315,7 +315,7 @@
 .amount {
  color: var(--text);
  font-size: 0.82rem;
- font-weight: 700;
+ font-weight: 600;
  }
 
 .total {

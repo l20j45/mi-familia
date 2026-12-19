@@ -152,7 +152,7 @@
 
 .clock {
  font-size: 2.6rem;
- font-weight: 700;
+ font-weight: 500;
  font-variant-numeric: tabular-nums;
  }
 
@@ -190,8 +190,6 @@
 .panel h2 {
  margin: 0 0 0.5rem;
  font-size: 1.2rem;
- text-transform: uppercase;
- letter-spacing: 0.04em;
  color: var(--muted);
  }
 

@@ -427,7 +427,7 @@
  display: grid;
  place-items: center;
  color: #fff;
- font-weight: 700;
+ font-weight: 600;
  flex-shrink: 0;
  overflow: hidden;
  }
@@ -508,7 +508,7 @@
  display: grid;
  place-items: center;
  color: #fff;
- font-weight: 700;
+ font-weight: 600;
  font-size: 1.6rem;
  overflow: hidden;
  box-shadow: var(--shadow);

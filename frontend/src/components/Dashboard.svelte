@@ -1323,7 +1323,7 @@
  display: grid;
  place-items: center;
  color: #fff;
- font-weight: 700;
+ font-weight: 600;
  flex-shrink: 0;
  overflow: hidden;
  }
@@ -1735,7 +1735,6 @@
 
 .date-badge small {
  font-size: 0.62rem;
- text-transform: uppercase;
  opacity: 0.9;
  }
 
@@ -1806,7 +1805,7 @@
 .big {
  margin: 0;
  font-size: 1.5rem;
- font-weight: 700;
+ font-weight: 600;
  }
 
 .more,

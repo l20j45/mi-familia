@@ -1680,8 +1680,6 @@
 .kcol-head h4 {
  margin: 0;
  font-size: 0.82rem;
- text-transform: uppercase;
- letter-spacing: 0.04em;
  color: var(--muted);
  }
 
