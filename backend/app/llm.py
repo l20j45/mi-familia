@@ -1,9 +1,11 @@
 """Cliente mínimo compatible con OpenAI para funciones puntuales (botiquín).
 
 La clave vive solo en el entorno del backend (nunca en el frontend):
-  LLM_API_KEY   clave de API (también se acepta OPENAI_API_KEY)
-  LLM_BASE_URL  URL base compatible con OpenAI (por defecto https://api.openai.com/v1)
-  LLM_MODEL     modelo a usar (por defecto gpt-4o-mini)
+  LLM_API_KEY     clave de API (también se acepta OPENAI_API_KEY)
+  LLM_BASE_URL    URL base compatible con OpenAI (por defecto https://api.openai.com/v1)
+  LLM_MODEL       modelo a usar (por defecto gpt-4o-mini)
+  LLM_REASONING   opcional: "off" desactiva el razonamiento (modelos tipo reasoning en
+                  OpenRouter) o minimal/low/medium/high para ajustarlo
 
 Sirve con OpenAI, OpenRouter, Groq, DeepSeek, Gemini (endpoint compatible)…
 """
@@ -41,6 +43,17 @@ def configured() -> bool:
     return bool(_api_key())
 
 
+def _reasoning() -> dict | None:
+    raw = (os.environ.get("LLM_REASONING") or "").strip().lower()
+    if not raw:
+        return None
+    if raw in ("off", "false", "0", "none", "disabled"):
+        return {"enabled": False}
+    if raw in ("minimal", "low", "medium", "high"):
+        return {"effort": raw}
+    return None
+
+
 def config() -> dict:
     return {"configured": configured(), "model": _model() if configured() else ""}
 
@@ -49,7 +62,7 @@ async def complete(
     system: str,
     prompt: str,
     *,
-    max_tokens: int = 120,
+    max_tokens: int = 600,
     temperature: float = 0.2,
     timeout: float = 20,
 ) -> str:
@@ -67,6 +80,9 @@ async def complete(
         "temperature": temperature,
         "max_tokens": max_tokens,
     }
+    reasoning = _reasoning()
+    if reasoning:
+        payload["reasoning"] = reasoning
     headers = {
         "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
@@ -212,7 +228,7 @@ async def recipe_suggestions(
         "- No inventes marcas ni datos médicos."
     )
     try:
-        raw = await complete(system, prompt, max_tokens=1200, temperature=0.4, timeout=40)
+        raw = await complete(system, prompt, max_tokens=1600, temperature=0.4, timeout=60)
     except LLMError as exc:
         return {"configured": True, "recipes": [], "note": "", "error": str(exc)}
 

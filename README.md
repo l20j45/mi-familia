@@ -133,6 +133,7 @@ All configuration is done through environment variables in `.env` next to
 | `LLM_API_KEY` | No | API key for an OpenAI-compatible LLM (OpenAI, OpenRouter, Groq, DeepSeek…). Enables the **Rellenar con IA** button in the first-aid kit and AI recipe suggestions in Diet. Key lives only in the backend; the medicine name or ingredient is sent to the provider. |
 | `LLM_BASE_URL` | No | OpenAI-compatible base URL. Default `https://api.openai.com/v1`. |
 | `LLM_MODEL` | No | Model name for the LLM lookup. Default `gpt-4o-mini`. |
+| `LLM_REASONING` | No | Optional: `off` disables reasoning (recommended with OpenRouter `:free` models such as Nemotron), or `minimal`/`low`/`medium`/`high`. |
 | `BACKUPS_DIR` | No | Host folder mounted read-only at `/backups` (default `./backups`). The admin card in Ajustes shows the newest backup file found there. |
 
 Never commit `.env`, `backend/data/` or any key. For local backend development

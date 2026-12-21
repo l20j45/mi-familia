@@ -138,6 +138,7 @@ Todo se configura con variables de entorno en el `.env` junto a
 | `LLM_API_KEY` | No | Clave de API de un LLM compatible con OpenAI (OpenAI, OpenRouter, Groq, DeepSeek…). Activa el botón **Rellenar con IA** del botiquín y las recetas sugeridas por IA en Dieta. Vive solo en el backend; el nombre del medicamento o el ingrediente se envía al proveedor. |
 | `LLM_BASE_URL` | No | URL base compatible con OpenAI. Por defecto `https://api.openai.com/v1`. |
 | `LLM_MODEL` | No | Modelo usado en la búsqueda con LLM. Por defecto `gpt-4o-mini`. |
+| `LLM_REASONING` | No | Opcional: `off` desactiva el razonamiento (recomendado con modelos `:free` de OpenRouter como Nemotron), o `minimal`/`low`/`medium`/`high`. |
 | `BACKUPS_DIR` | No | Carpeta del host montada en lectura en `/backups` (por defecto `./backups`). La tarjeta de administración de Ajustes muestra la copia más reciente que encuentre ahí. |
 
 Nunca subas `.env`, `backend/data/` ni ninguna clave. En desarrollo local

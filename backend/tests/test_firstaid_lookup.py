@@ -87,6 +87,7 @@ def test_complete_against_openai_compatible_endpoint(monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", "k")
     monkeypatch.setenv("LLM_BASE_URL", "https://example.test/v1/")
     monkeypatch.setenv("LLM_MODEL", "modelo-prueba")
+    monkeypatch.setenv("LLM_REASONING", "off")
     seen = {}
 
     class FakeResponse:
@@ -115,3 +116,4 @@ def test_complete_against_openai_compatible_endpoint(monkeypatch):
     assert seen["url"] == "https://example.test/v1/chat/completions"
     assert seen["headers"]["Authorization"] == "Bearer k"
     assert seen["payload"]["model"] == "modelo-prueba"
+    assert seen["payload"]["reasoning"] == {"enabled": False}
