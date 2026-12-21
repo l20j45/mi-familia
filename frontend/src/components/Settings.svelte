@@ -34,6 +34,7 @@
  let theme = $state(settings.theme);
  let allowRegistration = $state(settings.allow_registration ?? false);
  let reminderDays = $state(settings.reminder_days ?? 7);
+ let archiveDays = $state(settings.list_archive_days ?? 7);
  let reminderMsg = $state('');
  let error = $state('');
  let saved = $state('');
@@ -297,6 +298,7 @@ const desktop = isDesktopApp();
  theme = settings.theme;
  allowRegistration = settings.allow_registration ?? false;
  reminderDays = settings.reminder_days ?? 7;
+ archiveDays = settings.list_archive_days ?? 7;
  });
 
  async function save(e) {
@@ -309,6 +311,7 @@ const desktop = isDesktopApp();
  theme: settings.theme,
  allow_registration: settings.allow_registration,
  reminder_days: settings.reminder_days,
+ list_archive_days: settings.list_archive_days,
  };
  const next = {
  family_name: familyName,
@@ -316,6 +319,7 @@ const desktop = isDesktopApp();
  theme,
  allow_registration: allowRegistration,
  reminder_days: Number(reminderDays),
+ list_archive_days: Number(archiveDays),
  };
  // Optimista: el nombre, la moneda y el tema cambian al instante
  Object.assign(settings, next);
@@ -462,6 +466,21 @@ const desktop = isDesktopApp();
  </p>
  <button type="button" class="ghost" onclick={testReminders}>Probar avisos ahora</button>
  {#if reminderMsg}<p class="ok">{reminderMsg}</p>{/if}
+
+ <label>
+ Archivar en Listas lo hecho o eliminado tras
+ <select bind:value={archiveDays}>
+ <option value={1}>1 día</option>
+ <option value={3}>3 días</option>
+ <option value={7}>7 días</option>
+ <option value={14}>14 días</option>
+ <option value={30}>30 días</option>
+ </select>
+ </label>
+ <p class="hint">
+ En Listas, los elementos hechos o eliminados pasan al archivo de la lista tras ese tiempo.
+ También puedes mandarlos al archivo al momento con «Archivar».
+ </p>
  {/if}
 
  {#if error}<p class="error">{error}</p>{/if}

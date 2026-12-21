@@ -11,7 +11,12 @@ const MEMBER_KEY = "fw_member";
 export function mediaUrl(url) {
   if (!url || !session.token) return url;
   // Las fotos médicas y de seguimiento van con token; el resto de /api/media es público.
-  if (!url.includes('/api/medical/photos/') && !url.includes('/api/medical/followup-photos/')) return url;
+  if (
+    !url.includes('/api/medical/photos/') &&
+    !url.includes('/api/medical/followup-photos/') &&
+    !url.includes('/api/medical/diet-files/')
+  )
+    return url;
   return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(session.token)}`;
 }
 
@@ -49,6 +54,7 @@ export const settings = $state({
   theme: "dark",
   allow_registration: false,
   reminder_days: 7,
+  list_archive_days: 7,
 });
 
 export async function loadSettings() {
@@ -59,6 +65,7 @@ export async function loadSettings() {
     settings.theme = data.theme;
     settings.allow_registration = data.allow_registration ?? false;
     settings.reminder_days = data.reminder_days ?? 7;
+    settings.list_archive_days = data.list_archive_days ?? 7;
   } catch { /* not logged in yet */ }
 }
 

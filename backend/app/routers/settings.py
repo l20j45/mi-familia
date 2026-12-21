@@ -27,6 +27,7 @@ class SettingsPatch(BaseModel):
     theme: str | None = None  # "dark" | "light"
     allow_registration: bool | None = None
     reminder_days: int | None = None
+    list_archive_days: int | None = None
 
 
 def _serialize(s: Setting) -> dict:
@@ -36,6 +37,7 @@ def _serialize(s: Setting) -> dict:
         "theme": s.theme,
         "allow_registration": bool(s.allow_registration),
         "reminder_days": s.reminder_days,
+        "list_archive_days": s.list_archive_days,
     }
 
 
@@ -79,6 +81,13 @@ async def update_settings(
                 status_code=422, detail="La antelación debe estar entre 1 y 60 días"
             )
         setting.reminder_days = body.reminder_days
+    if body.list_archive_days is not None:
+        if not 1 <= body.list_archive_days <= 365:
+            raise HTTPException(
+                status_code=422,
+                detail="El archivo de listas debe estar entre 1 y 365 días",
+            )
+        setting.list_archive_days = body.list_archive_days
     session.add(setting)
     session.commit()
     session.refresh(setting)

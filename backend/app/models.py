@@ -297,6 +297,20 @@ class MedicalDiet(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utcnow)
 
 
+class MedicalDietFile(SQLModel, table=True):
+    """Dieta del bariatra subida por la familia (PDF o foto)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    member_id: int = Field(foreign_key="member.id", index=True)
+    title: str = ""
+    original_name: str = ""
+    filename: str = Field(index=True)
+    mime: str = ""
+    size: int = 0
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 class FollowUp(SQLModel, table=True):
     """Seguimiento médico: consulta, receta, tratamiento o control."""
 
@@ -425,6 +439,9 @@ class ListItem(SQLModel, table=True):
     status: str = "todo"  # kanban: "todo" | "doing" | "done"
     member_id: Optional[int] = Field(default=None, foreign_key="member.id")
     position: int = 0
+    done_at: Optional[datetime] = None  # cuándo se marcó como hecho
+    deleted_at: Optional[datetime] = None  # borrado suave (se archiva tras N días)
+    archived_at: Optional[datetime] = None  # ya está en el archivo de la lista
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -566,6 +583,7 @@ class Setting(SQLModel, table=True):
     allow_registration: bool = False  # admin can open self-registration for members
     reminder_days: int = 7  # avisar de vencimientos con esta antelacion
     list_reminder_day: str = ""  # YYYY-MM-DD del último aviso de lista parada
+    list_archive_days: int = 7  # días antes de archivar hechos/eliminados de listas
 
 
 

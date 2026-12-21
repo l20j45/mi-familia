@@ -36,7 +36,7 @@
  ],
  bullets: [
  'Un elemento puede tener notas y asignarse a una persona.',
- 'Los borrados se pueden deshacer. “Vaciar hechos” quita de golpe lo ya marcado.',
+ 'Los borrados se pueden deshacer. Lo hecho o eliminado pasa al archivo de la lista tras los días elegidos en Ajustes (también puedes archivarlo al momento con «Archivar»); desde el archivo se puede restaurar o eliminar definitivamente.',
  'Un elemento de Tareas puede convertirse en evento del calendario.',
  'Si Compras lleva varios días sin cambios, la familia recibe un recordatorio.',
  ],
@@ -109,7 +109,7 @@
  title: 'Salud',
  paragraphs: [
  'Citas médicas, expediente (alergias, medicación, condiciones y vacunas), signos vitales con gráficas, estudios médicos escaneados, seguimientos, botiquín y dieta.',
- 'En Dieta eliges el tipo de dieta de cada miembro y ves pautas básicas. Con un ingrediente (o uno de la despensa) sugiere ideas de comida compatibles y recetas del recetario que lo usan. Si el servidor tiene un LLM configurado, también propone recetas adaptadas a la dieta. Las sugerencias son orientativas.',
+ 'En Dieta eliges el tipo de dieta de cada miembro, ves pautas básicas y puedes subir la dieta que manda el bariatra (PDF o foto) para abrirla rápido desde el botón Ver. Con un ingrediente (o uno de la despensa) sugiere ideas de comida compatibles y recetas del recetario que lo usan. Si el servidor tiene un LLM configurado, también propone recetas adaptadas a la dieta. Las sugerencias son orientativas.',
  'Los estudios se guardan en Documentos. Un registro privado (cita, entrada, estudio o medición) solo lo ve quien lo creó, y solo esa persona puede cambiarlo a compartido.',
  ],
  },

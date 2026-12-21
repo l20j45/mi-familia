@@ -559,6 +559,7 @@ let errorToastTimer = null;
  settings.theme = e.payload.theme;
  settings.allow_registration = e.payload.allow_registration ?? false;
  settings.reminder_days = e.payload.reminder_days ?? 7;
+ settings.list_archive_days = e.payload.list_archive_days ?? 7;
  });
  on('list.created', (e) => {
  const l = e.payload;

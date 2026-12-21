@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -6,7 +6,7 @@ from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
 from app.media import media_url
-from app.models import ListItem, ListItemNote, Member, TaskList
+from app.models import ListItem, ListItemNote, Member, Setting, TaskList
 from app.routers import push as push_utils
 from app.ws import manager
 
@@ -72,12 +72,62 @@ async def _publish(lst: TaskList | None, type_: str, data: dict) -> None:
     )
 
 
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _naive_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
+def _archive_days(session: SessionDep) -> int:
+    setting = session.exec(select(Setting)).first()
+    days = setting.list_archive_days if setting is not None else 7
+    return max(1, min(365, int(days or 7)))
+
+
+def _auto_archive(session: SessionDep) -> int:
+    """Pasa al archivo lo hecho o eliminado hace más de N días."""
+    days = _archive_days(session)
+    now = _now()
+    cutoff = _naive_utc(now) - timedelta(days=days)
+    rows = session.exec(select(ListItem)).all()
+    changed = 0
+    for item in rows:
+        if item.archived_at is not None:
+            continue
+        if item.deleted_at is not None:
+            when = _naive_utc(item.deleted_at)
+            if when is not None and when <= cutoff:
+                item.archived_at = now
+                session.add(item)
+                changed += 1
+        elif item.done:
+            when = _naive_utc(item.done_at)
+            if when is None:
+                item.done_at = now
+                session.add(item)
+                changed += 1
+            elif when <= cutoff:
+                item.archived_at = now
+                session.add(item)
+                changed += 1
+    if changed:
+        session.commit()
+    return changed
+
+
 def _serialize_list(lst: TaskList, session: SessionDep) -> dict:
     items = session.exec(
         select(ListItem)
         .where(ListItem.list_id == lst.id)
         .order_by(ListItem.done, ListItem.position, ListItem.id)
     ).all()
+    active = [i for i in items if i.deleted_at is None and i.archived_at is None]
     return {
         "id": lst.id,
         "name": lst.name,
@@ -86,8 +136,23 @@ def _serialize_list(lst: TaskList, session: SessionDep) -> dict:
         "position": lst.position,
         "private": bool(lst.private),
         "created_by": lst.created_by,
-        "items": [_serialize_item(i, session) for i in items],
+        "items": [_serialize_item(i, session) for i in active],
     }
+
+
+def _serialize_archive_item(item: ListItem, lst: TaskList, session: SessionDep) -> dict:
+    data = _serialize_item(item, session)
+    data.update(
+        {
+            "list_name": lst.name,
+            "done": bool(item.done),
+            "done_at": item.done_at.isoformat() if item.done_at else None,
+            "deleted_at": item.deleted_at.isoformat() if item.deleted_at else None,
+            "archived_at": item.archived_at.isoformat() if item.archived_at else None,
+            "deleted": item.deleted_at is not None,
+        }
+    )
+    return data
 
 
 def _serialize_item(item: ListItem, session: SessionDep) -> dict:
@@ -104,6 +169,7 @@ def _serialize_item(item: ListItem, session: SessionDep) -> dict:
         "text": item.text,
         "done": item.done,
         "status": item.status,
+        "done_at": item.done_at.isoformat() if item.done_at else None,
         "member_id": item.member_id,
         "member_name": member.name if member else None,
         "member_color": member.color if member else None,
@@ -131,8 +197,38 @@ def _serialize_note(note: ListItemNote, session: SessionDep) -> dict:
 
 @router.get("")
 def list_lists(session: SessionDep, member: CurrentMember) -> list[dict]:
+    _auto_archive(session)
     rows = session.exec(select(TaskList).order_by(TaskList.position, TaskList.id)).all()
     return [_serialize_list(lst, session) for lst in rows if _visible(lst, member)]
+
+
+@router.get("/archive")
+def list_archive(
+    session: SessionDep, member: CurrentMember, list_id: int | None = None
+) -> list[dict]:
+    """Elementos ya archivados (hechos o eliminados hace más de N días)."""
+    _auto_archive(session)
+    if list_id is not None:
+        lists = [_get_list(list_id, session, member)]
+    else:
+        lists = [
+            lst
+            for lst in session.exec(
+                select(TaskList).order_by(TaskList.position, TaskList.id)
+            ).all()
+            if _visible(lst, member)
+        ]
+    if not lists:
+        return []
+    by_id = {lst.id: lst for lst in lists}
+    rows = session.exec(
+        select(ListItem).where(ListItem.list_id.in_(list(by_id)))
+    ).all()
+    archived = [i for i in rows if i.archived_at is not None]
+    archived.sort(
+        key=lambda i: i.archived_at.isoformat() if i.archived_at else "", reverse=True
+    )
+    return [_serialize_archive_item(i, by_id[i.list_id], session) for i in archived]
 
 
 @router.post("")
@@ -292,6 +388,33 @@ async def add_item(
     return data
 
 
+@router.post("/{list_id}/archive-done")
+async def archive_done(
+    list_id: int, session: SessionDep, member: CurrentMember
+) -> dict:
+    """Manda al archivo los elementos hechos de la lista ahora mismo."""
+    lst = _get_list(list_id, session, member)
+    _auto_archive(session)
+    rows = session.exec(select(ListItem).where(ListItem.list_id == list_id)).all()
+    now = _now()
+    targets = [
+        i for i in rows
+        if i.done and i.archived_at is None and i.deleted_at is None
+    ]
+    for item in targets:
+        item.archived_at = now
+        if item.done_at is None:
+            item.done_at = now
+        session.add(item)
+    if targets:
+        _touch(lst)
+        session.add(lst)
+        session.commit()
+        for item in targets:
+            await _publish(lst, "item.deleted", {"id": item.id, "list_id": list_id})
+    return {"archived": len(targets)}
+
+
 @router.post("/{list_id}/rotate")
 async def rotate_list(
     list_id: int, session: SessionDep, member: CurrentMember
@@ -336,9 +459,10 @@ async def patch_item(
     item_id: int, body: ItemPatch, session: SessionDep, member: CurrentMember
 ) -> dict:
     item = session.get(ListItem, item_id)
-    if item is None:
+    if item is None or item.archived_at is not None or item.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Elemento no encontrado")
     parent = _get_list(item.list_id, session, member)
+    now = _now()
     if body.text is not None and body.text.strip():
         item.text = body.text.strip()
     if body.status is not None:
@@ -346,12 +470,16 @@ async def patch_item(
             raise HTTPException(status_code=422, detail="Estado inválido")
         item.status = body.status
         item.done = body.status == "done"
+        item.done_at = (item.done_at or now) if item.done else None
     if body.done is not None:
         item.done = body.done
         if body.done:
             item.status = "done"
-        elif item.status == "done":
-            item.status = "todo"
+            item.done_at = item.done_at or now
+        else:
+            if item.status == "done":
+                item.status = "todo"
+            item.done_at = None
     if body.member_id is not None or "member_id" in body.model_fields_set:
         item.member_id = body.member_id
     session.add(item)
@@ -370,16 +498,49 @@ async def delete_item(item_id: int, session: SessionDep, member: CurrentMember) 
     if item is None:
         raise HTTPException(status_code=404, detail="Elemento no encontrado")
     lst = _get_list(item.list_id, session, member)
+    if item.archived_at is not None or item.deleted_at is not None:
+        # Eliminar desde el archivo (o purgar un borrado): definitivo.
+        for note in session.exec(
+            select(ListItemNote).where(ListItemNote.item_id == item_id)
+        ).all():
+            session.delete(note)
+        session.delete(item)
+        session.commit()
+        await _publish(lst, "item.deleted", {"id": item_id, "list_id": item.list_id})
+        return {"ok": True}
+    # Borrado suave: desaparece de la lista y pasa al archivo tras N días.
     _touch(lst)
     session.add(lst)
-    for note in session.exec(
-        select(ListItemNote).where(ListItemNote.item_id == item_id)
-    ).all():
-        session.delete(note)
-    session.delete(item)
+    item.deleted_at = _now()
+    session.add(item)
     session.commit()
     await _publish(lst, "item.deleted", {"id": item_id, "list_id": item.list_id})
     return {"ok": True}
+
+
+@router.post("/items/{item_id}/restore")
+async def restore_item(item_id: int, session: SessionDep, member: CurrentMember) -> dict:
+    item = session.get(ListItem, item_id)
+    if item is None or item.archived_at is None:
+        raise HTTPException(status_code=404, detail="Elemento no encontrado en el archivo")
+    lst = _get_list(item.list_id, session, member)
+    count = len(
+        session.exec(select(ListItem).where(ListItem.list_id == item.list_id)).all()
+    )
+    item.archived_at = None
+    item.deleted_at = None
+    item.done = False
+    item.status = "todo"
+    item.done_at = None
+    item.position = count
+    session.add(item)
+    _touch(lst)
+    session.add(lst)
+    session.commit()
+    session.refresh(item)
+    data = _serialize_item(item, session)
+    await _publish(lst, "item.created", data)
+    return data
 
 
 @router.post("/items/{item_id}/notes")
@@ -388,7 +549,7 @@ async def add_note(
 ) -> dict:
     """Seguimiento de un elemento: queda firmado con quien lo escribió."""
     item = session.get(ListItem, item_id)
-    if item is None:
+    if item is None or item.archived_at is not None or item.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Elemento no encontrado")
     lst = _get_list(item.list_id, session, member)
     text = body.text.strip()

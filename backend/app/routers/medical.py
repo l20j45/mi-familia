@@ -1,8 +1,10 @@
 """Medical module: appointments + per-member medical record (expediente),
 vital signs and scanned studies (stored in Papra)."""
+import mimetypes
 import unicodedata
 import uuid
 from datetime import date, datetime
+from pathlib import Path
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
@@ -22,6 +24,7 @@ from app.models import (
     FollowUpPhoto,
     Member,
     MedicalDiet,
+    MedicalDietFile,
     MedicalEntry,
     MedicalStudy,
     MedicalVital,
@@ -44,6 +47,13 @@ FOLLOWUP_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 # Las fotos del botiquín sí se sirven desde /api/media (como las de casa).
 FIRSTAID_MEDIA_DIR = DATA_DIR / "media" / "firstaid"
 FIRSTAID_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+# Dietas del bariatra (PDF o foto): se sirven con token, no por /api/media.
+DIET_FILES_DIR = DATA_DIR / "diet-files"
+DIET_FILES_DIR.mkdir(parents=True, exist_ok=True)
+DIET_FILE_EXTS = {
+    ".pdf", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic", ".heif",
+}
+MAX_DIET_FILE_SIZE = 20 * 1024 * 1024  # 20 MB
 
 APPOINTMENT_STATUS = ("scheduled", "done", "cancelled")
 ENTRY_KINDS = ("alergia", "condicion", "medicacion", "vacuna", "nota")
@@ -207,6 +217,20 @@ def _serialize_diet(diet: MedicalDiet) -> dict:
         "notes": diet.notes,
         "updated_by": diet.updated_by,
         "updated_at": diet.updated_at.isoformat() if diet.updated_at else None,
+    }
+
+
+def _serialize_diet_file(f: MedicalDietFile) -> dict:
+    return {
+        "id": f.id,
+        "member_id": f.member_id,
+        "title": f.title,
+        "original_name": f.original_name,
+        "mime": f.mime,
+        "size": f.size,
+        "url": f"/api/medical/diet-files/{f.filename}",
+        "created_by": f.created_by,
+        "created_at": f.created_at.isoformat() if f.created_at else None,
     }
 
 
@@ -789,8 +813,14 @@ async def delete_vital(
 def list_diets(session: SessionDep, _: CurrentMember) -> dict:
     """Dietas guardadas de cada miembro y catálogo de tipos e ingredientes."""
     rows = session.exec(select(MedicalDiet)).all()
+    files = session.exec(
+        select(MedicalDietFile).order_by(
+            MedicalDietFile.created_at.desc(), MedicalDietFile.id.desc()
+        )
+    ).all()
     return {
         "diets": [_serialize_diet(d) for d in rows],
+        "files": [_serialize_diet_file(f) for f in files],
         "types": diet_catalog(),
         "ingredients": INGREDIENT_LABELS,
         "ai": llm.config(),
@@ -856,6 +886,97 @@ async def save_diet(
     data = _serialize_diet(diet)
     await manager.broadcast("medical.diet", data)
     return data
+
+
+@router.post("/diets/files")
+async def upload_diet_file(
+    session: SessionDep,
+    member: CurrentMember,
+    member_id: int = Form(...),
+    title: str = Form(""),
+    file: UploadFile = File(...),
+) -> dict:
+    """Sube la dieta del bariatra (PDF o foto) de un miembro."""
+    if session.get(Member, member_id) is None:
+        raise HTTPException(status_code=404, detail="Miembro no encontrado")
+    ext = Path(file.filename or "").suffix.lower()
+    if not ext and file.content_type:
+        ext = {
+            "application/pdf": ".pdf",
+            "image/jpeg": ".jpg",
+            "image/png": ".png",
+            "image/webp": ".webp",
+            "image/heic": ".heic",
+            "image/heif": ".heif",
+        }.get(file.content_type.lower(), "")
+    if ext not in DIET_FILE_EXTS:
+        raise HTTPException(
+            status_code=422, detail="Formato no soportado: sube un PDF o una imagen"
+        )
+    raw = await file.read(MAX_DIET_FILE_SIZE + 1)
+    if not raw:
+        raise HTTPException(status_code=422, detail="El archivo está vacío")
+    if len(raw) > MAX_DIET_FILE_SIZE:
+        raise HTTPException(status_code=413, detail="El archivo es demasiado grande (máx. 20 MB)")
+    filename = f"diet_{uuid.uuid4().hex}{ext}"
+    (DIET_FILES_DIR / filename).write_bytes(raw)
+    orig = Path(file.filename or f"dieta{ext}").name[:200] or f"dieta{ext}"
+    clean_title = title.strip()[:120] or Path(orig).stem[:120] or "Dieta"
+    mime = mimetypes.guess_type(filename)[0] or file.content_type or "application/octet-stream"
+    rec = MedicalDietFile(
+        member_id=member_id,
+        title=clean_title,
+        original_name=orig,
+        filename=filename,
+        mime=mime,
+        size=len(raw),
+        created_by=member.id,
+    )
+    session.add(rec)
+    session.commit()
+    session.refresh(rec)
+    data = _serialize_diet_file(rec)
+    await manager.broadcast("medical.diet_file", data)
+    return data
+
+
+@router.get("/diet-files/{filename}")
+def get_diet_file(filename: str, session: SessionDep, token: str = Query(...)):
+    """Archivo de dieta; va con ?token= porque un enlace o <img> no envía cabeceras."""
+    member_id = decode_token(token)
+    member = session.get(Member, member_id) if member_id else None
+    if member is None:
+        raise HTTPException(status_code=401, detail="Sesión inválida o expirada")
+    rec = session.exec(
+        select(MedicalDietFile).where(MedicalDietFile.filename == filename)
+    ).first()
+    path = DIET_FILES_DIR / filename
+    if rec is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="Archivo no encontrado")
+    media_type = rec.mime or mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    return FileResponse(
+        path,
+        media_type=media_type,
+        filename=rec.original_name or filename,
+        content_disposition_type="inline",
+    )
+
+
+@router.delete("/diet-files/{file_id}")
+async def delete_diet_file(
+    file_id: int, session: SessionDep, member: CurrentMember
+) -> dict:
+    rec = session.get(MedicalDietFile, file_id)
+    if rec is None:
+        raise HTTPException(status_code=404, detail="Archivo no encontrado")
+    (DIET_FILES_DIR / rec.filename).unlink(missing_ok=True)
+    member_id = rec.member_id
+    session.delete(rec)
+    session.commit()
+    await manager.broadcast(
+        "medical.diet_file", {"id": file_id, "member_id": member_id, "deleted": True}
+    )
+    return {"ok": True}
 
 
 @router.get("/overview")

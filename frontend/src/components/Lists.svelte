@@ -1,6 +1,7 @@
 <script>
- import { api, session } from '../lib/api.svelte.js';
+ import { api, session, settings } from '../lib/api.svelte.js';
  import { tempId, reconcile, takeById, isTemp } from '../lib/optimistic.js';
+ import { on } from '../lib/realtime.js';
  import {
   Trash2,
   CalendarPlus,
@@ -16,6 +17,8 @@
   Send,
   X,
   Lock,
+  Archive,
+  RotateCcw,
  } from 'lucide-svelte';
  import { onDestroy } from 'svelte';
  import EventModal from './EventModal.svelte';
@@ -51,6 +54,11 @@
  let sideEl = $state(null);
  let pendingCommit = null; // borrado en espera (5 s para deshacer)
  let toastTimer = null;
+ let showArchive = $state(false);
+ let archived = $state([]);
+ let archiveLoading = $state(false);
+ let archiveError = $state('');
+ const archiveDays = $derived(settings.list_archive_days ?? 7);
 
  function showToast(text, undoable = false) {
  clearTimeout(toastTimer);
@@ -231,6 +239,8 @@
 
  function startEdit() {
  if (!activeList) return;
+ showArchive = false;
+ archived = [];
  editing = true;
  editName = activeList.name;
  editPrivate = !!activeList.private;
@@ -543,11 +553,15 @@
  function pickTab(k) {
  tab = k;
  activeListId = null;
+ showArchive = false;
+ archived = [];
  cancelEdit();
  }
 
  function openList(id) {
  activeListId = id;
+ showArchive = false;
+ archived = [];
  cancelEdit();
  }
 
@@ -611,6 +625,8 @@
 
  function deleteList(lst) {
  error = '';
+ showArchive = false;
+ archived = [];
  const gone = takeById(lists, lst.id);
  if (activeListId === lst.id) activeListId = null;
  cancelEdit();
@@ -736,19 +752,87 @@
  });
  }
 
- function clearDone() {
+ async function archiveDone() {
  if (!activeList || !doneItems.length) return;
  error = '';
  const list = activeList;
- const snapshot = [...list.items];
  const done = list.items.filter((i) => i.done);
  list.items = list.items.filter((i) => !i.done);
- stashDelete(
- `${done.length} ${done.length === 1 ? 'hecho eliminado': 'hechos eliminados'}`,
- () => Promise.all(done.map((i) => api.del(`/api/lists/items/${i.id}`))),
- () => (list.items = snapshot),
+ showToast(
+ `${done.length} ${done.length === 1 ? 'elemento archivado' : 'elementos archivados'}`,
  );
+ try {
+ await api.post(`/api/lists/${list.id}/archive-done`, {});
+ } catch (err) {
+ error = err.message;
+ list.items = [...list.items, ...done];
  }
+ }
+
+ async function loadArchive(listId) {
+ if (!listId || isTemp(listId)) return;
+ archiveLoading = true;
+ archiveError = '';
+ try {
+ archived = await api.get(`/api/lists/archive?list_id=${listId}`);
+ } catch (err) {
+ archiveError = err.message;
+ } finally {
+ archiveLoading = false;
+ }
+ }
+
+ function toggleArchive() {
+ if (!activeList) return;
+ showArchive = !showArchive;
+ archived = [];
+ archiveError = '';
+ if (showArchive) {
+ cancelEdit();
+ loadArchive(activeList.id);
+ }
+ }
+
+ async function restoreArchived(item) {
+ error = '';
+ const before = archived;
+ archived = archived.filter((x) => x.id !== item.id);
+ try {
+ const restored = await api.post(`/api/lists/items/${item.id}/restore`);
+ const list = lists.find((l) => l.id === restored.list_id);
+ if (list) {
+ if (!list.items) list.items = [];
+ if (!list.items.some((x) => x.id === restored.id)) list.items.push(restored);
+ }
+ showToast(`"${item.text}" restaurado a la lista`);
+ } catch (err) {
+ archived = before;
+ error = err.message;
+ }
+ }
+
+ async function purgeArchived(item) {
+ error = '';
+ const before = archived;
+ archived = archived.filter((x) => x.id !== item.id);
+ try {
+ await api.del(`/api/lists/items/${item.id}`);
+ showToast(`"${item.text}" eliminado definitivamente`);
+ } catch (err) {
+ archived = before;
+ error = err.message;
+ }
+ }
+
+ $effect(() => {
+ if (!showArchive || !activeList || isTemp(activeList.id)) return;
+ const listId = activeList.id;
+ const off = on('*', (m) => {
+ if (!m.type || (!m.type.startsWith('item.') && !m.type.startsWith('list.'))) return;
+ loadArchive(listId);
+ });
+ return off;
+ });
 
  const pending = $derived(
  activeList ? (activeList.items ?? []).filter((i) => !i.done): []
@@ -1010,6 +1094,13 @@
  {/if}
  <button
  class="ghost"
+ class:active={showArchive}
+ onclick={toggleArchive}
+ title="Ver archivo de la lista"
+ aria-label={`Ver archivo de ${activeList.name}`}
+ ><Archive size={16} strokeWidth={1.5} /></button>
+ <button
+ class="ghost"
  onclick={startEdit}
  title="Editar el nombre y los elementos"
  aria-label={`Editar la lista ${activeList.name}`}
@@ -1027,6 +1118,37 @@
  </div>
  </header>
 
+ {#if showArchive}
+ <section class="archive-panel">
+ <div class="archive-head">
+ <h4><Archive size={15} strokeWidth={1.5} /> Archivo</h4>
+ <span class="muted small">
+ Lo hecho o eliminado pasa aquí tras {archiveDays} {archiveDays === 1 ? 'día' : 'días'}. También con «Archivar».
+ </span>
+ </div>
+ {#if archiveError}<p class="error">{archiveError}</p>{/if}
+ {#if archiveLoading}
+ <p class="empty">Cargando archivo…</p>
+ {:else if archived.length}
+ {#each archived as item (item.id)}
+ <div class="archive-item">
+ <span class="archive-tag" class:deleted={item.deleted}>{item.deleted ? 'Eliminado' : 'Hecho'}</span>
+ <span class="text">{item.text}</span>
+ <span class="muted small">{item.archived_at ? `Archivado ${fmtWhen(item.archived_at)}` : ''}</span>
+ <span class="spacer"></span>
+ <button class="ghost" onclick={() => restoreArchived(item)} title="Restaurar a la lista" aria-label={`Restaurar ${item.text}`}>
+ <RotateCcw size={15} strokeWidth={1.5} />
+ </button>
+ <button class="ghost danger" onclick={() => purgeArchived(item)} title="Eliminar definitivamente" aria-label={`Eliminar definitivamente ${item.text}`}>
+ <Trash2 size={15} strokeWidth={1.5} />
+ </button>
+ </div>
+ {/each}
+ {:else}
+ <p class="empty">El archivo está vacío.</p>
+ {/if}
+ </section>
+ {:else}
  {#if editing}
  <div class="edit-privacy">
  <span>Privacidad</span>
@@ -1164,7 +1286,7 @@
  {#if doneItems.length}
  <div class="done-head">
  <h4>Comprado / hecho</h4>
- <button class="ghost" onclick={clearDone}>Vaciar</button>
+ <button class="ghost" onclick={archiveDone} title="Mandarlos al archivo ahora">Archivar</button>
  </div>
  {#each doneItems as item (item.id)}
  <div class="item done">
@@ -1212,6 +1334,7 @@
  </div>
  {@render followups(item)}
  {/each}
+ {/if}
  {/if}
  {/if}
  </section>
@@ -1943,5 +2066,58 @@
     font-size: 0.82rem;
     margin: 0.25rem 0;
   }
+
+
+.archive-panel {
+ display: flex;
+ flex-direction: column;
+ gap: 0.45rem;
+ padding-top: 0.5rem;
+ border-top: 1px solid var(--border);
+}
+
+.archive-head {
+ display: flex;
+ align-items: baseline;
+ justify-content: space-between;
+ gap: 0.5rem;
+ flex-wrap: wrap;
+}
+
+.archive-head h4 {
+ margin: 0;
+ display: inline-flex;
+ align-items: center;
+ gap: 0.35rem;
+ font-size: 0.9rem;
+}
+
+.archive-item {
+ display: flex;
+ align-items: center;
+ gap: 0.5rem;
+ padding: 0.55rem 0.6rem;
+ border: 1px solid var(--border);
+ border-radius: 10px;
+ flex-wrap: wrap;
+}
+
+.archive-tag {
+ font-size: 0.72rem;
+ border: 1px solid var(--border);
+ border-radius: 999px;
+ padding: 0.05rem 0.45rem;
+ color: var(--muted);
+ flex-shrink: 0;
+}
+
+.archive-tag.deleted {
+ color: #e5534b;
+ border-color: #e5534b55;
+}
+
+.archive-item .text {
+ overflow-wrap: anywhere;
+}
 
 </style>

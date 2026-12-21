@@ -1,7 +1,9 @@
 <script>
   import Icon from './Icon.svelte';
-  import { api } from '../lib/api.svelte.js';
+  import { api, mediaUrl } from '../lib/api.svelte.js';
   import { on } from '../lib/realtime.js';
+  import { tempId, reconcile } from '../lib/optimistic.js';
+  import { prepareImage } from '../lib/image.js';
 
   let { members = [], embedded = false } = $props();
 
@@ -17,6 +19,9 @@
   let aiConfigured = $state(false);
   let error = $state('');
   let savedMsg = $state('');
+  let files = $state([]);
+  let fileInput = $state(null);
+  let uploadBusy = $state(false);
 
   let ingredient = $state('');
   let result = $state(null);
@@ -36,6 +41,9 @@
   const quickIngredients = $derived(
     [...new Set([...pantryNames, ...ingredients.slice(0, 8)])].slice(0, 12)
   );
+  const memberFiles = $derived(
+    files.filter((f) => f.member_id === Number(selected))
+  );
 
   function applyDiet(data) {
     if (!data || data.member_id == null) return;
@@ -45,6 +53,17 @@
       const copy = [...diets];
       copy[i] = data;
       diets = copy;
+    }
+  }
+
+  function applyDietFile(data) {
+    if (!data || data.id == null) return;
+    const i = files.findIndex((f) => f.id === data.id);
+    if (i === -1) files = [data, ...files];
+    else {
+      const copy = [...files];
+      copy[i] = data;
+      files = copy;
     }
   }
 
@@ -72,6 +91,7 @@
       ]);
       types = d.types ?? [];
       diets = d.diets ?? [];
+      files = d.files ?? [];
       ingredients = d.ingredients ?? [];
       aiConfigured = !!d.ai?.configured;
       pantryNames = (Array.isArray(p) ? p : []).map((x) => x?.name).filter(Boolean);
@@ -89,8 +109,13 @@
   $effect(() => {
     load();
     const off = on('*', (m) => {
-      if (m.type !== 'medical.diet') return;
       const p = m.payload ?? {};
+      if (m.type === 'medical.diet_file') {
+        if (p.deleted) files = files.filter((f) => f.id !== p.id);
+        else applyDietFile(p);
+        return;
+      }
+      if (m.type !== 'medical.diet') return;
       applyDiet(p);
       // Si cambió la dieta de la persona seleccionada, actualiza las recomendaciones.
       if (Number(p.member_id) === Number(selected) && ingredient.trim()) {
@@ -175,6 +200,84 @@
     ingredient = name;
     searchIdeas();
   }
+
+  async function onDietFilePicked(e) {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || !selected) return;
+    error = '';
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    const allowed = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic', 'heif'];
+    if (!allowed.includes(ext)) {
+      error = 'Formato no soportado: sube un PDF o una foto.';
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      error = 'El archivo es demasiado grande (máx. 20 MB).';
+      return;
+    }
+    const memberId = Number(selected);
+    const tempIdValue = tempId('dietfile');
+    const isImage = file.type.startsWith('image/');
+    const preview = isImage ? URL.createObjectURL(file) : '';
+    const tmp = {
+      id: tempIdValue,
+      member_id: memberId,
+      title: file.name.replace(/\.[^.]+$/, '') || file.name,
+      original_name: file.name,
+      mime: file.type,
+      size: file.size,
+      url: preview,
+      local: true,
+      created_at: new Date().toISOString(),
+    };
+    files = [tmp, ...files];
+    uploadBusy = true;
+    try {
+      const toSend = isImage ? await prepareImage(file, { maxSide: 2000 }) : file;
+      const form = new FormData();
+      form.append('member_id', String(memberId));
+      form.append('title', tmp.title.slice(0, 120));
+      form.append('file', toSend, toSend.name || file.name);
+      const saved = await api.postForm('/api/medical/diets/files', form);
+      reconcile(files, tempIdValue, saved);
+      if (preview) URL.revokeObjectURL(preview);
+    } catch (err) {
+      files = files.filter((f) => f.id !== tempIdValue);
+      if (preview) URL.revokeObjectURL(preview);
+      error = err.message;
+    } finally {
+      uploadBusy = false;
+    }
+  }
+
+  async function removeDietFile(f) {
+    if (!confirm(`¿Eliminar «${f.title || f.original_name}» de los archivos de dieta?`)) return;
+    error = '';
+    const before = files;
+    files = files.filter((x) => x.id !== f.id);
+    try {
+      await api.del(`/api/medical/diet-files/${f.id}`);
+    } catch (err) {
+      files = before;
+      error = err.message;
+    }
+  }
+
+  function fmtSize(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function fmtFileDate(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
 </script>
 
 <div class="dieta" class:embedded>
@@ -238,6 +341,50 @@
         {/if}
       </div>
     </form>
+
+    <section class="card plan-files">
+      <div class="files-head">
+        <h3><Icon name="file" size={15} /> Dieta del bariatra</h3>
+        <button type="button" class="primary" onclick={() => fileInput?.click()} disabled={uploadBusy || !selected}>
+          {uploadBusy ? 'Subiendo…' : 'Subir dieta'}
+        </button>
+      </div>
+      <p class="hint">
+        Sube el PDF o la foto con la dieta que te mandó el bariatra para revisarla rápido cuando la necesites.
+      </p>
+      <input
+        type="file"
+        accept=".pdf,application/pdf,image/*"
+        hidden
+        bind:this={fileInput}
+        onchange={onDietFilePicked}
+      />
+      {#if memberFiles.length}
+        <ul class="plan-list">
+          {#each memberFiles as f (f.id)}
+            <li>
+              <span class="plan-icon">
+                <Icon name={f.mime === 'application/pdf' || f.original_name?.toLowerCase().endsWith('.pdf') ? 'file' : 'images'} size={17} />
+              </span>
+              <span class="plan-info">
+                <strong>{f.title || f.original_name}</strong>
+                <small class="muted">{fmtFileDate(f.created_at)}{#if f.size} · {fmtSize(f.size)}{/if}</small>
+              </span>
+              {#if f.local}
+                <span class="muted small">Subiendo…</span>
+              {:else}
+                <a class="btn-view" href={mediaUrl(f.url)} target="_blank" rel="noopener" title="Abrir dieta">Ver</a>
+                <button type="button" class="ghost danger" onclick={() => removeDietFile(f)} title="Eliminar archivo" aria-label={`Eliminar ${f.title || f.original_name}`}>
+                  <Icon name="trash" size={15} />
+                </button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="empty small">Aún no hay dieta subida para {currentMember.name}.</p>
+      {/if}
+    </section>
 
     {#if currentType}
       <section class="card guide">
@@ -518,6 +665,81 @@
   .notes {
     margin: 0;
     font-size: 0.85rem;
+  }
+
+  .files-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .plan-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .plan-list li {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .plan-icon {
+    display: inline-flex;
+    color: var(--primary);
+    flex-shrink: 0;
+  }
+
+  .plan-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .plan-info strong {
+    font-size: 0.9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .plan-info small {
+    font-size: 0.75rem;
+  }
+
+  .btn-view {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 0.28rem 0.7rem;
+    font-size: 0.8rem;
+    text-decoration: none;
+    flex-shrink: 0;
+  }
+
+  .btn-view:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+
+  .small {
+    font-size: 0.78rem;
+  }
+
+  .plan-files .empty {
+    text-align: left;
+    padding: 0.25rem 0;
   }
 
   .search {

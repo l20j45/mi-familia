@@ -50,9 +50,19 @@ def _migrate() -> None:
                 conn.exec_driver_sql(
                     "ALTER TABLE listitem ADD COLUMN status VARCHAR NOT NULL DEFAULT 'todo'"
                 )
+            if "done_at" not in item_cols:
+                conn.exec_driver_sql("ALTER TABLE listitem ADD COLUMN done_at DATETIME")
+            if "deleted_at" not in item_cols:
+                conn.exec_driver_sql("ALTER TABLE listitem ADD COLUMN deleted_at DATETIME")
+            if "archived_at" not in item_cols:
+                conn.exec_driver_sql("ALTER TABLE listitem ADD COLUMN archived_at DATETIME")
             # los hechos de antes del tablero pasan a 'done'
             conn.exec_driver_sql(
                 "UPDATE listitem SET status = 'done' WHERE done = 1 AND status = 'todo'"
+            )
+            # un hecho antiguo sin fecha de finalización toma la de creación
+            conn.exec_driver_sql(
+                "UPDATE listitem SET done_at = created_at WHERE done = 1 AND done_at IS NULL"
             )
         # tasklist.updated_at en instalaciones viejas: arrancar desde created_at
         tasklist_cols = {
@@ -88,6 +98,10 @@ def _migrate() -> None:
         if setting_cols and "list_reminder_day" not in setting_cols:
             conn.exec_driver_sql(
                 "ALTER TABLE setting ADD COLUMN list_reminder_day VARCHAR NOT NULL DEFAULT ''"
+            )
+        if setting_cols and "list_archive_days" not in setting_cols:
+            conn.exec_driver_sql(
+                "ALTER TABLE setting ADD COLUMN list_archive_days INTEGER NOT NULL DEFAULT 7"
             )
         # home_item: campos detallados por categoría (foto, préstamos, servicio,
         # garantía, ciclo de suscripción…)
