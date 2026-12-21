@@ -221,6 +221,7 @@ AREAS: dict[str, tuple[str, str]] = {
     "salud": ("Citas médicas", "salud"),
     "reminders": ("Vencimientos y recordatorios", "dashboard"),
     "map": ("Ubicación compartida", "map"),
+    "activity": ("Comentarios en el muro", "dashboard"),
 }
 PRESENCE_TTL = 60  # segundos sin latido → ya no cuenta como "viendo la pantalla"
 _PRESENCE: dict[int, tuple[str, float]] = {}

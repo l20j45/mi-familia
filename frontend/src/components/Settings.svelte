@@ -59,6 +59,10 @@ const desktop = isDesktopApp();
  let updateErr = $state('');
  let notifyPrefs = $state([]);
  let notifyErr = $state('');
+ let adminStatus = $state(null);
+ let papraStatus = $state(null);
+ let adminBusy = $state(false);
+ let adminErr = $state('');
 
  onMount(async () => {
   const info = await getNativeAppInfo();
@@ -79,7 +83,55 @@ const desktop = isDesktopApp();
   } catch {
    /* sin preferencias: se muestran todos activos */
   }
+  if (session.member?.is_admin) loadAdminStatus();
  });
+
+ async function loadAdminStatus() {
+  if (adminBusy) return;
+  adminBusy = true;
+  adminErr = '';
+  try {
+   const [statusRes, papraRes] = await Promise.allSettled([
+    api.get('/api/admin/status'),
+    api.get('/api/papra/status'),
+   ]);
+   if (statusRes.status === 'fulfilled') adminStatus = statusRes.value;
+   else adminErr = statusRes.reason?.message ?? String(statusRes.reason);
+   papraStatus = papraRes.status === 'fulfilled' ? papraRes.value : null;
+  } finally {
+   adminBusy = false;
+  }
+ }
+
+ function fmtBytes(value) {
+  const n = Number(value) || 0;
+  if (n < 1024) return `${n} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let x = n;
+  let i = -1;
+  do {
+   x /= 1024;
+   i += 1;
+  } while (x >= 1024 && i < units.length - 1);
+  return `${x.toLocaleString('es-ES', { maximumFractionDigits: x >= 10 ? 0 : 1 })} ${units[i]}`;
+ }
+
+ function fmtUptime(seconds) {
+  const total = Math.max(0, Number(seconds) || 0);
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  if (days) return `${days} d ${hours} h`;
+  if (hours) return `${hours} h ${mins} min`;
+  return `${mins} min`;
+ }
+
+ function backupAgo(minutes) {
+  const m = Math.max(0, Number(minutes) || 0);
+  if (m < 60) return `hace ${m} min`;
+  if (m < 1440) return `hace ${Math.floor(m / 60)} h`;
+  return `hace ${Math.floor(m / 1440)} días`;
+ }
 
  async function toggleAutostart(enabled) {
   if (autostartBusy) return;
@@ -450,6 +502,82 @@ const desktop = isDesktopApp();
  <button class="primary" type="submit"> Copiar enlace de suscripción</button>
  </form>
 
+ {#if session.member?.is_admin}
+ <div class="card">
+ <div class="admin-head">
+ <h3>Estado del servidor</h3>
+ <button type="button" class="ghost" onclick={loadAdminStatus} disabled={adminBusy}>
+  {adminBusy ? 'Actualizando…' : 'Actualizar'}
+ </button>
+ </div>
+ <p class="hint">Solo visible para administradores.</p>
+ {#if adminErr}<p class="error">{adminErr}</p>{/if}
+ {#if adminStatus}
+ <dl class="status-list">
+  <div class="status-row">
+   <dt>Versión</dt>
+   <dd>
+    Mi Familia {adminStatus.version}
+    {#if adminStatus.android_update?.versionName}
+     <span class="sub">Android publicada: {adminStatus.android_update.versionName} ({adminStatus.android_update.versionCode})</span>
+    {/if}
+   </dd>
+  </div>
+  <div class="status-row">
+   <dt>Disco</dt>
+   <dd>
+    {fmtBytes(adminStatus.disk.free)} libres de {fmtBytes(adminStatus.disk.total)} ({adminStatus.disk.percent}% usado)
+   </dd>
+  </div>
+  <div class="status-row">
+   <dt>Datos</dt>
+   <dd>
+    {fmtBytes(adminStatus.data.total)}
+    <span class="sub">
+     Base de datos {fmtBytes(adminStatus.data.database)} · Media {fmtBytes(adminStatus.data.media)} · Archivos {fmtBytes(adminStatus.data.files)}{#if adminStatus.data.whisper > 0} · Whisper {fmtBytes(adminStatus.data.whisper)}{/if}
+    </span>
+   </dd>
+  </div>
+  <div class="status-row">
+   <dt>Última copia</dt>
+   <dd>
+    {#if adminStatus.backup}
+     {new Date(adminStatus.backup.modified_at).toLocaleString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} · {backupAgo(adminStatus.backup.minutes_ago)}
+     <span class="sub">{adminStatus.backup.name} · {fmtBytes(adminStatus.backup.bytes)}</span>
+    {:else if adminStatus.backup_configured}
+     Sin copias en la carpeta
+    {:else}
+     No configurada
+     <span class="sub">Monta tu carpeta de copias en BACKUPS_DIR para verla aquí</span>
+    {/if}
+   </dd>
+  </div>
+  <div class="status-row">
+   <dt>Papra</dt>
+   <dd>
+    {#if papraStatus?.connected}
+     Conectada
+     <span class="sub">{papraStatus.url}</span>
+    {:else}
+     {papraStatus?.error ? `Sin conexión (${papraStatus.error})` : 'No configurada'}
+    {/if}
+   </dd>
+  </div>
+  <div class="status-row">
+   <dt>Familia</dt>
+   <dd>
+    {adminStatus.members} {adminStatus.members === 1 ? 'miembro' : 'miembros'} · {adminStatus.push.web} push web · {adminStatus.push.android} push Android
+   </dd>
+  </div>
+  <div class="status-row">
+   <dt>Activo</dt>
+   <dd>desde hace {fmtUptime(adminStatus.uptime_seconds)}</dd>
+  </div>
+ </dl>
+ {/if}
+ </div>
+ {/if}
+
  {#if native || desktop}
  <div class="card">
  <h3>Servidor</h3>
@@ -628,6 +756,52 @@ const desktop = isDesktopApp();
  width: auto;
  margin: 0;
  flex-shrink: 0;
+ }
+
+.admin-head {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 0.5rem;
+ }
+
+.admin-head h3 {
+ margin: 0;
+ }
+
+.admin-head button {
+ font-size: 0.78rem;
+ padding: 0.25rem 0.6rem;
+ }
+
+.status-list {
+ display: flex;
+ flex-direction: column;
+ gap: 0.45rem;
+ margin: 0;
+ }
+
+.status-row {
+ display: grid;
+ grid-template-columns: 6.2rem minmax(0, 1fr);
+ gap: 0.5rem;
+ font-size: 0.85rem;
+ align-items: baseline;
+ }
+
+.status-row dt {
+ color: var(--muted);
+ }
+
+.status-row dd {
+ margin: 0;
+ overflow-wrap: anywhere;
+ }
+
+.status-row .sub {
+ display: block;
+ color: var(--muted);
+ font-size: 0.78rem;
  }
 
 .hint {

@@ -21,7 +21,8 @@ games and a live family map — all in one app, with no third-party cloud.
 
 - **Dashboard ("Muro")**: family activity feed with type filters and text search
   (accent-insensitive, also matches comments), configurable widgets, quick
-  posts with photos, and a Spanish voice/text assistant that understands
+  posts with photos, push notification to the author when someone comments on
+  their post, and a Spanish voice/text assistant that understands
   expenses, list items, tasks, events (with natural dates and recurrence),
   medical appointments, medical records, debts and pantry items.
 - **Calendar**: shared events with per-member colours, recurrences, birthdays,
@@ -59,7 +60,9 @@ games and a live family map — all in one app, with no third-party cloud.
   view with avatar, place name (reverse geocoding) and the time it was sent.
 - **Family & settings**: admin-managed members and registration switch, profile
   photo, dark theme, push notifications, server address (native apps), global
-  search (including Papra full-text search) and Android app updates.
+  search (including Papra full-text search), Android app updates and an admin
+  **server status card** (version, disk, data usage, last backup, Papra, members
+  and push devices).
 - **Resilient mobile UX**: optimistic updates everywhere, offline queue for
   writes (replayed when back online), "new version available" banner, Android
   back button handling, safe areas and bottom navigation.
@@ -127,6 +130,7 @@ All configuration is done through environment variables in `.env` next to
 | `BGG_API_TOKEN` | No | BoardGameGeek application token for game search. Without it, games can be added manually or imported from a BGG CSV export. |
 | `FIREBASE_SERVICE_ACCOUNT` | No | Path (inside the container) to a Firebase service-account JSON, e.g. `/app/data/firebase-service-account.json`, for Android push via FCM. |
 | `WHISPER_MODEL` | No | faster-whisper model for voice dictation (`tiny`, `base`, `small`…). Default `base`; downloaded lazily to `/app/data/whisper` on first use. |
+| `BACKUPS_DIR` | No | Host folder mounted read-only at `/backups` (default `./backups`). The admin card in Ajustes shows the newest backup file found there. |
 
 Never commit `.env`, `backend/data/` or any key. For local backend development
 you can also create `backend/.env` and start uvicorn with `--env-file .env`.

@@ -96,3 +96,57 @@ def test_activity_event_has_member_id(client, admin):
     assert entry is not None
     assert entry["member_id"] == 1
     assert entry["comments"] == []
+
+
+def test_comment_notifies_activity_owner(client, admin, member, monkeypatch):
+    from app.routers import activity as activity_router
+
+    calls = []
+    monkeypatch.setattr(
+        activity_router.push_utils,
+        "notify",
+        lambda ids, title, body, area=None: calls.append((ids, title, body, area)),
+    )
+    lst = client.post(
+        "/api/lists", headers=member["headers"], json={"name": "Mía", "kind": "todo"}
+    ).json()
+    item = client.post(
+        f"/api/lists/{lst['id']}/items",
+        headers=member["headers"],
+        json={"text": "Lavar los platos"},
+    ).json()
+    key = f"listitem-{item['id']}"
+
+    # Admin comenta la publicación de María: aviso para María
+    r = client.post(
+        f"/api/activity/{key}/comments", headers=admin, json={"text": "Yo ayudo"}
+    )
+    assert r.status_code == 200, r.text
+    assert len(calls) == 1
+    ids, title, body, area = calls[0]
+    assert ids == [member["id"]]
+    assert area == "activity"
+    assert "Admin" in body and "Yo ayudo" in body
+
+    # María se comenta a sí misma: no se avisa
+    calls.clear()
+    r = client.post(
+        f"/api/activity/{key}/comments", headers=member["headers"], json={"text": "Gracias"}
+    )
+    assert r.status_code == 200
+    assert calls == []
+
+    # Actividad inexistente: no revienta ni avisa
+    calls.clear()
+    r = client.post(
+        "/api/activity/photo-999999/comments", headers=admin, json={"text": "Hola"}
+    )
+    assert r.status_code == 200
+    assert calls == []
+
+
+def test_activity_area_in_push_prefs(client, member):
+    areas = {
+        a["key"] for a in client.get("/api/push/prefs", headers=member["headers"]).json()["areas"]
+    }
+    assert "activity" in areas

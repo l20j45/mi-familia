@@ -21,10 +21,11 @@ nube de terceros.
 ## Funciones
 
 - **Muro**: actividad de la familia con filtros por tipo y buscador (sin
-  distinguir mayúsculas ni tildes, también busca en comentarios), widgets
-  configurables, publicaciones rápidas con foto y asistente de voz/texto en
-  español que entiende gastos, ítems de lista, tareas, eventos (fechas naturales
-  y recurrencias), citas médicas, expediente médico, deudas y despensa.
+  distinguir mayúsculas ni tildes, también busca en comentarios), aviso push al
+  autor cuando alguien comenta su publicación, widgets configurables,
+  publicaciones rápidas con foto y asistente de voz/texto en español que
+  entiende gastos, ítems de lista, tareas, eventos (fechas naturales y
+  recurrencias), citas médicas, expediente médico, deudas y despensa.
 - **Calendario**: eventos compartidos con color por miembro, recurrencias,
   cumpleaños y un **horario** semanal con semanas A/B.
 - **Listas**: categorías personalizables (compra, tareas…), orden manual,
@@ -62,8 +63,10 @@ nube de terceros.
   inversa) y la hora en que se envió.
 - **Familia y ajustes**: gestión de miembros por el admin con interruptor de
   inscripciones, foto de perfil, tema oscuro, notificaciones push, dirección del
-  servidor (apps nativas), buscador global (incluye búsqueda en Papra) y
-  actualizaciones de la app Android.
+  servidor (apps nativas), buscador global (incluye búsqueda en Papra),
+  actualizaciones de la app Android y una **tarjeta de estado del servidor** para
+  el admin (versión, disco, uso de datos, última copia, Papra, miembros y
+  dispositivos push).
 - **Móvil resistente**: actualizaciones optimistas en toda la app, cola offline
   para las escrituras (se reenvían al volver la red), aviso de "versión nueva",
   botón atrás de Android, áreas seguras y barra inferior.
@@ -132,6 +135,7 @@ Todo se configura con variables de entorno en el `.env` junto a
 | `BGG_API_TOKEN` | No | Token de aplicación de BoardGameGeek para buscar juegos. Sin él se pueden añadir a mano o importar el CSV de tu colección de BGG. |
 | `FIREBASE_SERVICE_ACCOUNT` | No | Ruta (dentro del contenedor) al JSON de cuenta de servicio de Firebase, p. ej. `/app/data/firebase-service-account.json`, para push Android por FCM. |
 | `WHISPER_MODEL` | No | Modelo de faster-whisper para dictar (`tiny`, `base`, `small`…). Por defecto `base`; se descarga en `/app/data/whisper` la primera vez que se usa. |
+| `BACKUPS_DIR` | No | Carpeta del host montada en lectura en `/backups` (por defecto `./backups`). La tarjeta de administración de Ajustes muestra la copia más reciente que encuentre ahí. |
 
 Nunca subas `.env`, `backend/data/` ni ninguna clave. En desarrollo local
 también puedes crear `backend/.env` y arrancar uvicorn con `--env-file .env`.

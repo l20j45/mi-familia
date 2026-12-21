@@ -4,7 +4,11 @@ services:
     restart: unless-stopped
     volumes:
       - backend-data:/app/data
+      # Carpeta de copias del host (solo lectura) para mostrar la última copia en Ajustes.
+      # Host backup folder (read-only) so the admin card can show the last backup.
+      - ${BACKUPS_DIR:-./backups}:/backups:ro
     environment:
+      - BACKUP_DIR=/backups
       # Generate your own: python -c "import secrets; print(secrets.token_hex(32))"
       # Set it in the .env file next to this compose file (see .env.example).
       - SECRET_KEY=${SECRET_KEY:?SECRET_KEY is missing - copy .env.example to .env and set it}

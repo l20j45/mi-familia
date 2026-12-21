@@ -1337,15 +1337,14 @@
  display: grid;
  grid-template-columns: 1fr;
  gap: 1rem;
- max-width: 1000px;
- margin: 0 auto;
+ max-width: 100%;
  }
 
  /* En móvil los widgets se apilan debajo del muro, a ancho completo */
 
  @media (min-width: 900px) {
 .dash {
- grid-template-columns: 1fr 300px;
+ grid-template-columns: minmax(0, 1fr) 320px;
  align-items: start;
  }
 .side {
@@ -2142,6 +2141,14 @@
  overflow-x: auto;
  padding-bottom: 0.1rem;
  scrollbar-width: none;
+ }
+
+ @media (min-width: 640px) {
+ .feed-chips {
+ flex-wrap: wrap;
+ overflow: visible;
+ padding-bottom: 0;
+ }
  }
 
  .feed-chips::-webkit-scrollbar {

@@ -25,5 +25,8 @@ Thumbs.db
 # Logs locales
 dev-log.txt
 
+# Copias locales montadas por docker compose (BACKUPS_DIR por defecto)
+/backups/
+
 # Configuración MCP local de cada equipo (Graphicle)
 .mcp.json

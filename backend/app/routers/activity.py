@@ -22,6 +22,7 @@ from app.models import (
     TaskList,
     full_name,
 )
+from app.routers import push as push_utils
 from app.ws import manager
 
 router = APIRouter(prefix="/api/activity", tags=["activity"])
@@ -46,6 +47,56 @@ def _fields(member: Member | None) -> dict:
 
 def _member_fields(session: SessionDep, member_id: int) -> dict:
     return _fields(_member(session, member_id))
+
+
+def _activity_owner_id(key: str, session: SessionDep) -> int | None:
+    """Miembro dueño de la actividad referida por `key` (para avisar de comentarios)."""
+    def ident(raw: str) -> int | None:
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            return None
+
+    if key.startswith("location-"):
+        return ident(key[len("location-"):])
+    if key.startswith("listitem-done-"):
+        item = session.get(ListItem, ident(key[len("listitem-done-"):]))
+        return (item.member_id or item.created_by) if item else None
+    kind, _, raw = key.partition("-")
+    value = ident(raw)
+    if value is None:
+        return None
+    if kind == "photo":
+        row = session.get(Photo, value)
+        return row.member_id if row else None
+    if kind == "event":
+        row = session.get(Event, value)
+        return (row.created_by or row.member_id) if row else None
+    if kind == "expense":
+        row = session.get(Expense, value)
+        return (row.created_by or row.member_id) if row else None
+    if kind == "debt":
+        row = session.get(Debt, value)
+        return row.created_by if row else None
+    if kind == "debtpayment":
+        row = session.get(DebtPayment, value)
+        return row.created_by if row else None
+    if kind == "list":
+        row = session.get(TaskList, value)
+        return row.created_by if row else None
+    if kind == "listitem":
+        row = session.get(ListItem, value)
+        return (row.created_by or row.member_id) if row else None
+    if kind == "recipe":
+        row = session.get(Recipe, value)
+        return row.created_by if row else None
+    if kind == "pantry":
+        row = session.get(PantryItem, value)
+        return row.member_id if row else None
+    if kind == "schedule":
+        row = session.get(ScheduleEntry, value)
+        return (row.created_by or row.member_id) if row else None
+    return None
 
 
 def _iso(value: datetime | None) -> str:
@@ -349,6 +400,19 @@ async def add_comment(
         "created_at": _iso(comment.created_at),
     }
     await manager.broadcast("activity.comment", {"action": "created", "comment": data})
+    # Aviso al dueño de la publicación (si comenta otra persona)
+    owner_id = _activity_owner_id(key, session)
+    if owner_id and owner_id != member.id:
+        snippet = text if len(text) <= 140 else f"{text[:139]}…"
+        try:
+            push_utils.notify(
+                [owner_id],
+                "Comentario en el muro",
+                f"{full_name(member)} comentó: {snippet}",
+                area="activity",
+            )
+        except Exception:
+            pass
     return data
 
 

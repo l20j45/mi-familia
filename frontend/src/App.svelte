@@ -765,7 +765,7 @@
  </aside>
 
  <main>
- <div class="page">
+ <div class="page" class:wide={view === 'dashboard'}>
  {#key refreshKey}
  {#if view === 'dashboard'}
  <Dashboard {events} {members} {lists} goto={switchView} />
@@ -1404,6 +1404,11 @@ nav.compact :global(svg) {
  margin: 0 auto;
  }
 
+/* El muro aprovecha pantallas anchas: muro + widgets con más respiro */
+.page.wide {
+ max-width: 1520px;
+ }
+
  /* Móvil: el menú es un drawer; el contenido ocupa todo el ancho */
  .menu-toggle {
  display: none;
@@ -1598,7 +1603,8 @@ nav.compact :global(svg) {
  bottom: calc(4.9rem + env(safe-area-inset-bottom));
  }
 
- .page {
+ .page,
+ .page.wide {
  max-width: 100%;
  }
  }
