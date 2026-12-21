@@ -11,6 +11,7 @@ from sqlmodel import select
 
 from app.database import DATA_DIR
 from app.deps import CurrentMember, SessionDep
+from app.diet import DIET_KEYS, diet_catalog, diet_info, INGREDIENT_LABELS, suggest as diet_suggest
 from app.media import media_url
 from app.models import (
     Appointment,
@@ -19,10 +20,13 @@ from app.models import (
     FollowUp,
     FollowUpPhoto,
     Member,
+    MedicalDiet,
     MedicalEntry,
     MedicalStudy,
     MedicalVital,
+    Recipe,
     full_name,
+    utcnow,
 )
 from app.routers import papra as papra_proxy
 from app.security import decode_token
@@ -178,6 +182,31 @@ class VitalInput(BaseModel):
         if v not in VITAL_KINDS:
             raise ValueError("Tipo de medición inválido")
         return v
+
+
+class DietInput(BaseModel):
+    diet_type: str = "omnivora"
+    notes: str = ""
+
+    @field_validator("diet_type")
+    @classmethod
+    def valid_diet(cls, v: str) -> str:
+        if v not in DIET_KEYS:
+            raise ValueError("Tipo de dieta inválido")
+        return v
+
+
+def _serialize_diet(diet: MedicalDiet) -> dict:
+    info = diet_info(diet.diet_type)
+    return {
+        "id": diet.id,
+        "member_id": diet.member_id,
+        "diet_type": info["key"],
+        "diet_label": info["label"],
+        "notes": diet.notes,
+        "updated_by": diet.updated_by,
+        "updated_at": diet.updated_at.isoformat() if diet.updated_at else None,
+    }
 
 
 def _can_see(obj, member: Member) -> bool:
@@ -754,11 +783,75 @@ async def delete_vital(
     return {"ok": True}
 
 
+# ---------- Dieta ----------
+@router.get("/diets")
+def list_diets(session: SessionDep, _: CurrentMember) -> dict:
+    """Dietas guardadas de cada miembro y catálogo de tipos e ingredientes."""
+    rows = session.exec(select(MedicalDiet)).all()
+    return {
+        "diets": [_serialize_diet(d) for d in rows],
+        "types": diet_catalog(),
+        "ingredients": INGREDIENT_LABELS,
+    }
+
+
+@router.get("/diets/suggestions")
+def diet_suggestions(
+    session: SessionDep,
+    _: CurrentMember,
+    ingredient: str = Query(..., max_length=80),
+    member_id: int | None = None,
+) -> dict:
+    """Ideas y recetas compatibles con la dieta del miembro para un ingrediente."""
+    diet_type = "omnivora"
+    if member_id is not None:
+        diet = session.exec(
+            select(MedicalDiet).where(MedicalDiet.member_id == member_id)
+        ).first()
+        if diet:
+            diet_type = diet.diet_type
+    recipes = [
+        {"id": r.id, "title": r.title, "ingredients": r.ingredients}
+        for r in session.exec(select(Recipe).order_by(Recipe.title)).all()
+    ]
+    return diet_suggest(ingredient, diet_type, recipes)
+
+
+@router.put("/diets/{member_id}")
+async def save_diet(
+    member_id: int, body: DietInput, session: SessionDep, member: CurrentMember
+) -> dict:
+    if session.get(Member, member_id) is None:
+        raise HTTPException(status_code=404, detail="Miembro no encontrado")
+    diet = session.exec(
+        select(MedicalDiet).where(MedicalDiet.member_id == member_id)
+    ).first()
+    if diet is None:
+        diet = MedicalDiet(
+            member_id=member_id,
+            diet_type=body.diet_type,
+            notes=body.notes.strip()[:500],
+            updated_by=member.id,
+        )
+    else:
+        diet.diet_type = body.diet_type
+        diet.notes = body.notes.strip()[:500]
+        diet.updated_by = member.id
+        diet.updated_at = utcnow()
+    session.add(diet)
+    session.commit()
+    session.refresh(diet)
+    data = _serialize_diet(diet)
+    await manager.broadcast("medical.diet", data)
+    return data
+
+
 @router.get("/overview")
 def overview(session: SessionDep, member: CurrentMember) -> dict:
     """Resumen del expediente por miembro: entradas, medicación activa,
     próxima cita, estudios y última medición de cada signo vital."""
     members = session.exec(select(Member).order_by(Member.name)).all()
+    diets = {d.member_id: d for d in session.exec(select(MedicalDiet)).all()}
     today = date.today()
     out = []
     for m in members:
@@ -817,6 +910,7 @@ def overview(session: SessionDep, member: CurrentMember) -> dict:
             "latest_vitals": latest_vitals,
             "studies": len(studies),
             "last_study": _serialize_study(studies[0], session) if studies else None,
+            "diet": _serialize_diet(diets[m.id]) if m.id in diets else None,
         })
     return {"members": out, "vital_kinds": VITAL_KINDS, "study_kinds": STUDY_KINDS}
 

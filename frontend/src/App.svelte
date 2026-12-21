@@ -5,7 +5,7 @@
  Contact, Users, Monitor, Settings as SettingsIcon, ChevronsLeft, ChevronsRight, ChevronRight, Search as SearchIcon, LogOut, CalendarClock, Map, Menu, X, WifiOff,
  Minimize2, Maximize2,
  Car, Plug, CreditCard, ShieldCheck, PawPrint, BookOpen, ClipboardList, CircleHelp,
- ShoppingCart, ListTodo, Tag, Dices, NotebookPen, BriefcaseMedical,
+ ShoppingCart, ListTodo, Tag, Dices, NotebookPen, BriefcaseMedical, Salad,
  } from 'lucide-svelte';
  import { api, session, settings, loadSettings, clearSession, updateSessionMember } from './lib/api.svelte.js';
  import { connectWS, disconnectWS, on, onReconnect } from './lib/realtime.js';
@@ -182,6 +182,7 @@ let errorToastTimer = null;
  { tab: 'appointments', icon: CalendarDays, label: 'Citas médicas' },
  { tab: 'records', icon: ClipboardList, label: 'Expediente' },
  { tab: 'followups', icon: NotebookPen, label: 'Seguimientos' },
+ { tab: 'diet', icon: Salad, label: 'Dieta' },
  ];
 
  // Categorías de listas dinámicas: Compras/Tareas + las que el usuario cree

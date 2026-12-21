@@ -8,7 +8,7 @@ import {
   HandCoins, FolderOpen, Contact, Monitor, Settings, UtensilsCrossed,
   BookOpen, CircleDot, Sun, Moon, Bell, Smartphone, Palette, Globe, Lock,
   Download, Camera, Check, Clock, TrendingUp, TrendingDown, MoonStar, X, Pencil, Trash2, Plus, Send, Search, LogOut, Dices,
-  Bandage, BriefcaseMedical, NotebookPen,
+  Bandage, BriefcaseMedical, NotebookPen, Salad, Leaf,
 } from 'lucide-svelte';
 
 export const ICONS = {
@@ -23,6 +23,9 @@ export const ICONS = {
   snowflake: Snowflake,
   wrench: Wrench,
   // salud
+  salad: Salad,
+  leaf: Leaf,
+  'utensils-crossed': UtensilsCrossed,
   scale: Scale,
   ruler: Ruler,
   droplet: Droplet,

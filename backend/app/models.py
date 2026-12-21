@@ -286,6 +286,17 @@ class MedicalStudy(SQLModel, table=True):
 
 
 
+class MedicalDiet(SQLModel, table=True):
+    """Dieta elegida para un miembro: tipo (catálogo) y notas/restricciones."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    member_id: int = Field(foreign_key="member.id", index=True, unique=True)
+    diet_type: str = "omnivora"
+    notes: str = ""
+    updated_by: int = Field(foreign_key="member.id")
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
 class FollowUp(SQLModel, table=True):
     """Seguimiento médico: consulta, receta, tratamiento o control."""
 
