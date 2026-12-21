@@ -19,7 +19,8 @@ games and a live family map — all in one app, with no third-party cloud.
 
 ## Features
 
-- **Dashboard ("Muro")**: family activity feed with configurable widgets, quick
+- **Dashboard ("Muro")**: family activity feed with type filters and text search
+  (accent-insensitive, also matches comments), configurable widgets, quick
   posts with photos, and a Spanish voice/text assistant that understands
   expenses, list items, tasks, events (with natural dates and recurrence),
   medical appointments, medical records, debts and pantry items.
@@ -214,7 +215,9 @@ pnpm desktop:build:win  # Windows NSIS installer (x64) only
 ```
 
 Like the Android app, it asks for the server address on first launch and you
-can change it later in Ajustes → Servidor.
+can change it later in Ajustes → Servidor. **Ajustes → Inicio automático** has a
+toggle to open Mi Familia when you sign in; the executable is named
+`MiFamilia.exe` so it is easy to spot in Task Manager and the Startup tab.
 
 ## Development
 

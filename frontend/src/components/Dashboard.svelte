@@ -9,7 +9,7 @@
  import { isNativeApp } from '../lib/server.js';
  import { onDestroy } from 'svelte';
  import {
-  Mic, Square, Loader2, MapPin, MessageSquare, Send, Trash2, CalendarPlus, Dices,
+  Mic, Square, Loader2, MapPin, MessageSquare, Send, Trash2, CalendarPlus, Dices, Search, X,
  } from 'lucide-svelte';
   import Icon from './Icon.svelte';
  import EventModal from './EventModal.svelte';
@@ -71,10 +71,88 @@
  let calendarToast = $state('');
  let calendarTimer = null;
  let resultTimer = null;
+ let filterTimer = null;
+
+ // ---------- filtros y búsqueda del muro ----------
+ const FEED_FILTERS = [
+ { id: 'all', label: 'Todo', types: null },
+ { id: 'photo', label: 'Fotos', types: ['photo'] },
+ { id: 'event', label: 'Eventos', types: ['event'] },
+ { id: 'expense', label: 'Gastos', types: ['expense'] },
+ { id: 'debt', label: 'Deudas', types: ['debt', 'debt_payment'] },
+ { id: 'list', label: 'Listas', types: ['list_item', 'list_created'] },
+ { id: 'recipe', label: 'Recetas', types: ['recipe'] },
+ { id: 'pantry', label: 'Despensa', types: ['pantry'] },
+ { id: 'schedule', label: 'Horario', types: ['schedule'] },
+ { id: 'location', label: 'Ubicación', types: ['location'] },
+ ];
+ let feedFilter = $state('all');
+ let feedSearch = $state('');
+ let loadedLimit = 40;
+
+ const normalizeText = (value) =>
+ String(value ?? '')
+ .toLowerCase()
+ .normalize('NFD')
+ .replace(/[\u0300-\u036f]/g, '');
+
+ function feedItemText(item) {
+ const action =
+ item.type === 'list_item' ? (item.action === 'done' ? 'hecho' : 'añadido') : '';
+ return normalizeText(
+ [
+ item.member_name,
+ item.title,
+ item.text,
+ item.caption,
+ item.label,
+ item.list_name,
+ item.name,
+ item.location,
+ item.category,
+ item.debtor_name,
+ item.lender_name,
+ action,
+ ...(item.comments ?? []).map((c) => c.text),
+ ]
+ .filter(Boolean)
+ .join(' ')
+ );
+ }
+
+ const feedFiltered = $derived.by(() => {
+ const def = FEED_FILTERS.find((f) => f.id === feedFilter) ?? FEED_FILTERS[0];
+ const term = normalizeText(feedSearch.trim());
+ return feed.filter((item) => {
+ if (def.types && !def.types.includes(item.type)) return false;
+ if (term && !feedItemText(item).includes(term)) return false;
+ return true;
+ });
+ });
+
+ const feedIsFiltered = $derived(feedFilter !== 'all' || !!feedSearch.trim());
+
+ function clearFeedFilters() {
+ feedFilter = 'all';
+ feedSearch = '';
+ }
+
+ // Al buscar o filtrar se piden más publicaciones para encontrar también las antiguas.
+ $effect(() => {
+ const want = feedFilter !== 'all' || feedSearch.trim() ? 200 : 40;
+ if (want === loadedLimit) return;
+ clearTimeout(filterTimer);
+ filterTimer = setTimeout(() => {
+ if (want === loadedLimit) return;
+ loadFeed(want);
+ }, want > loadedLimit ? 250 : 0);
+ return () => clearTimeout(filterTimer);
+ });
 
  onDestroy(() => {
  clearTimeout(calendarTimer);
  clearTimeout(resultTimer);
+ clearTimeout(filterTimer);
  });
 
  function flashResult(message) {
@@ -137,9 +215,10 @@
  }
  }
 
- async function loadFeed() {
+ async function loadFeed(limit = loadedLimit) {
+ loadedLimit = limit;
  try {
- const data = await api.get('/api/activity?limit=40');
+ const data = await api.get(`/api/activity?limit=${limit}`);
  feed = data.filter((item) => item.type !== 'message');
  } catch { /* 401 handled globally */ }
  }
@@ -683,14 +762,66 @@
  </p>
  {/if}
 
+ <!-- Filtros y búsqueda del muro -->
+ <div class="feed-tools">
+ <div class="feed-search">
+ <Search size={16} strokeWidth={1.5} />
+ <input
+ type="search"
+ placeholder="Buscar en el muro…"
+ aria-label="Buscar en el muro"
+ bind:value={feedSearch}
+ />
+ {#if feedSearch}
+ <button
+ type="button"
+ class="ghost clear-search"
+ onclick={() => (feedSearch = '')}
+ aria-label="Borrar búsqueda"
+ title="Borrar búsqueda"
+ >
+ <X size={15} strokeWidth={1.5} />
+ </button>
+ {/if}
+ </div>
+ <div class="feed-chips" role="group" aria-label="Filtrar publicaciones por tipo">
+ {#each FEED_FILTERS as f (f.id)}
+ <button
+ type="button"
+ class="feed-chip"
+ class:active={feedFilter === f.id}
+ aria-pressed={feedFilter === f.id}
+ onclick={() => (feedFilter = f.id)}
+ >
+ {f.label}
+ </button>
+ {/each}
+ </div>
+ {#if feedIsFiltered}
+ <div class="feed-meta">
+ <span>
+ {feedFiltered.length} {feedFiltered.length === 1 ? 'publicación' : 'publicaciones'} de {feed.length}
+ </span>
+ <button type="button" class="link" onclick={clearFeedFilters}>Quitar filtros</button>
+ </div>
+ {/if}
+ </div>
+
  <!-- Feed -->
  {#if feed.length === 0}
  <div class="card center">
  <p>Tu familia aún no ha publicado nada.</p>
  </div>
+ {:else if feedFiltered.length === 0}
+ <div class="card center">
+ <p>
+ No hay publicaciones que coincidan con {feedSearch.trim() ? 'tu búsqueda' : 'este filtro'}.
+ </p>
+ <button type="button" class="ghost" onclick={clearFeedFilters}>Quitar filtros</button>
+ </div>
  {/if}
 
- {#each feed as item (item.id)}
+ {#each feedFiltered as item (item.id)}
  <article class="card post">
  <div class="head">
  <span class="avatar" style={item.member_avatar ? '': `background:${item.member_color}`}>
@@ -1956,5 +2087,106 @@
  height: 40px;
  padding: 0;
  }
+ }
+
+ .feed-tools {
+ display: flex;
+ flex-direction: column;
+ gap: 0.5rem;
+ }
+
+ .feed-search {
+ display: flex;
+ align-items: center;
+ gap: 0.5rem;
+ background: var(--surface);
+ border: 1px solid var(--border);
+ border-radius: 12px;
+ padding: 0 0.65rem;
+ color: var(--muted);
+ }
+
+ .feed-search:focus-within {
+ border-color: var(--primary);
+ }
+
+ .feed-search input {
+ flex: 1;
+ min-width: 0;
+ background: transparent;
+ border: none;
+ padding: 0.55rem 0;
+ outline: none;
+ box-shadow: none;
+ color: var(--text);
+ }
+
+ .feed-search input::-webkit-search-cancel-button {
+ display: none;
+ }
+
+ .clear-search {
+ padding: 0.25rem;
+ min-width: 0;
+ min-height: 0;
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ border: none;
+ color: var(--muted);
+ }
+
+ .feed-chips {
+ display: flex;
+ gap: 0.35rem;
+ overflow-x: auto;
+ padding-bottom: 0.1rem;
+ scrollbar-width: none;
+ }
+
+ .feed-chips::-webkit-scrollbar {
+ display: none;
+ }
+
+ .feed-chip {
+ flex: 0 0 auto;
+ white-space: nowrap;
+ border: 1px solid var(--border);
+ background: var(--surface);
+ color: var(--muted);
+ border-radius: 999px;
+ padding: 0.3rem 0.7rem;
+ font-size: 0.82rem;
+ line-height: 1.2;
+ min-height: 32px;
+ }
+
+ .feed-chip:hover {
+ color: var(--text);
+ background: var(--surface-2);
+ }
+
+ .feed-chip.active {
+ border-color: var(--primary);
+ background: var(--primary-soft);
+ color: var(--text);
+ font-weight: 500;
+ }
+
+ .feed-meta {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 0.5rem;
+ font-size: 0.8rem;
+ color: var(--muted);
+ }
+
+ .feed-meta .link {
+ background: none;
+ border: none;
+ color: var(--primary);
+ padding: 0;
+ font-size: 0.8rem;
  }
 </style>

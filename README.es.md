@@ -20,10 +20,11 @@ nube de terceros.
 
 ## Funciones
 
-- **Muro**: actividad de la familia con widgets configurables, publicaciones
-  rápidas con foto y asistente de voz/texto en español que entiende gastos,
-  ítems de lista, tareas, eventos (fechas naturales y recurrencias), citas
-  médicas, expediente médico, deudas y despensa.
+- **Muro**: actividad de la familia con filtros por tipo y buscador (sin
+  distinguir mayúsculas ni tildes, también busca en comentarios), widgets
+  configurables, publicaciones rápidas con foto y asistente de voz/texto en
+  español que entiende gastos, ítems de lista, tareas, eventos (fechas naturales
+  y recurrencias), citas médicas, expediente médico, deudas y despensa.
 - **Calendario**: eventos compartidos con color por miembro, recurrencias,
   cumpleaños y un **horario** semanal con semanas A/B.
 - **Listas**: categorías personalizables (compra, tareas…), orden manual,
@@ -220,7 +221,10 @@ pnpm desktop:build:win  # solo instalador NSIS de Windows (x64)
 ```
 
 Igual que la app Android, pide la dirección del servidor al abrirse y puedes
-cambiarla después en Ajustes → Servidor.
+cambiarla después en Ajustes → Servidor. **Ajustes → Inicio automático** tiene
+un interruptor para abrir Mi Familia al iniciar sesión; el ejecutable se llama
+`MiFamilia.exe`, fácil de reconocer en el Administrador de tareas y en la
+pestaña Inicio.
 
 ## Desarrollo
 

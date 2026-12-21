@@ -4,6 +4,11 @@
  import { on } from '../lib/realtime.js';
  import { isNativeApp, isDesktopApp, getServerBase } from '../lib/server.js';
  import {
+  enable as enableAutostart,
+  disable as disableAutostart,
+  isEnabled as isAutostartEnabled,
+ } from '@tauri-apps/plugin-autostart';
+ import {
   enableFirebasePush,
   enableSelfHostedPush,
   disableNativePush,
@@ -37,6 +42,9 @@
  let pushBusy = $state(false);
  const native = isNativeApp();
 const desktop = isDesktopApp();
+ let autostartOn = $state(false);
+ let autostartBusy = $state(false);
+ let autostartErr = $state('');
  let serverLabel = $state(getServerBase() || (typeof location !== 'undefined' ? location.origin : ''));
  let pushMode = $state(getNativePushMode());
  let nativePushBusy = $state(false);
@@ -58,6 +66,13 @@ const desktop = isDesktopApp();
    appVersion = info.version;
    appBuild = info.build;
   }
+  if (desktop) {
+   try {
+    autostartOn = await isAutostartEnabled();
+   } catch (err) {
+    autostartErr = err?.message ?? String(err);
+   }
+  }
   try {
    const data = await api.get('/api/push/prefs');
    notifyPrefs = data.areas ?? [];
@@ -65,6 +80,23 @@ const desktop = isDesktopApp();
    /* sin preferencias: se muestran todos activos */
   }
  });
+
+ async function toggleAutostart(enabled) {
+  if (autostartBusy) return;
+  autostartBusy = true;
+  autostartErr = '';
+  const before = autostartOn;
+  autostartOn = enabled;
+  try {
+   if (enabled) await enableAutostart();
+   else await disableAutostart();
+  } catch (err) {
+   autostartOn = before;
+   autostartErr = `No se pudo cambiar el inicio automático: ${err?.message ?? String(err)}`;
+  } finally {
+   autostartBusy = false;
+  }
+ }
 
  async function togglePref(area, enabled) {
   const before = notifyPrefs;
@@ -427,6 +459,26 @@ const desktop = isDesktopApp();
  </div>
 {/if}
 
+ {#if desktop}
+ <div class="card">
+ <h3>Inicio automático</h3>
+ <label class="auto-row">
+ <input
+ type="checkbox"
+ checked={autostartOn}
+ disabled={autostartBusy}
+ onchange={(e) => toggleAutostart(e.currentTarget.checked)}
+ />
+ Abrir Mi Familia al iniciar el equipo
+ </label>
+ <p class="hint">
+ La app se abre sola al entrar en tu sesión. Puedes activarlo o desactivarlo
+ cuando quieras desde aquí.
+ </p>
+ {#if autostartErr}<p class="error">{autostartErr}</p>{/if}
+ </div>
+ {/if}
+
  {#if native}
  <div class="card">
  <h3>Actualizaciones</h3>
@@ -562,6 +614,20 @@ const desktop = isDesktopApp();
  gap: 0.35rem;
  font-size: 0.9rem;
  font-weight: 600;
+ }
+
+.auto-row {
+ flex-direction: row;
+ align-items: center;
+ gap: 0.55rem;
+ font-weight: 500;
+ cursor: pointer;
+ }
+
+.auto-row input {
+ width: auto;
+ margin: 0;
+ flex-shrink: 0;
  }
 
 .hint {

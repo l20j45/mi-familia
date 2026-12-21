@@ -1,8 +1,9 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Mi Familia",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "identifier": "us.l20j45.mifamilia",
+  "mainBinaryName": "MiFamilia",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",
@@ -41,6 +42,14 @@
       "icons/icon.ico"
     ],
     "shortDescription": "Organizador familiar autoalojado",
+    "windows": {
+      "nsis": {
+        "languages": [
+          "Spanish",
+          "English"
+        ]
+      }
+    },
     "macOS": {
       "minimumSystemVersion": "11.0",
       "entitlements": "./Entitlements.plist",
