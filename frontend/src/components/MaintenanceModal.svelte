@@ -21,13 +21,21 @@
  { days: 365, label: 'Anual' },
  ];
 
+ // svelte-ignore state_referenced_locally
  let title = $state(item?.title ?? '');
+ // svelte-ignore state_referenced_locally
  let category = $state(item?.category ?? 'casa');
+ // svelte-ignore state_referenced_locally
  let intervalDays = $state(item?.interval_days ?? 30);
+ // svelte-ignore state_referenced_locally
  let lastDone = $state(item?.last_done ?? '');
+ // svelte-ignore state_referenced_locally
  let provider = $state(item?.provider ?? '');
+ // svelte-ignore state_referenced_locally
  let cost = $state(item?.cost ?? '');
+ // svelte-ignore state_referenced_locally
  let memberId = $state(item?.member_id ?? '');
+ // svelte-ignore state_referenced_locally
  let notes = $state(item?.notes ?? '');
  let error = $state('');
  let busy = $state(false);

@@ -858,7 +858,7 @@
 
 {#snippet followups(item)}
  {#if openNotes[item.id]}
- <div class="thread" onpointerdown={(e) => e.stopPropagation()}>
+ <div class="thread" role="group" aria-label="Seguimientos" onpointerdown={(e) => e.stopPropagation()}>
  {#each item.notes ?? [] as note (note.id)}
  <div class="note">
  <span
@@ -1442,10 +1442,6 @@
 .new-list select {
  flex: 1;
  min-width: 8rem;
- }
-
-.new-list.new-cat {
- flex: 1.4;
  }
 
 .error {

@@ -12,9 +12,12 @@
   const pickable = $derived(recipes.filter((r) => !isTemp(r.id)));
 
   let mode = $state(
+ // svelte-ignore state_referenced_locally
  entry?.recipe_id ? 'recipe': entry?.note ? 'note': 'recipe'
 );
+  // svelte-ignore state_referenced_locally
   let recipeId = $state(entry?.recipe_id ?? '');
+  // svelte-ignore state_referenced_locally
   let note = $state(entry?.note ?? '');
   let error = $state('');
 

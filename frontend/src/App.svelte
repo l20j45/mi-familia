@@ -275,7 +275,9 @@ let errorToastTimer = null;
 
  // Modo compacto: todos los grupos plegados y entradas más pequeñas.
  let navCompact = $state(localStorage.getItem('fw_nav_compact') === '1');
+ // svelte-ignore state_referenced_locally
  if (navCompact) {
+ // svelte-ignore state_referenced_locally
  for (const g of MENU_GROUPS) openGroups[g.label] = false;
  }
 
@@ -1245,11 +1247,6 @@ nav.compact :global(svg) {
  min-width: 0;
  }
 
-.subitems button.ic {
- display: inline-flex;
- color: var(--muted);
- }
-
 .subitems button:hover {
  background: var(--surface-2);
  color: var(--text);
@@ -1259,25 +1256,6 @@ nav.compact :global(svg) {
  background: var(--primary-soft);
  color: var(--text);
  font-weight: 500;
- }
-
-.subitems button.active.ic {
- color: var(--primary);
- }
-
- nav button.ic {
- display: inline-flex;
- align-items: center;
- justify-content: center;
- width: 20px;
- flex-shrink: 0;
- color: inherit;
- }
-
- nav button.label {
- white-space: nowrap;
- overflow: hidden;
- text-overflow: ellipsis;
  }
 
 .search-btn {
@@ -1297,15 +1275,6 @@ nav.compact :global(svg) {
 .search-btn:hover {
  background: var(--surface-2);
  color: var(--text);
- }
-
-.collapsed.search-btn {
- justify-content: center;
- padding: 0.55rem 0;
- }
-
-.collapsed.search-btn.label {
- display: none;
  }
 
 .rail-user {
@@ -1368,21 +1337,6 @@ nav.compact :global(svg) {
  white-space: nowrap;
  }
 
-.rail-user.ghost {
- border: none;
- background: transparent;
- color: var(--muted);
- font-size: 0.75rem;
- padding: 0;
- text-align: left;
- white-space: nowrap;
- }
-
-.rail-user.ghost:hover {
- color: var(--danger);
- background: transparent;
- }
-
 .logout-icon {
  display: none;
  border: none;
@@ -1397,10 +1351,6 @@ nav.compact :global(svg) {
  background: transparent;
  }
 
-.collapsed.logout-icon {
- display: block;
- }
-
  main {
  margin-left: 312px;
  padding: 1.5rem 2rem 3rem;
@@ -1408,42 +1358,9 @@ nav.compact :global(svg) {
  }
 
  /* Collapsed rail: icons only */
-.collapsed.rail {
- width: 76px;
- padding: 0.9rem 0.5rem;
- }
-
-.collapsed.family-name,
-.collapsed nav button.label,
-.collapsed.chev,
-.collapsed.who {
- display: none;
- }
-
-.collapsed.logo-row {
- justify-content: center;
- padding: 0;
- }
-
-.collapsed nav button {
- justify-content: center;
- padding: 7px 0;
- }
-
  /* en modo colapsado la firma no cabe: se marca con el fondo del activo */
-.collapsed nav > button.active::after,
-.collapsed.group-items button.active::after {
+.collapsed nav > button.active::after {
  display: none;
- }
-
-.collapsed.rail-user {
- flex-direction: column;
- gap: 0.3rem;
- padding: 0.7rem 0 0;
- }
-
-.collapsed main {
- margin-left: 76px;
  }
 
 .page {

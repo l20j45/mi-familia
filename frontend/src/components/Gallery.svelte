@@ -273,7 +273,7 @@
      </div>
      <div class="grid">
       {#each section.photos as photo (photo.uid)}
-       <figure
+       <div
         class="tile"
         role="button"
         tabindex="0"
@@ -281,7 +281,9 @@
         onkeydown={(e) => e.key === 'Enter' && (viewerUid = photo.uid)}
        >
         {#if photo.is_video}
-         <video src={mediaUrl(photo.url)} preload="metadata" muted></video>
+         <video src={mediaUrl(photo.url)} preload="metadata" muted>
+          <track kind="captions" src="data:text/vtt;charset=utf-8,WEBVTT%0A" label="Sin subtítulos" />
+         </video>
          {#if !photo.subiendo}
           <span class="badge media-badge">
            <Video size={13} strokeWidth={1.5} /> Vídeo
@@ -294,14 +296,14 @@
          <span class="origin-badge">{photo.source_label}</span>
         {/if}
         {#if photo.subiendo}<span class="badge">Subiendo…</span>{/if}
-        <figcaption>
+        <span class="tile-caption">
          {#if photo.caption}
           {photo.caption}
          {:else}
           <em>{photo.member_name} · {fmtDate(photo.created_at)}</em>
          {/if}
-        </figcaption>
-       </figure>
+        </span>
+       </div>
       {/each}
      </div>
     </section>
@@ -321,7 +323,9 @@
  >
   <div class="viewer">
    {#if photo.is_video}
-    <video src={mediaUrl(photo.url)} controls autoplay></video>
+    <video src={mediaUrl(photo.url)} controls autoplay>
+ <track kind="captions" src="data:text/vtt;charset=utf-8,WEBVTT%0A" label="Sin subtítulos" />
+ </video>
    {:else}
     <img src={mediaUrl(photo.url)} alt={photo.caption || 'Foto familiar'} />
    {/if}
@@ -509,7 +513,8 @@
  left: 6px;
 }
 
-figcaption {
+.tile-caption {
+ display: block;
  font-size: 0.75rem;
  padding: 0.35rem 0.5rem;
  white-space: nowrap;
@@ -518,7 +523,7 @@ figcaption {
  color: var(--muted);
 }
 
-figcaption em {
+.tile-caption em {
  font-style: normal;
  opacity: 0.8;
 }

@@ -324,11 +324,6 @@
  padding: 0.4rem 0.7rem;
  }
 
-.msg.mine.bubble {
- background: rgb(79 106 245 / 0.22);
- border-color: rgb(79 106 245 / 0.45);
- }
-
 .meta {
  display: flex;
  align-items: center;
@@ -340,15 +335,6 @@
 .meta strong {
  color: var(--text);
  font-size: 0.8rem;
- }
-
-.meta.del {
- padding: 0 0.2rem;
- color: var(--muted);
- }
-
-.meta.del:hover {
- color: var(--danger);
  }
 
 .bubble p {

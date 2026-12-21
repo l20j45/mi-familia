@@ -9,10 +9,15 @@
 
   let { item, onclose } = $props();
 
+  // svelte-ignore state_referenced_locally
   let name = $state(item?.name ?? '');
+  // svelte-ignore state_referenced_locally
   let location = $state(item?.location ?? 'Despensa');
+  // svelte-ignore state_referenced_locally
   let quantity = $state(item?.quantity ?? '');
+  // svelte-ignore state_referenced_locally
   let expires = $state(item?.expires ?? '');
+  // svelte-ignore state_referenced_locally
   let image = $state(item?.image ?? '');
   let pendingPhoto = $state(null);
   let error = $state('');

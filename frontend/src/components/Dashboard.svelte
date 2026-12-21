@@ -892,18 +892,18 @@
  <div class="body">
  {#if item.caption}<p class="msg">{item.caption}</p>{/if}
  {#if item.is_video}
- <video src={mediaUrl(item.url)} controls preload="metadata" class="media"></video>
+ <video src={mediaUrl(item.url)} controls preload="metadata" class="media">
+ <track kind="captions" src="data:text/vtt;charset=utf-8,WEBVTT%0A" label="Sin subtítulos" />
+ </video>
  {:else}
- <img
- src={mediaUrl(item.thumb)}
- alt={item.caption || 'Foto'}
- class="media"
- loading="lazy"
+ <button
+ type="button"
+ class="media-btn"
+ aria-label={item.caption || 'Ver foto'}
  onclick={() => (viewer = mediaUrl(item.url))}
- role="button"
- tabindex="0"
- onkeydown={(e) => e.key === 'Enter' && (viewer = mediaUrl(item.url))}
- />
+ >
+ <img src={mediaUrl(item.thumb)} alt={item.caption || 'Foto'} class="media" loading="lazy" />
+ </button>
  {/if}
  </div>
  {/if}
@@ -1509,7 +1509,15 @@
  word-break: break-word;
  }
 
- .media {
+ .media-btn {
+ display: block;
+ width: 100%;
+ padding: 0;
+ border: 0;
+ background: none;
+ }
+
+.media {
  width: 100%;
  max-height: 420px;
  object-fit: cover;
@@ -1872,12 +1880,6 @@
  height: 10px;
  border-radius: 50%;
  flex-shrink: 0;
- }
-
-.time {
- color: var(--muted);
- font-size: 0.78rem;
- min-width: 2.4rem;
  }
 
 .text {

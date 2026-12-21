@@ -15,15 +15,21 @@
  ];
  const EXTERNAL_COLOR = '#64748b';
 
+ // svelte-ignore state_referenced_locally
  let kind = $state(debt?.kind ?? 'familiar');
  let debtorSel = $state('');
  let lenderSel = $state('');
  let debtorOther = $state('');
  let lenderOther = $state('');
+ // svelte-ignore state_referenced_locally
  let amount = $state(debt?.amount ?? '');
+ // svelte-ignore state_referenced_locally
  let description = $state(debt?.description ?? '');
+ // svelte-ignore state_referenced_locally
  let dueDate = $state(debt?.due_date ?? '');
+ // svelte-ignore state_referenced_locally
  let installments = $state(debt?.installments ? String(debt.installments) : '');
+ // svelte-ignore state_referenced_locally
  let notes = $state(debt?.notes ?? '');
  let error = $state('');
  let busy = $state(false);

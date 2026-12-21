@@ -7,14 +7,23 @@
  let { date, event = null, members = [], onclose, onsaved = null, ondelete = null,
    presetTitle = '', presetDate = null, presetMemberId = null } = $props();
 
+ // svelte-ignore state_referenced_locally
  let title = $state(event?.title ?? presetTitle);
+ // svelte-ignore state_referenced_locally
  let notes = $state(event?.notes ?? '');
+ // svelte-ignore state_referenced_locally
  let allDay = $state(event?.all_day ?? true);
+ // svelte-ignore state_referenced_locally
  let memberId = $state(event?.member_id ?? presetMemberId ?? null);
+ // svelte-ignore state_referenced_locally
  let recurrence = $state(event?.recurrence ?? '');
+ // svelte-ignore state_referenced_locally
  let startDate = $state(event ? event.start.slice(0, 10): (presetDate ?? date));
+ // svelte-ignore state_referenced_locally
  let endDate = $state(event ? event.end.slice(0, 10): (presetDate ?? date));
+ // svelte-ignore state_referenced_locally
  let startTime = $state(event && !event.all_day ? event.start.slice(11, 16): '12:00');
+ // svelte-ignore state_referenced_locally
  let endTime = $state(event && !event.all_day ? event.end.slice(11, 16): '13:00');
  let error = $state('');
  let busy = $state(false);

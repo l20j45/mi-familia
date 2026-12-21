@@ -215,11 +215,6 @@
  font-variant-numeric: tabular-nums;
  }
 
-.meal.slot {
- min-width: 9rem;
- color: var(--muted);
- }
-
 .item {
  display: flex;
  align-items: center;

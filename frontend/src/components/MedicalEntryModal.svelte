@@ -14,14 +14,23 @@
  { key: 'nota', label: ' Nota' },
  ];
 
+ // svelte-ignore state_referenced_locally
  let memberIdSel = $state(entry?.member_id ?? memberId ?? (members[0]?.id ?? ''));
+ // svelte-ignore state_referenced_locally
  let kind = $state(entry?.kind ?? 'nota');
+ // svelte-ignore state_referenced_locally
  let title = $state(entry?.title ?? '');
+ // svelte-ignore state_referenced_locally
  let detail = $state(entry?.detail ?? '');
+ // svelte-ignore state_referenced_locally
  let day = $state(entry?.day ?? '');
+ // svelte-ignore state_referenced_locally
  let dose = $state(entry?.dose ?? '');
+ // svelte-ignore state_referenced_locally
  let frequency = $state(entry?.frequency ?? '');
+ // svelte-ignore state_referenced_locally
  let endDate = $state(entry?.end_date ?? '');
+ // svelte-ignore state_referenced_locally
  let priv = $state(!!entry?.private);
  let error = $state('');
  let busy = $state(false);

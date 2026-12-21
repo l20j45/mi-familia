@@ -15,10 +15,12 @@
     "android:release": "vite build && cap sync android && cd android && ./gradlew assembleRelease",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",
-    "desktop:build:win": "tauri build --bundles nsis"
+    "desktop:build:win": "tauri build --bundles nsis",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.0",
+    "@playwright/test": "1.66.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "@tauri-apps/cli": "^2.13.1",
     "playwright": "^1.66.0",

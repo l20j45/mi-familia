@@ -96,7 +96,7 @@
 
  <button class="primary" type="submit" disabled={busy || !url.trim()}>
  {#if busy}
- <Loader2 size={16} strokeWidth={1.5} class="spin" /> Comprobando…
+ <span class="spin"><Loader2 size={16} strokeWidth={1.5} /></span> Comprobando…
  {:else}
  Conectar <ArrowRight size={16} strokeWidth={1.5} />
  {/if}
@@ -185,6 +185,7 @@ button.primary {
 }
 
 .spin {
+ display: inline-flex;
  animation: spin 1s linear infinite;
 }
 

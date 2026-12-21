@@ -5,11 +5,17 @@
 
   let { contact, onclose } = $props();
 
+  // svelte-ignore state_referenced_locally
   let name = $state(contact?.name ?? '');
+  // svelte-ignore state_referenced_locally
   let relation = $state(contact?.relation ?? '');
+  // svelte-ignore state_referenced_locally
   let phone = $state(contact?.phone ?? '');
+  // svelte-ignore state_referenced_locally
   let email = $state(contact?.email ?? '');
+  // svelte-ignore state_referenced_locally
   let address = $state(contact?.address ?? '');
+  // svelte-ignore state_referenced_locally
   let notes = $state(contact?.notes ?? '');
   let error = $state('');
   let busy = $state(false);

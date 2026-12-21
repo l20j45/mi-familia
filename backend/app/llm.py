@@ -1,28 +1,39 @@
-"""Cliente mínimo compatible con OpenAI para funciones puntuales (botiquín).
+"""Cliente mínimo compatible con OpenAI para funciones puntuales (botiquín y recetas).
 
 La clave vive solo en el entorno del backend (nunca en el frontend):
-  LLM_API_KEY     clave de API (también se acepta OPENAI_API_KEY)
-  LLM_BASE_URL    URL base compatible con OpenAI (por defecto https://api.openai.com/v1)
-  LLM_MODEL       modelo a usar (por defecto gpt-4o-mini)
-  LLM_REASONING   opcional: "off" desactiva el razonamiento (modelos tipo reasoning en
-                  OpenRouter) o minimal/low/medium/high para ajustarlo
+  LLM_API_KEY        clave de API (también se acepta OPENAI_API_KEY)
+  LLM_BASE_URL       URL base compatible con OpenAI (por defecto https://api.openai.com/v1)
+  LLM_MODEL          modelo principal (por defecto gpt-4o-mini)
+  LLM_FALLBACK_MODELS modelos alternativos separados por coma si el principal falla
+  LLM_REASONING      opcional: "off" desactiva el razonamiento (modelos tipo reasoning en
+                     OpenRouter) o minimal/low/medium/high para ajustarlo
+  LLM_DAILY_LIMIT    tope de peticiones por día (por defecto 45; 0 = sin límite)
 
 Sirve con OpenAI, OpenRouter, Groq, DeepSeek, Gemini (endpoint compatible)…
 """
 import json
 import os
 import re
+import threading
+from datetime import date
+from pathlib import Path
 
 import httpx
 
+from app.database import DATA_DIR
 from app.diet import diet_info
 
 _cache: dict[str, str] = {}
 _recipe_cache: dict[tuple[str, str], dict] = {}
+_usage_lock = threading.Lock()
 
 
 class LLMError(RuntimeError):
     """Fallo al hablar con el servicio de IA (mensaje apto para el usuario)."""
+
+
+class _RetryableLLMError(LLMError):
+    """Fallo puntual del modelo: se puede intentar con el siguiente."""
 
 
 def _api_key() -> str:
@@ -37,6 +48,72 @@ def _base_url() -> str:
 
 def _model() -> str:
     return (os.environ.get("LLM_MODEL") or "gpt-4o-mini").strip()
+
+
+def _fallback_models() -> list[str]:
+    raw = os.environ.get("LLM_FALLBACK_MODELS") or ""
+    primary = _model()
+    out: list[str] = []
+    for name in raw.split(","):
+        clean = name.strip()
+        if clean and clean != primary and clean not in out:
+            out.append(clean)
+    return out
+
+
+def _daily_limit() -> int:
+    raw = (os.environ.get("LLM_DAILY_LIMIT") or "45").strip()
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return 45
+
+
+def _usage_path() -> Path:
+    return DATA_DIR / "llm-usage.json"
+
+
+def _read_usage(today: str) -> int:
+    try:
+        data = json.loads(_usage_path().read_text())
+        if isinstance(data, dict) and data.get("date") == today:
+            return int(data.get("count") or 0)
+    except Exception:
+        pass
+    return 0
+
+
+def usage_today() -> int:
+    return _read_usage(date.today().isoformat())
+
+
+def reset_usage() -> None:
+    """Borra el contador diario (útil en pruebas)."""
+    try:
+        _usage_path().unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _reserve_call() -> None:
+    """Cuenta una petición del día; falla si se alcanzó el tope configurado."""
+    limit = _daily_limit()
+    if limit <= 0:
+        return
+    today = date.today().isoformat()
+    with _usage_lock:
+        count = _read_usage(today)
+        if count >= limit:
+            raise LLMError(
+                f"Se alcanzó el límite diario de IA ({limit} peticiones). Inténtalo mañana."
+            )
+        try:
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            _usage_path().write_text(
+                json.dumps({"date": today, "count": count + 1})
+            )
+        except OSError:
+            pass
 
 
 def configured() -> bool:
@@ -55,24 +132,30 @@ def _reasoning() -> dict | None:
 
 
 def config() -> dict:
-    return {"configured": configured(), "model": _model() if configured() else ""}
+    if not configured():
+        return {"configured": False, "model": ""}
+    return {
+        "configured": True,
+        "model": _model(),
+        "fallbacks": _fallback_models(),
+        "daily_limit": _daily_limit(),
+        "used_today": usage_today(),
+    }
 
 
-async def complete(
+async def _complete_with_model(
+    model: str,
+    key: str,
     system: str,
     prompt: str,
     *,
-    max_tokens: int = 600,
-    temperature: float = 0.2,
-    timeout: float = 20,
+    max_tokens: int,
+    temperature: float,
+    timeout: float,
 ) -> str:
-    """Pide una respuesta de chat al proveedor configurado."""
-    key = _api_key()
-    if not key:
-        raise LLMError("Búsqueda con IA no configurada")
     url = f"{_base_url()}/chat/completions"
     payload = {
-        "model": _model(),
+        "model": model,
         "messages": [
             {"role": "system", "content": system},
             {"role": "user", "content": prompt},
@@ -91,14 +174,47 @@ async def complete(
         async with httpx.AsyncClient(timeout=timeout) as client:
             res = await client.post(url, headers=headers, json=payload)
     except httpx.HTTPError as exc:
-        raise LLMError("No se pudo conectar con el servicio de IA") from exc
+        raise _RetryableLLMError("No se pudo conectar con el servicio de IA") from exc
     if res.status_code >= 400:
-        raise LLMError(f"El servicio de IA respondió con error {res.status_code}")
+        msg = f"El servicio de IA respondió con error {res.status_code}"
+        if res.status_code in (404, 408, 409, 429, 500, 502, 503, 504):
+            raise _RetryableLLMError(msg)
+        raise LLMError(msg)
     try:
         content = res.json()["choices"][0]["message"]["content"]
     except (ValueError, KeyError, IndexError, TypeError) as exc:
-        raise LLMError("Respuesta inesperada del servicio de IA") from exc
+        raise _RetryableLLMError("Respuesta inesperada del servicio de IA") from exc
     return str(content or "").strip()
+
+
+async def complete(
+    system: str,
+    prompt: str,
+    *,
+    max_tokens: int = 600,
+    temperature: float = 0.2,
+    timeout: float = 20,
+) -> str:
+    """Pide una respuesta de chat; si el modelo falla prueba los alternativos."""
+    key = _api_key()
+    if not key:
+        raise LLMError("Búsqueda con IA no configurada")
+    last_err: LLMError | None = None
+    for model in [_model(), *_fallback_models()]:
+        try:
+            return await _complete_with_model(
+                model,
+                key,
+                system,
+                prompt,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                timeout=timeout,
+            )
+        except _RetryableLLMError as exc:
+            last_err = exc
+            continue
+    raise LLMError(str(last_err) if last_err else "El servicio de IA no respondió")
 
 
 def _clean_answer(text: str) -> str:
@@ -124,6 +240,7 @@ async def medicine_uses(name: str) -> str:
     key = clean_name.lower()
     if key in _cache:
         return _cache[key]
+    _reserve_call()
     system = (
         "Eres un asistente de botiquín familiar. Responde en español, de forma breve y clara. "
         "No des dosis, diagnósticos ni consejos médicos."
@@ -202,6 +319,10 @@ async def recipe_suggestions(
     key = (clean.lower(), info["key"])
     if key in _recipe_cache:
         return dict(_recipe_cache[key])
+    try:
+        _reserve_call()
+    except LLMError as exc:
+        return {"configured": True, "recipes": [], "note": "", "error": str(exc)}
 
     avoid = ", ".join(info.get("avoid", [])) or "ninguno"
     limit = ", ".join(info.get("limit", [])) or "ninguno"

@@ -45,18 +45,29 @@
     { key: 'wishlist', label: 'Lista de deseos' },
   ];
 
+  // svelte-ignore state_referenced_locally
   const isEdit = Boolean(game?.id);
 
   // ---------- Edición ----------
+  // svelte-ignore state_referenced_locally
   let title = $state(game?.title ?? '');
+  // svelte-ignore state_referenced_locally
   let collection = $state(game?.collection ?? 'owned');
+  // svelte-ignore state_referenced_locally
   let year = $state(game?.year ? String(game.year) : '');
+  // svelte-ignore state_referenced_locally
   let minPlayers = $state(game?.min_players ? String(game.min_players) : '');
+  // svelte-ignore state_referenced_locally
   let maxPlayers = $state(game?.max_players ? String(game.max_players) : '');
+  // svelte-ignore state_referenced_locally
   let playingTime = $state(game?.playing_time ? String(game.playing_time) : '');
+  // svelte-ignore state_referenced_locally
   let cost = $state(game?.cost != null ? String(game.cost) : '');
+  // svelte-ignore state_referenced_locally
   let newValue = $state(game?.new_value != null ? String(game.new_value) : '');
+  // svelte-ignore state_referenced_locally
   let notes = $state(game?.notes ?? '');
+  // svelte-ignore state_referenced_locally
   let scoreSheet = $state(game?.score_sheet ?? '');
   let error = $state('');
   let busy = $state(false);

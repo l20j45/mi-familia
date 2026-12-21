@@ -240,11 +240,6 @@
  gap: 0.15rem;
  }
 
-.stat.label {
- font-size: 0.75rem;
- color: var(--muted);
- }
-
 .stat strong {
  font-size: 1.2rem;
  }
@@ -255,18 +250,6 @@
 .balances h3 {
  margin: 0 0 0.4rem;
  font-size: 0.95rem;
- }
-
-.balances.row {
- display: flex;
- align-items: center;
- gap: 0.5rem;
- padding: 0.2rem 0;
- font-size: 0.88rem;
- }
-
-.balances.txt {
- flex: 1;
  }
 
 .dot {

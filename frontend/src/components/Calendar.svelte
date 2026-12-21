@@ -192,12 +192,6 @@
  gap: 0.75rem;
  }
 
- @media (min-width: 800px) {
-.cal {
- /* el panel del día acompaña al grid en pantallas anchas */
- }
- }
-
 .toolbar {
  display: flex;
  align-items: center;
@@ -251,12 +245,6 @@
 .day.outside {
  opacity: 0.45;
  background: transparent;
- }
-
-.day.today.num {
- background: var(--primary);
- color: #fff;
- border-radius: 50%;
  }
 
 .day.selected {

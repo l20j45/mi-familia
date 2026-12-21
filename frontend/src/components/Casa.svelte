@@ -316,7 +316,7 @@
  {:else}
  <button class="ghost" onclick={() => (editing = item)}> Editar</button>
  {/if}
- <button class="ghost danger" onclick={() => remove(item)}></button>
+ <button class="ghost danger" onclick={() => remove(item)} title="Eliminar elemento" aria-label={`Eliminar ${item.title}`}><Icon name="trash" size={15} /></button>
  </footer>
  </div>
  {:else}

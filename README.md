@@ -134,6 +134,8 @@ All configuration is done through environment variables in `.env` next to
 | `LLM_BASE_URL` | No | OpenAI-compatible base URL. Default `https://api.openai.com/v1`. |
 | `LLM_MODEL` | No | Model name for the LLM lookup. Default `gpt-4o-mini`. |
 | `LLM_REASONING` | No | Optional: `off` disables reasoning (recommended with OpenRouter `:free` models such as Nemotron), or `minimal`/`low`/`medium`/`high`. |
+| `LLM_FALLBACK_MODELS` | No | Comma-separated alternative models tried if the main one fails (e.g. 429 or 404). |
+| `LLM_DAILY_LIMIT` | No | Daily AI request cap to avoid exhausting the free quota. Default 45; 0 = unlimited. |
 | `BACKUPS_DIR` | No | Host folder mounted read-only at `/backups` (default `./backups`). The admin card in Ajustes shows the newest backup file found there. |
 
 Never commit `.env`, `backend/data/` or any key. For local backend development

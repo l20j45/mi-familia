@@ -357,11 +357,6 @@
  gap: 0.15rem;
  }
 
-.stat.label {
- font-size: 0.75rem;
- color: var(--muted);
- }
-
 .stat strong {
  font-size: 1.2rem;
  }

@@ -30,3 +30,7 @@ dev-log.txt
 
 # Configuración MCP local de cada equipo (Graphicle)
 .mcp.json
+
+# Playwright
+frontend/test-results/
+frontend/playwright-report/

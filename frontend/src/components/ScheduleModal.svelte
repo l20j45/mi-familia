@@ -17,13 +17,21 @@
   const textOf = (v, fallback = '') =>
     v == null ? fallback : typeof v === 'object' ? fallback : String(v);
 
+  // svelte-ignore state_referenced_locally
   let title = $state(textOf(entry?.title));
+  // svelte-ignore state_referenced_locally
   let weekday = $state(Number(entry?.weekday ?? defaultDay) || 0);
+  // svelte-ignore state_referenced_locally
   let startTime = $state(textOf(entry?.start_time, '08:00'));
+  // svelte-ignore state_referenced_locally
   let endTime = $state(textOf(entry?.end_time));
+  // svelte-ignore state_referenced_locally
   let week = $state(textOf(entry?.week, 'all'));
+  // svelte-ignore state_referenced_locally
   let memberId = $state(entry?.member_id ?? '');
+  // svelte-ignore state_referenced_locally
   let place = $state(textOf(entry?.place));
+  // svelte-ignore state_referenced_locally
   let notes = $state(textOf(entry?.notes));
   let error = $state('');
 

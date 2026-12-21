@@ -12,20 +12,29 @@
  const canChangePrivacy = $derived(
   !existing || appt?.created_by == null || appt.created_by === session.member?.id
  );
+ // svelte-ignore state_referenced_locally
  const apptAt = typeof appt?.at === 'string' ? appt.at : '';
  const today = new Date().toISOString().slice(0, 10);
 
+ // svelte-ignore state_referenced_locally
  let memberId = $state(appt?.member_id ?? (members[0]?.id ?? ''));
+ // svelte-ignore state_referenced_locally
  let title = $state(appt?.title ?? '');
+ // svelte-ignore state_referenced_locally
  let doctor = $state(appt?.doctor ?? '');
+ // svelte-ignore state_referenced_locally
  let place = $state(appt?.place ?? '');
  let day = $state(apptAt ? apptAt.slice(0, 10) : today);
  let time = $state(apptAt ? apptAt.slice(11, 16) : '10:00');
+ // svelte-ignore state_referenced_locally
  let status = $state(appt?.status ?? 'scheduled');
+ // svelte-ignore state_referenced_locally
  let notes = $state(appt?.notes ?? '');
+ // svelte-ignore state_referenced_locally
  let priv = $state(!!appt?.private);
  let error = $state('');
  let busy = $state(false);
+ // svelte-ignore state_referenced_locally
  let photos = $state([...(appt?.photos ?? [])]);
  let pendingPhotos = $state([]);
  let fileInput = $state(null);

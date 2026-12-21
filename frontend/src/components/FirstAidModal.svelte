@@ -16,13 +16,21 @@
     { key: 'otro', label: 'Otro' },
   ];
 
+  // svelte-ignore state_referenced_locally
   let name = $state(item?.name ?? '');
+  // svelte-ignore state_referenced_locally
   let category = $state(item?.category ?? 'medicamento');
+  // svelte-ignore state_referenced_locally
   let uses = $state(item?.uses ?? '');
+  // svelte-ignore state_referenced_locally
   let quantity = $state(item?.quantity ?? '');
+  // svelte-ignore state_referenced_locally
   let location = $state(item?.location ?? '');
+  // svelte-ignore state_referenced_locally
   let expiresAt = $state(item?.expires_at ?? '');
+  // svelte-ignore state_referenced_locally
   let notes = $state(item?.notes ?? '');
+  // svelte-ignore state_referenced_locally
   let photoUrl = $state(item?.image_url ?? '');
   let pendingFile = $state(null);
   let pendingPreview = $state('');

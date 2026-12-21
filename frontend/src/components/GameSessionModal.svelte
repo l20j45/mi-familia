@@ -36,6 +36,7 @@
     onclose = () => {},
   } = $props();
 
+  // svelte-ignore state_referenced_locally
   const isEdit = Boolean(session?.id);
   const now = new Date();
   const pad2 = (n) => String(n).padStart(2, '0');
@@ -70,12 +71,17 @@
     });
   }
 
+  // svelte-ignore state_referenced_locally
   let gameId = $state(session ? String(session.game_id ?? '') : '');
   let day = $state(initialDT.day);
   let time = $state(initialDT.time);
+  // svelte-ignore state_referenced_locally
   let location = $state(session?.location ?? '');
+  // svelte-ignore state_referenced_locally
   let duration = $state(session?.duration_minutes ? String(session.duration_minutes) : '');
+  // svelte-ignore state_referenced_locally
   let notes = $state(session?.notes ?? '');
+  // svelte-ignore state_referenced_locally
   let winnerRule = $state(session?.winner_rule === 'lowest' ? 'lowest' : 'highest');
 
   let selected = $state(initialSelected());
@@ -87,6 +93,7 @@
   let sessionPhoto = $state(null);
   let sessionPreview = $state('');
   let sessionUrl = null;
+  // svelte-ignore state_referenced_locally
   const existingImage = session?.image ?? '';
   let fileInput = $state(null);
 

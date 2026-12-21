@@ -42,21 +42,37 @@
  ],
  };
 
+ // svelte-ignore state_referenced_locally
  let category = $state(item?.category ?? 'vehiculo');
+ // svelte-ignore state_referenced_locally
  let title = $state(item?.title ?? '');
+ // svelte-ignore state_referenced_locally
  let provider = $state(item?.provider ?? '');
+ // svelte-ignore state_referenced_locally
  let detail = $state(item?.detail ?? '');
+ // svelte-ignore state_referenced_locally
  let cost = $state(item?.cost ?? '');
+ // svelte-ignore state_referenced_locally
  let dayStart = $state(item?.day_start ?? '');
+ // svelte-ignore state_referenced_locally
  let dayExpires = $state(item?.day_expires ?? '');
+ // svelte-ignore state_referenced_locally
  let memberId = $state(item?.member_id ?? '');
+ // svelte-ignore state_referenced_locally
  let image = $state(item?.image ?? '');
+ // svelte-ignore state_referenced_locally
  let location = $state(item?.location ?? '');
+ // svelte-ignore state_referenced_locally
  let loanedTo = $state(item?.loaned_to ?? '');
+ // svelte-ignore state_referenced_locally
  let loanedAt = $state(item?.loaned_at ?? '');
+ // svelte-ignore state_referenced_locally
  let lastServiceAt = $state(item?.last_service_at ?? '');
+ // svelte-ignore state_referenced_locally
  let lastServiceNote = $state(item?.last_service_note ?? '');
+ // svelte-ignore state_referenced_locally
  let warrantyMonths = $state(item?.warranty_months ?? '');
+ // svelte-ignore state_referenced_locally
  let cycle = $state(item?.cycle ?? '');
  let error = $state('');
  let busy = $state(false);
@@ -64,6 +80,7 @@
  let photoTask = null; // subida de foto en curso de un registro existente
  let fileInput = $state(null);
 
+ // svelte-ignore state_referenced_locally
  let records = $state(item?.records ?? []);
  let recKind = $state('');
  let recTitle = $state('');

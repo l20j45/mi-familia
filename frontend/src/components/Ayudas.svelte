@@ -94,6 +94,7 @@
  paragraphs: [
  'Productos organizados en Despensa, Nevera y Congelador, con cantidad y fecha de caducidad.',
  'Consumir un producto descuenta una unidad. Si dices “se acabó la leche”, se añade a Compras y, si está en la despensa, se descuenta de allí.',
+ 'La app avisa por push cuando un producto está por caducar, según los días de antelación de Ajustes.',
  ],
  },
  {
@@ -171,6 +172,7 @@
  title: 'Avisos en el móvil',
  paragraphs: [
  'Las notificaciones abren la pantalla que corresponde: si tocas un aviso de compras, se abre Listas; si es de ubicación, se abre el Mapa.',
+ 'También se avisa por push cuando está por caducar un producto de la despensa o un elemento del botiquín.',
  'Si el micrófono no funciona, revisa que la app tenga permiso de micrófono en los ajustes de Android.',
  ],
  },

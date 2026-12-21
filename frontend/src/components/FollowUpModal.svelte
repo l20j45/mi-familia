@@ -31,17 +31,27 @@
     { key: 'otro', label: 'Otro' },
   ];
 
+  // svelte-ignore state_referenced_locally
   let memberId = $state(followup?.member_id ?? defaultMemberId ?? members[0]?.id ?? '');
+  // svelte-ignore state_referenced_locally
   let kind = $state(followup?.kind ?? 'consulta');
+  // svelte-ignore state_referenced_locally
   let title = $state(followup?.title ?? '');
+  // svelte-ignore state_referenced_locally
   let doctor = $state(followup?.doctor ?? '');
+  // svelte-ignore state_referenced_locally
   let place = $state(followup?.place ?? '');
+  // svelte-ignore state_referenced_locally
   let day = $state(followup?.day ?? today);
+  // svelte-ignore state_referenced_locally
   let nextDate = $state(followup?.next_date ?? '');
+  // svelte-ignore state_referenced_locally
   let notes = $state(followup?.notes ?? '');
+  // svelte-ignore state_referenced_locally
   let priv = $state(!!followup?.private);
   let error = $state('');
   let busy = $state(false);
+  // svelte-ignore state_referenced_locally
   let photos = $state([...(followup?.photos ?? [])]);
   let pendingPhotos = $state([]);
   let fileInput = $state(null);

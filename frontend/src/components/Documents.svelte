@@ -165,7 +165,7 @@
  <input type="text" class="search" placeholder="Buscar…" aria-label="Buscar…" bind:value={query} />
  <input type="text" class="tag-input" placeholder="Etiqueta" aria-label="Etiqueta" bind:value={uploadTag} list="tag-list" />
  <datalist id="tag-list">
- {#each allTags as t}<option value={t} />{/each}
+ {#each allTags as t}<option value={t}></option>{/each}
  </datalist>
  <button class="primary" onclick={() => fileInput.click()} disabled={uploading || !status?.connected}>+ Subir</button>
  <input type="file" multiple hidden bind:this={fileInput} onchange={upload} />

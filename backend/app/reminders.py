@@ -11,10 +11,12 @@ from sqlmodel import select
 from app.database import get_session
 from app.models import (
     Appointment,
+    FirstAidItem,
     HomeItem,
     ListItem,
     Member,
     NotificationLog,
+    PantryItem,
     PushSubscription,
     Setting,
     TaskList,
@@ -139,6 +141,48 @@ def check_reminders() -> dict:
             _mark(session, key)
             sent += 1
 
+        # botiquín: caducidad dentro de la ventana configurada
+        for item in session.exec(select(FirstAidItem)).all():
+            if not item.expires_at or not (today <= item.expires_at <= limit):
+                continue
+            key = f"firstaid:{item.id}:{item.expires_at.isoformat()}"
+            if _already_sent(session, key):
+                continue
+            left = (item.expires_at - today).days
+            body = f"{item.name} — {item.expires_at:%d/%m/%Y}"
+            if item.location:
+                body = f"{body} · {item.location}"
+            push_utils.notify(
+                everyone,
+                f"Botiquín: caduca {_when_text(left)}",
+                body,
+                area="reminders",
+            )
+            _mark(session, key)
+            sent += 1
+
+        # despensa: caducidad de productos
+        for item in session.exec(select(PantryItem)).all():
+            if not item.expires or not (today <= item.expires <= limit):
+                continue
+            key = f"pantry:{item.id}:{item.expires.isoformat()}"
+            if _already_sent(session, key):
+                continue
+            left = (item.expires - today).days
+            body = f"{item.name} — {item.expires:%d/%m/%Y}"
+            if item.location:
+                body = f"{body} · {item.location}"
+            if item.quantity:
+                body = f"{body} ({item.quantity})"
+            push_utils.notify(
+                everyone,
+                f"Despensa: caduca {_when_text(left)}",
+                body,
+                area="reminders",
+            )
+            _mark(session, key)
+            sent += 1
+
         # citas: avisar el dia antes y el mismo dia
         for appt in session.exec(
             select(Appointment).where(Appointment.status == "scheduled")
@@ -182,6 +226,22 @@ def pending_reminders(member_id: int | None = None) -> list[dict]:
                     "title": item.title,
                     "day": item.day_expires.isoformat(),
                     "days_left": (item.day_expires - today).days,
+                })
+        for item in session.exec(select(FirstAidItem)).all():
+            if item.expires_at and today <= item.expires_at <= limit:
+                out.append({
+                    "kind": "botiquín",
+                    "title": item.name,
+                    "day": item.expires_at.isoformat(),
+                    "days_left": (item.expires_at - today).days,
+                })
+        for item in session.exec(select(PantryItem)).all():
+            if item.expires and today <= item.expires <= limit:
+                out.append({
+                    "kind": "despensa",
+                    "title": item.name,
+                    "day": item.expires.isoformat(),
+                    "days_left": (item.expires - today).days,
                 })
         for appt in session.exec(
             select(Appointment).where(Appointment.status == "scheduled")

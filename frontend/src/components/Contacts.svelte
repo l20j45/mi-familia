@@ -3,6 +3,7 @@
  import { on } from '../lib/realtime.js';
  import { isTemp, reconcile, takeById, insertAt } from '../lib/optimistic.js';
  import ContactModal from './ContactModal.svelte';
+ import Icon from './Icon.svelte';
 
  let { shared = null } = $props();
 
@@ -161,7 +162,7 @@
  {#if c.notes}<span class="row muted"> {c.notes}</span>{/if}
  <footer>
  <button class="ghost" onclick={() => (editing = c)}> Editar</button>
- <button class="ghost danger" onclick={() => remove(c)}></button>
+ <button class="ghost danger" onclick={() => remove(c)} title="Eliminar contacto" aria-label={`Eliminar ${c.name}`}><Icon name="trash" size={15} /></button>
  </footer>
  </div>
  {:else}

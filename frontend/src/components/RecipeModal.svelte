@@ -9,10 +9,14 @@
   // Una receta recién creada puede seguir con id temporal.
   const existing = $derived(!!recipe?.id && !isTemp(recipe.id));
 
+  // svelte-ignore state_referenced_locally
   let title = $state(recipe?.title ?? '');
+  // svelte-ignore state_referenced_locally
   let ingredients = $state((recipe?.ingredients ?? []).join('\n'));
+  // svelte-ignore state_referenced_locally
   let steps = $state(recipe?.steps ?? '');
   let error = $state('');
+  // svelte-ignore state_referenced_locally
   let photos = $state([...(recipe?.photos ?? [])]);
   let pendingPhotos = $state([]);
   let busy = $state(false);

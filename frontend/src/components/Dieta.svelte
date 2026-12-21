@@ -22,6 +22,9 @@
   let files = $state([]);
   let fileInput = $state(null);
   let uploadBusy = $state(false);
+  let savedRecipes = $state({});
+  let savingRecipe = $state('');
+  let recipeMsg = $state('');
 
   let ingredient = $state('');
   let result = $state(null);
@@ -189,6 +192,7 @@
 
   function scheduleSearch() {
     clearTimeout(timer);
+    recipeMsg = '';
     if (ingredient.trim().length < 2) {
       result = null;
       return;
@@ -277,6 +281,30 @@
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return '';
     return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  function aiRecipeKey(r) {
+    return `${result?.query ?? result?.ingredient ?? ''}|${r.title}`;
+  }
+
+  async function saveAiRecipe(r) {
+    const key = aiRecipeKey(r);
+    if (savedRecipes[key] || savingRecipe) return;
+    error = '';
+    recipeMsg = '';
+    savingRecipe = key;
+    try {
+      const ingredients = (r.ingredients ?? []).map((x) => String(x).trim()).filter(Boolean);
+      const steps = (r.steps ?? []).map((s, i) => `${i + 1}. ${s}`).join('\n');
+      await api.post('/api/recipes', { title: r.title, ingredients, steps });
+      savedRecipes = { ...savedRecipes, [key]: true };
+      recipeMsg = `Receta «${r.title}» guardada en el recetario.`;
+      setTimeout(() => (recipeMsg = ''), 3500);
+    } catch (err) {
+      error = err.message;
+    } finally {
+      savingRecipe = '';
+    }
   }
 </script>
 
@@ -500,6 +528,20 @@
                     <ol>{#each r.steps as step, j (j)}<li>{step}</li>{/each}</ol>
                   </details>
                 {/if}
+                <div class="recipe-actions">
+                  <button
+                    type="button"
+                    class="small-btn"
+                    onclick={() => saveAiRecipe(r)}
+                    disabled={savedRecipes[aiRecipeKey(r)] || savingRecipe === aiRecipeKey(r)}
+                  >
+                    {savedRecipes[aiRecipeKey(r)]
+                      ? 'Guardada en el recetario'
+                      : savingRecipe === aiRecipeKey(r)
+                        ? 'Guardando…'
+                        : 'Guardar en recetario'}
+                  </button>
+                </div>
               </li>
             {/each}
           </ul>
@@ -508,6 +550,7 @@
         {:else if result.llm?.note}
           <p class="hint result-msg">{result.llm.note}</p>
         {/if}
+        {#if recipeMsg}<p class="ok result-msg">{recipeMsg}</p>{/if}
         {#if !result.ideas?.length && !result.recipes?.length && !result.llm?.recipes?.length && !result.llm?.note && !result.llm?.error && !result.message}
           <p class="hint result-msg">Sin ideas para ese ingrediente con esta dieta.</p>
         {/if}
@@ -811,6 +854,32 @@
     border: 1px solid var(--primary);
     border-radius: 999px;
     padding: 0.1rem 0.45rem;
+  }
+
+  .recipe-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 0.25rem;
+  }
+
+  .small-btn {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 0.22rem 0.65rem;
+    font-size: 0.76rem;
+    cursor: pointer;
+  }
+
+  .small-btn:hover:not(:disabled) {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+
+  .small-btn:disabled {
+    opacity: 0.65;
+    cursor: default;
   }
 
   .disclaimer {

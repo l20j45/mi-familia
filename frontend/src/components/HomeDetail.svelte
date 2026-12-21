@@ -22,7 +22,9 @@
  ],
  };
 
+ // svelte-ignore state_referenced_locally
  let records = $state(item?.records ?? []);
+ // svelte-ignore state_referenced_locally
  let tab = $state(TABS[item.category]?.[0].key ?? 'otro');
  let error = $state('');
  let busy = $state(false);

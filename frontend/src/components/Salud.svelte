@@ -764,14 +764,6 @@
  gap: 0.45rem;
  }
 
-.add.row {
- display: grid;
- grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
- gap: 0.45rem;
- border: none;
- padding: 0;
- }
-
 .chart {
  width: 100%;
  height: 4.5rem;

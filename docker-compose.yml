@@ -32,6 +32,10 @@ services:
       - LLM_MODEL=${LLM_MODEL:-gpt-4o-mini}
       # Optional: "off" disables reasoning on OpenRouter reasoning models
       - LLM_REASONING=${LLM_REASONING:-}
+      # Alternative models (comma separated) if the main one fails
+      - LLM_FALLBACK_MODELS=${LLM_FALLBACK_MODELS:-}
+      # Daily request cap (0 = unlimited)
+      - LLM_DAILY_LIMIT=${LLM_DAILY_LIMIT:-45}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
       interval: 30s
