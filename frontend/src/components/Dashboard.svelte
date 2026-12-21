@@ -396,6 +396,43 @@
  });
  }
 
+ // Frase corta de qué hizo el miembro, para la cabecera de una sola línea del muro
+ function summaryText(item) {
+ switch (item.type) {
+ case 'photo':
+ return item.is_video ? 'compartió un vídeo' : 'compartió una foto';
+ case 'location':
+ return item.label ? `compartió su ubicación · ${item.label}` : 'compartió su ubicación';
+ case 'event':
+ return `creó el evento «${item.title}» · ${fmtEventDate(item.start)}`;
+ case 'expense':
+ return `registró el gasto «${item.title}» · ${money(item.amount)} · ${item.category}${item.member_name ? ` · pagó ${item.member_name}` : ''}`;
+ case 'debt':
+ return (
+ `registró la deuda «${item.title}» · ${item.debtor_name} → ${item.lender_name} · ${money(item.amount)}` +
+ (item.settled ? ' · liquidada' : item.remaining < item.amount ? ` · quedan ${money(item.remaining)}` : '')
+ );
+ case 'debt_payment':
+ return `registró un abono de ${money(item.amount)} · ${item.debtor_name} → ${item.lender_name}${item.title ? ` · ${item.title}` : ''}`;
+ case 'list_item':
+ return item.action === 'done'
+ ? `marcó como hecho «${item.text}» en ${item.list_name}`
+ : `añadió «${item.text}» a ${item.list_name}`;
+ case 'list_created':
+ return `creó la lista «${item.list_name}»`;
+ case 'recipe':
+ return `añadió la receta «${item.title}»`;
+ case 'pantry':
+ return `añadió «${item.name}» a ${item.location}`;
+ case 'schedule': {
+ const day = DAY_NAMES[item.weekday] ?? '';
+ return `añadió «${item.title}» al horario${day ? ` del ${day.toLowerCase()}` : ''}${item.start_time ? ` · ${item.start_time}` : ''}`;
+ }
+ default:
+ return '';
+ }
+ }
+
  // ---------- sidebar ----------
  const upcoming = $derived(
  events
@@ -831,17 +868,24 @@
  {initials(item.member_name)}
  {/if}
  </span>
- <div class="who">
+ <p class="summary">
  <strong>{item.member_name}</strong>
- <small>{ago(item.created_at)}</small>
- </div>
- <span class="kind">
- {#if item.type === 'message'}{:else if item.type === 'photo'}{:else if item.type === 'event'}{:else if item.type === 'expense'}{/if}
- </span>
+ <span class="what">{summaryText(item)}</span>
+ <small class="when">{ago(item.created_at)}</small>
+ {#if item.type === 'location'}
+ <button type="button" class="link inline-link" onclick={() => goto('map')}>Ver en el mapa</button>
+ {:else if item.type === 'debt' || item.type === 'debt_payment'}
+ <button type="button" class="link inline-link" onclick={() => goto('debts')}>Ver deudas</button>
+ {:else if item.type === 'list_item' || item.type === 'list_created'}
+ <button type="button" class="link inline-link" onclick={() => goto('lists')}>Ver lista</button>
+ {:else if item.type === 'recipe'}
+ <button type="button" class="link inline-link" onclick={() => goto('meals', { section: 'recetas' })}>Ver recetas</button>
+ {/if}
+ </p>
  </div>
 
- <div class="body">
  {#if item.type === 'photo'}
+ <div class="body">
  {#if item.caption}<p class="msg">{item.caption}</p>{/if}
  {#if item.is_video}
  <video src={mediaUrl(item.url)} controls preload="metadata" class="media"></video>
@@ -857,82 +901,8 @@
  onkeydown={(e) => e.key === 'Enter' && (viewer = mediaUrl(item.url))}
  />
  {/if}
-
- {:else if item.type === 'location'}
- <button type="button" class="mini-card location" onclick={() => goto('map')}>
- <strong><MapPin size={15} strokeWidth={1.5} /> {item.member_name} compartió su ubicación</strong>
- {#if item.label}<span class="sub">{item.label}</span>{/if}
- <span class="sub">Última actualización: {ago(item.created_at)}</span>
- <span class="link feed-link">Ver en el mapa</span>
- </button>
-
- {:else if item.type === 'event'}
- <div class="mini-card event">
- <strong>{item.title}</strong>
- <span class="sub">{fmtEventDate(item.start)} · {item.member_name}</span>
- </div>
-
- {:else if item.type === 'expense'}
- <div class="mini-card expense">
- <strong>{item.title}</strong>
- <span class="sub">
- {money(item.amount)} · {item.category}
- {item.member_name ? ` · pagó ${item.member_name}`: ''}
- </span>
- </div>
-
- {:else if item.type === 'debt'}
- <div class="mini-card">
- <strong>{item.title}</strong>
- <span class="sub">
- {item.debtor_name} → {item.lender_name} · {money(item.amount)}
- {#if item.settled} · liquidada{:else if item.remaining < item.amount} · quedan {money(item.remaining)}{/if}
- </span>
- <button class="link feed-link" onclick={() => goto('debts')}>Ver deudas</button>
- </div>
-
- {:else if item.type === 'debt_payment'}
- <div class="mini-card">
- <strong>Abono de {money(item.amount)}</strong>
- <span class="sub">
- {item.debtor_name} → {item.lender_name}{#if item.title} · {item.title}{/if}
- </span>
- <button class="link feed-link" onclick={() => goto('debts')}>Ver deudas</button>
- </div>
-
- {:else if item.type === 'list_item'}
- <div class="mini-card">
- <strong>{item.text}</strong>
- <span class="sub">
- {#if item.action === 'done'}marcó como hecho en {item.list_name}{:else}añadido a {item.list_name}{/if}
- </span>
- <button class="link feed-link" onclick={() => goto('lists')}>Ver lista</button>
- </div>
-
- {:else if item.type === 'list_created'}
- <div class="mini-card">
- <strong>Creó la lista {item.list_name}</strong>
- <button class="link feed-link" onclick={() => goto('lists')}>Ver lista</button>
- </div>
-
- {:else if item.type === 'recipe'}
- <div class="mini-card">
- <strong>Nueva receta: {item.title}</strong>
- <button class="link feed-link" onclick={() => goto('meals', { section: 'recetas' })}>Ver recetas</button>
- </div>
-
- {:else if item.type === 'pantry'}
- <div class="mini-card">
- <strong>Añadió {item.name} a {item.location}</strong>
- </div>
-
- {:else if item.type === 'schedule'}
- <div class="mini-card">
- <strong>Nuevo bloque en Horario: {item.title}</strong>
- <span class="sub">{DAY_NAMES[item.weekday] ?? ''}{item.start_time ? ` · ${item.start_time}`: ''}</span>
  </div>
  {/if}
- </div>
 
  <div class="post-actions">
  <button
@@ -1478,39 +1448,64 @@
  color: var(--muted);
  }
 
-.post.head {
- display: flex;
- align-items: center;
- gap: 0.6rem;
- margin-bottom: 0.5rem;
+ .post {
+ padding: 0.8rem 0.95rem;
  }
 
-.who {
+ .post .head {
  display: flex;
- flex-direction: column;
+ align-items: flex-start;
+ gap: 0.55rem;
+ }
+
+ .post .avatar {
+ width: 30px;
+ height: 30px;
+ font-size: 0.78rem;
+ margin-top: 1px;
+ }
+
+ .summary {
  flex: 1;
  min-width: 0;
+ margin: 0;
+ font-size: 0.9rem;
+ line-height: 1.45;
+ overflow-wrap: anywhere;
  }
 
-.who small {
+ .summary strong {
+ font-weight: 600;
+ margin-right: 0.28rem;
+ }
+
+ .summary .when {
  color: var(--muted);
+ font-size: 0.78rem;
+ margin-left: 0.35rem;
+ white-space: nowrap;
  }
 
-.kind {
- opacity: 0.6;
+ .summary .inline-link {
+ padding: 0;
+ margin-left: 0.35rem;
+ border: none;
+ background: none;
+ font-size: 0.82rem;
  }
 
-.body {
+ .post .body {
  min-width: 0;
+ margin-top: 0.5rem;
  }
 
-.msg {
+ .msg {
  margin: 0;
  white-space: pre-wrap;
  word-break: break-word;
  }
 
-.media {
+ .media {
  width: 100%;
  max-height: 420px;
  object-fit: cover;
@@ -1524,41 +1519,6 @@
  cursor: default;
  }
 
-.mini-card {
- background: var(--bg);
- border-radius: 10px;
- padding: 0.55rem 0.75rem;
- display: flex;
- flex-direction: column;
- gap: 0.1rem;
- }
-
-.mini-card .sub {
- color: var(--muted);
- font-size: 0.82rem;
- }
-
-.feed-link {
- align-self: flex-start;
- margin-top: 0.15rem;
- }
-
-.mini-card.location {
- width: 100%;
- border: 1px solid transparent;
- background: var(--bg);
- color: inherit;
- font: inherit;
- text-align: left;
- cursor: pointer;
- }
-
-.mini-card.location:hover,
-.mini-card.location:focus-visible {
- border-color: var(--primary);
- }
-
-/* Acciones y comentarios del muro */
 .post-actions {
  display: flex;
  align-items: center;
