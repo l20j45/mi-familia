@@ -236,6 +236,21 @@ un interruptor para abrir Mi Familia al iniciar sesión; el ejecutable se llama
 `MiFamilia.exe`, fácil de reconocer en el Administrador de tareas y en la
 pestaña Inicio.
 
+**Actualizaciones automáticas (Windows)**: desde la versión 1.7.13 la app de
+escritorio incluye el actualizador de Tauri. En **Ajustes → Actualizaciones**
+puedes buscar la nueva versión, descargarla desde la release de GitHub,
+verificar su firma e instalarla sin buscar el instalador. Las versiones
+anteriores no traían actualizador, así que necesitan instalar el instalador
+nuevo una vez a mano. Cada release publica `MiFamilia-<versión>-x64-setup.exe`,
+su `.sig` y `latest.json` (generado por GitHub Actions en
+`.github/workflows/desktop-release.yml`). Para firmar los instaladores hace
+falta el secreto de repositorio `TAURI_SIGNING_PRIVATE_KEY` (y
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` si tiene contraseña), con una clave
+generada con `pnpm tauri signer generate -w ~/.tauri/mi-familia.key`; la clave
+pública está en `frontend/src-tauri/tauri.conf.json`. **Guarda la clave privada
+en un lugar seguro**: si se pierde, las instalaciones existentes no podrán
+actualizarse automáticamente y habrá que reinstalar a mano.
+
 ## Desarrollo
 
 Dos terminales (o doble clic en `dev.bat` en Windows, que prepara el entorno y

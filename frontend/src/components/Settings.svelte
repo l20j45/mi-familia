@@ -17,6 +17,12 @@
   checkNativeUpdate,
   installNativeUpdate,
  } from '../lib/native.js';
+ import {
+  desktopUpdaterSupported,
+  getDesktopAppVersion,
+  checkDesktopUpdate,
+  installDesktopUpdate,
+ } from '../lib/desktopUpdate.js';
 
  const CURRENCIES = [
  { symbol: '$', label: '$ Peso (MXN, ARS, COP, CLP…)' },
@@ -58,6 +64,15 @@ const desktop = isDesktopApp();
  let updateInfo = $state(null);
  let updateMsg = $state('');
  let updateErr = $state('');
+ let desktopVersion = $state('');
+ let desktopUpdateBusy = $state(false);
+ let desktopUpdateInstalling = $state(false);
+ let desktopUpdateInfo = $state(null);
+ let desktopUpdateMsg = $state('');
+ let desktopUpdateErr = $state('');
+ let desktopUpdateProgress = $state('');
+ let desktopUpdateHandle = null;
+ const desktopCanUpdate = desktopUpdaterSupported();
  let notifyPrefs = $state([]);
  let notifyErr = $state('');
  let adminStatus = $state(null);
@@ -72,6 +87,7 @@ const desktop = isDesktopApp();
    appBuild = info.build;
   }
   if (desktop) {
+   desktopVersion = await getDesktopAppVersion();
    try {
     autostartOn = await isAutostartEnabled();
    } catch (err) {
@@ -201,6 +217,69 @@ const desktop = isDesktopApp();
    updateErr = err?.message ?? String(err);
   } finally {
    installing = false;
+  }
+ }
+
+ async function checkDesktopAppUpdate() {
+  if (desktopUpdateBusy) return;
+  desktopUpdateBusy = true;
+  desktopUpdateMsg = '';
+  desktopUpdateErr = '';
+  desktopUpdateInfo = null;
+  desktopUpdateHandle = null;
+  desktopUpdateProgress = '';
+  try {
+   const found = await checkDesktopUpdate();
+   if (!found) {
+    desktopUpdateMsg = `Ya tienes la última versión (${desktopVersion || 'actual'}).`;
+   } else {
+    desktopUpdateHandle = found;
+    desktopUpdateInfo = {
+     version: found.version ?? '',
+     currentVersion: found.currentVersion ?? desktopVersion,
+     body: found.body ?? '',
+     date: found.date ?? '',
+    };
+    desktopUpdateMsg = `Hay una versión nueva: ${found.version}.`;
+   }
+  } catch (err) {
+   const msg = err?.message ?? String(err);
+   desktopUpdateErr = /404|not found|could not fetch|no se pudo/i.test(msg)
+    ? 'No se pudo comprobar la actualización. Puede que todavía no esté publicada para Windows.'
+    : `No se pudo comprobar la actualización: ${msg}`;
+  } finally {
+   desktopUpdateBusy = false;
+  }
+ }
+
+ async function installDesktopAppUpdate() {
+  if (desktopUpdateInstalling || !desktopUpdateHandle) return;
+  desktopUpdateInstalling = true;
+  desktopUpdateMsg = '';
+  desktopUpdateErr = '';
+  desktopUpdateProgress = 'Descargando…';
+  try {
+   let total = 0;
+   let downloaded = 0;
+   await installDesktopUpdate(desktopUpdateHandle, (event) => {
+    if (!event || typeof event !== 'object') return;
+    if (event.event === 'Started') {
+     total = Number(event.data?.contentLength ?? 0);
+     downloaded = 0;
+     desktopUpdateProgress = total ? 'Descargando 0%' : 'Descargando…';
+    } else if (event.event === 'Progress') {
+     downloaded += Number(event.data?.chunkLength ?? 0);
+     desktopUpdateProgress = total
+      ? `Descargando ${Math.min(99, Math.round((downloaded / total) * 100))}%`
+      : 'Descargando…';
+    } else if (event.event === 'Finished') {
+     desktopUpdateProgress = 'Instalando y reiniciando…';
+    }
+   });
+   desktopUpdateMsg = 'Actualización instalada. Reiniciando…';
+  } catch (err) {
+   desktopUpdateErr = `No se pudo instalar la actualización: ${err?.message ?? err}`;
+   desktopUpdateInstalling = false;
   }
  }
 
@@ -623,6 +702,43 @@ const desktop = isDesktopApp();
  cuando quieras desde aquí.
  </p>
  {#if autostartErr}<p class="error">{autostartErr}</p>{/if}
+ </div>
+ {/if}
+
+ {#if desktop}
+ <div class="card">
+ <h3>Actualizaciones</h3>
+ <p class="hint">
+ {#if desktopVersion}
+ Versión instalada: {desktopVersion}.
+ {:else}
+ Versión instalada: sin datos.
+ {/if}
+ {#if desktopCanUpdate}
+ Comprueba si hay una versión nueva y se instala sin salir de la app.
+ {:else}
+ La actualización automática está disponible en la app de Windows.
+ {/if}
+ </p>
+ {#if desktopCanUpdate}
+ <button type="button" class="primary" onclick={checkDesktopAppUpdate} disabled={desktopUpdateBusy || desktopUpdateInstalling}>
+ {desktopUpdateBusy ? 'Buscando…' : 'Buscar actualización'}
+ </button>
+ {#if desktopUpdateInfo}
+ <p class="hint">
+ Nueva versión {desktopUpdateInfo.version}{#if desktopUpdateInfo.body}: {desktopUpdateInfo.body}{/if}
+ </p>
+ <button type="button" class="primary" onclick={installDesktopAppUpdate} disabled={desktopUpdateInstalling}>
+ {desktopUpdateInstalling ? (desktopUpdateProgress || 'Instalando…') : 'Descargar e instalar'}
+ </button>
+ {/if}
+ {#if desktopUpdateMsg}<p class="ok">{desktopUpdateMsg}</p>{/if}
+ {#if desktopUpdateErr}<p class="error">{desktopUpdateErr}</p>{/if}
+ {#if desktopUpdateProgress && desktopUpdateInstalling}<p class="hint">{desktopUpdateProgress}</p>{/if}
+ <p class="hint">
+ La actualización se descarga desde GitHub y se verifica con la firma de Mi Familia.
+ </p>
+ {/if}
  </div>
  {/if}
 

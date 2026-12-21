@@ -1,0 +1,61 @@
+name: Desktop Windows release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag de la release (vX.Y.Z)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Instalar dependencias
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+      - name: Compilar instalador Windows con actualizador
+        working-directory: frontend
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm tauri build --bundles nsis
+      - name: Publicar instalador, firma y latest.json en la release
+        shell: pwsh
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = $env:TAG.Trim()
+          if (-not $tag) { throw "Falta el tag de la release" }
+          $version = $tag.TrimStart("v")
+          $dir = "frontend/src-tauri/target/release/bundle/nsis"
+          $exe = Get-ChildItem $dir -Filter "*-setup.exe" | Select-Object -First 1
+          if (-not $exe) { throw "No se encontró el instalador NSIS en $dir" }
+          $sigPath = "$($exe.FullName).sig"
+          if (-not (Test-Path $sigPath)) { throw "No se encontró la firma $sigPath" }
+          $asset = "MiFamilia-$version-x64-setup.exe"
+          Copy-Item $exe.FullName $asset
+          Copy-Item $sigPath "$asset.sig"
+          $url = "https://github.com/${{ github.repository }}/releases/download/$tag/$asset"
+          $notes = (gh release view $tag --json name -q .name) -join " "
+          python scripts/make-latest-json.py --version $version --platform windows-x86_64 --signature-file "$asset.sig" --url $url --notes "$notes" --out latest.json
+          gh release upload $tag $asset "$asset.sig" latest.json --clobber

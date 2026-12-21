@@ -164,7 +164,7 @@
  paragraphs: [
  'Nombre de la familia, moneda, tema, contraseña y avisos.',
  'En Avisos eliges qué tipos de aviso recibes (listas, citas, ubicación…) y puedes silenciar cada uno.',
- 'En Actualizaciones, la app Android busca e instala versiones nuevas sin pasar por la tienda.',
+ 'En Actualizaciones, la app Android y la app de escritorio para Windows buscan e instalan versiones nuevas sin pasar por tiendas.',
  ],
  },
  {

@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Genera el latest.json que consume el actualizador de Tauri en escritorio."""
+import argparse
+import datetime
+import json
+from pathlib import Path
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--version", required=True)
+    ap.add_argument("--platform", default="windows-x86_64")
+    ap.add_argument("--signature-file", required=True)
+    ap.add_argument("--url", required=True)
+    ap.add_argument("--notes", default="")
+    ap.add_argument("--out", required=True)
+    args = ap.parse_args()
+
+    signature = Path(args.signature_file).read_text(encoding="utf-8").strip()
+    if not signature:
+        raise SystemExit("La firma está vacía")
+    version = args.version.strip().lstrip("v")
+    payload = {
+        "version": version,
+        "notes": " ".join(args.notes.split())[:500],
+        "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        ),
+        "platforms": {
+            args.platform: {
+                "signature": signature,
+                "url": args.url,
+            }
+        },
+    }
+    Path(args.out).write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+if __name__ == "__main__":
+    main()
