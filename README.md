@@ -130,6 +130,9 @@ All configuration is done through environment variables in `.env` next to
 | `BGG_API_TOKEN` | No | BoardGameGeek application token for game search. Without it, games can be added manually or imported from a BGG CSV export. |
 | `FIREBASE_SERVICE_ACCOUNT` | No | Path (inside the container) to a Firebase service-account JSON, e.g. `/app/data/firebase-service-account.json`, for Android push via FCM. |
 | `WHISPER_MODEL` | No | faster-whisper model for voice dictation (`tiny`, `base`, `small`…). Default `base`; downloaded lazily to `/app/data/whisper` on first use. |
+| `LLM_API_KEY` | No | API key for an OpenAI-compatible LLM (OpenAI, OpenRouter, Groq…). Enables the **Rellenar con IA** button in the first-aid kit to autofill what a medicine is for. Key lives only in the backend; the medicine name is sent to the provider. |
+| `LLM_BASE_URL` | No | OpenAI-compatible base URL. Default `https://api.openai.com/v1`. |
+| `LLM_MODEL` | No | Model name for the LLM lookup. Default `gpt-4o-mini`. |
 | `BACKUPS_DIR` | No | Host folder mounted read-only at `/backups` (default `./backups`). The admin card in Ajustes shows the newest backup file found there. |
 
 Never commit `.env`, `backend/data/` or any key. For local backend development

@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, field_validator
 from sqlmodel import select
 
+from app import llm
 from app.database import DATA_DIR
 from app.deps import CurrentMember, SessionDep
 from app.diet import DIET_KEYS, diet_catalog, diet_info, INGREDIENT_LABELS, suggest as diet_suggest
@@ -1224,6 +1225,30 @@ def list_firstaid(session: SessionDep, member: CurrentMember) -> list[dict]:
         select(FirstAidItem).order_by(FirstAidItem.category, FirstAidItem.name)
     ).all()
     return [_serialize_firstaid(item) for item in rows]
+
+
+@router.get("/firstaid/lookup/status")
+def firstaid_lookup_status(_: CurrentMember) -> dict:
+    return llm.config()
+
+
+@router.get("/firstaid/lookup")
+async def firstaid_lookup(
+    _: CurrentMember,
+    name: str = Query(..., min_length=2, max_length=120),
+) -> dict:
+    """Busca con un LLM para qué sirve un medicamento (para el botiquín)."""
+    clean = " ".join(name.split())[:120]
+    if not llm.configured():
+        raise HTTPException(
+            status_code=503,
+            detail="Búsqueda con IA no configurada: añade LLM_API_KEY en el servidor",
+        )
+    try:
+        uses = await llm.medicine_uses(clean)
+    except llm.LLMError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"name": clean, "uses": uses}
 
 
 @router.post("/firstaid")

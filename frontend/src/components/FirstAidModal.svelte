@@ -31,11 +31,95 @@
   let cameraInput = $state(null);
   let galleryInput = $state(null);
 
+  // Autocompletado de «para qué sirve» con un LLM configurado en el servidor.
+  let aiReady = $state(false);
+  let aiBusy = $state(false);
+  let aiHint = $state('');
+  let autoUses = $state('');
+  let lastAutoName = '';
+  let lookupTimer = null;
+
   $effect(() => {
     return () => {
+      clearTimeout(lookupTimer);
       if (pendingPreview) URL.revokeObjectURL(pendingPreview);
     };
   });
+
+  $effect(() => {
+    let alive = true;
+    api
+      .get('/api/medical/firstaid/lookup/status')
+      .then((s) => {
+        if (alive) aiReady = !!s.configured;
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  });
+
+  async function lookupUses(force = false) {
+    if (!aiReady || aiBusy) return;
+    if (category !== 'medicamento') return;
+    const n = name.trim();
+    if (n.length < 3) return;
+    if (!force && (uses.trim() || n.toLowerCase() === lastAutoName)) return;
+    clearTimeout(lookupTimer);
+    const requestName = n.toLowerCase();
+    lastAutoName = requestName;
+    aiBusy = true;
+    aiHint = '';
+    try {
+      const data = await api.get(`/api/medical/firstaid/lookup?name=${encodeURIComponent(n)}`);
+      if (name.trim().toLowerCase() !== requestName) return;
+      if (data.uses) {
+        uses = data.uses;
+        autoUses = data.uses;
+        aiHint = 'Sugerido por IA. Revisa que coincida con tu caja.';
+      } else if (force) {
+        aiHint = 'No reconocí ese medicamento. Escribe para qué sirve a mano.';
+      }
+    } catch (err) {
+      lastAutoName = '';
+      if (force) aiHint = err.message;
+    } finally {
+      aiBusy = false;
+      if (name.trim().toLowerCase() !== requestName && !uses.trim()) scheduleLookup();
+    }
+  }
+
+  function scheduleLookup() {
+    clearTimeout(lookupTimer);
+    if (!aiReady || category !== 'medicamento' || uses.trim()) return;
+    if (name.trim().length < 3) return;
+    lookupTimer = setTimeout(() => lookupUses(false), 800);
+  }
+
+  function onNameInput(e) {
+    name = e.currentTarget.value;
+    if (autoUses && uses === autoUses) {
+      uses = '';
+      autoUses = '';
+      aiHint = '';
+    }
+    scheduleLookup();
+  }
+
+  function onUsesInput(e) {
+    uses = e.currentTarget.value;
+    if (uses !== autoUses) {
+      autoUses = '';
+      aiHint = '';
+    }
+  }
+
+  function pickCategory(key) {
+    category = key;
+    aiHint = '';
+    if (key === 'medicamento') scheduleLookup();
+    else clearTimeout(lookupTimer);
+  }
 
   function syncParent(data) {
     if (data && data.id != null) onupdated?.(data);
@@ -188,7 +272,7 @@
       </div>
     </div>
 
-    <input type="text" placeholder="Nombre (Ej. Ibuprofeno 400 mg, gasas)" aria-label="Nombre del elemento" bind:value={name} required />
+    <input type="text" placeholder="Nombre (Ej. Ibuprofeno 400 mg, gasas)" aria-label="Nombre del elemento" value={name} oninput={onNameInput} onblur={() => lookupUses(false)} required />
 
     <div class="kind-row" role="group" aria-label="Categoría">
       {#each CATEGORIES as c (c.key)}
@@ -196,13 +280,24 @@
           type="button"
           class="kind-chip"
           class:active={category === c.key}
-          onclick={() => (category = c.key)}
+          onclick={() => pickCategory(c.key)}
           aria-pressed={category === c.key}
         >{c.label}</button>
       {/each}
     </div>
 
-    <textarea rows="2" placeholder="¿Para qué sirve? (Ej. dolor, fiebre, cortes)" aria-label="¿Para qué sirve?" bind:value={uses}></textarea>
+    <div class="uses-field">
+      <div class="uses-head">
+        <span>¿Para qué sirve?</span>
+        {#if aiReady && category === 'medicamento'}
+          <button type="button" class="ai-btn" onclick={() => lookupUses(true)} disabled={aiBusy || name.trim().length < 3}>
+            {aiBusy ? 'Buscando…' : 'Rellenar con IA'}
+          </button>
+        {/if}
+      </div>
+      <textarea rows="2" placeholder="¿Para qué sirve? (Ej. dolor, fiebre, cortes)" aria-label="¿Para qué sirve?" value={uses} oninput={onUsesInput}></textarea>
+      {#if aiHint}<p class="hint">{aiHint}</p>{/if}
+    </div>
 
     <div class="row">
       <label>Cantidad <input type="text" placeholder="Ej. 1 caja" bind:value={quantity} /></label>
@@ -226,6 +321,36 @@
 </div>
 
 <style>
+.uses-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.uses-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.ai-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.ai-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .overlay {
   position: fixed;
   inset: 0;
