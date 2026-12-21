@@ -27,7 +27,7 @@ try {
   scp $tgz "${Host_}:/tmp/mi-familia.tgz"
 
   Write-Host "Reconstruyendo en la Pi (puede tardar)..." -ForegroundColor Cyan
-  ssh $Host_ "mkdir -p $Dest && tar -xzf /tmp/mi-familia.tgz -C $Dest && rm /tmp/mi-familia.tgz && cd $Dest && docker compose up -d --build 2>&1 | tail -20"
+  ssh $Host_ "mkdir -p $Dest && tar -xzf /tmp/mi-familia.tgz -C $Dest && rm /tmp/mi-familia.tgz && chmod +x $Dest/scripts/*.sh && cd $Dest && docker compose up -d --build 2>&1 | tail -20"
 
   Write-Host "Comprobando..." -ForegroundColor Cyan
   $check = 'cd ' + $Dest + ' && if [ ! -f .env ]; then echo "FALTA .env en la Pi"; elif [ $(awk -F= ''/^SECRET_KEY=/{print length($2)}'' .env) -lt 32 ]; then echo "AVISO: SECRET_KEY corta o placeholder"; fi'
