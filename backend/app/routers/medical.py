@@ -793,17 +793,18 @@ def list_diets(session: SessionDep, _: CurrentMember) -> dict:
         "diets": [_serialize_diet(d) for d in rows],
         "types": diet_catalog(),
         "ingredients": INGREDIENT_LABELS,
+        "ai": llm.config(),
     }
 
 
 @router.get("/diets/suggestions")
-def diet_suggestions(
+async def diet_suggestions(
     session: SessionDep,
     _: CurrentMember,
     ingredient: str = Query(..., max_length=80),
     member_id: int | None = None,
 ) -> dict:
-    """Ideas y recetas compatibles con la dieta del miembro para un ingrediente."""
+    """Ideas locales, recetas de la familia y (si hay LLM) recetas con IA."""
     diet_type = "omnivora"
     if member_id is not None:
         diet = session.exec(
@@ -815,7 +816,17 @@ def diet_suggestions(
         {"id": r.id, "title": r.title, "ingredients": r.ingredients}
         for r in session.exec(select(Recipe).order_by(Recipe.title)).all()
     ]
-    return diet_suggest(ingredient, diet_type, recipes)
+    result = diet_suggest(ingredient, diet_type, recipes)
+    if llm.configured():
+        result["llm"] = await llm.recipe_suggestions(ingredient, diet_type)
+    else:
+        result["llm"] = {
+            "configured": False,
+            "recipes": [],
+            "note": "",
+            "error": "",
+        }
+    return result
 
 
 @router.put("/diets/{member_id}")

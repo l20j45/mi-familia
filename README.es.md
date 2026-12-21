@@ -135,7 +135,7 @@ Todo se configura con variables de entorno en el `.env` junto a
 | `BGG_API_TOKEN` | No | Token de aplicación de BoardGameGeek para buscar juegos. Sin él se pueden añadir a mano o importar el CSV de tu colección de BGG. |
 | `FIREBASE_SERVICE_ACCOUNT` | No | Ruta (dentro del contenedor) al JSON de cuenta de servicio de Firebase, p. ej. `/app/data/firebase-service-account.json`, para push Android por FCM. |
 | `WHISPER_MODEL` | No | Modelo de faster-whisper para dictar (`tiny`, `base`, `small`…). Por defecto `base`; se descarga en `/app/data/whisper` la primera vez que se usa. |
-| `LLM_API_KEY` | No | Clave de API de un LLM compatible con OpenAI (OpenAI, OpenRouter, Groq…). Activa el botón **Rellenar con IA** del botiquín para completar para qué sirve un medicamento. Vive solo en el backend; el nombre del medicamento se envía al proveedor. |
+| `LLM_API_KEY` | No | Clave de API de un LLM compatible con OpenAI (OpenAI, OpenRouter, Groq, DeepSeek…). Activa el botón **Rellenar con IA** del botiquín y las recetas sugeridas por IA en Dieta. Vive solo en el backend; el nombre del medicamento o el ingrediente se envía al proveedor. |
 | `LLM_BASE_URL` | No | URL base compatible con OpenAI. Por defecto `https://api.openai.com/v1`. |
 | `LLM_MODEL` | No | Modelo usado en la búsqueda con LLM. Por defecto `gpt-4o-mini`. |
 | `BACKUPS_DIR` | No | Carpeta del host montada en lectura en `/backups` (por defecto `./backups`). La tarjeta de administración de Ajustes muestra la copia más reciente que encuentre ahí. |

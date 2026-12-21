@@ -7,12 +7,16 @@ La clave vive solo en el entorno del backend (nunca en el frontend):
 
 Sirve con OpenAI, OpenRouter, Groq, DeepSeek, Gemini (endpoint compatible)…
 """
+import json
 import os
 import re
 
 import httpx
 
+from app.diet import diet_info
+
 _cache: dict[str, str] = {}
+_recipe_cache: dict[tuple[str, str], dict] = {}
 
 
 class LLMError(RuntimeError):
@@ -47,6 +51,7 @@ async def complete(
     *,
     max_tokens: int = 120,
     temperature: float = 0.2,
+    timeout: float = 20,
 ) -> str:
     """Pide una respuesta de chat al proveedor configurado."""
     key = _api_key()
@@ -67,7 +72,7 @@ async def complete(
         "Content-Type": "application/json",
     }
     try:
-        async with httpx.AsyncClient(timeout=20) as client:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             res = await client.post(url, headers=headers, json=payload)
     except httpx.HTTPError as exc:
         raise LLMError("No se pudo conectar con el servicio de IA") from exc
@@ -120,3 +125,125 @@ async def medicine_uses(name: str) -> str:
     cleaned = _clean_answer(answer)
     _cache[key] = cleaned
     return cleaned
+
+
+def _extract_json(text: str) -> dict | None:
+    """Saca el objeto JSON de la respuesta (tolera ```json y texto alrededor)."""
+    s = str(text or "").strip()
+    if s.startswith("```"):
+        s = re.sub(r"^```(?:json)?\s*", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"\s*```$", "", s)
+    try:
+        data = json.loads(s)
+        if isinstance(data, dict):
+            return data
+    except ValueError:
+        pass
+    start, end = s.find("{"), s.rfind("}")
+    if start != -1 and end > start:
+        try:
+            data = json.loads(s[start : end + 1])
+            if isinstance(data, dict):
+                return data
+        except ValueError:
+            pass
+    return None
+
+
+def _clean_list(value, *, limit: int, max_len: int) -> list[str]:
+    if isinstance(value, str):
+        value = re.split(r"[\n,;]+", value)
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    for item in value:
+        t = " ".join(str(item or "").split()).strip()
+        if not t:
+            continue
+        out.append(t[:max_len])
+        if len(out) >= limit:
+            break
+    return out
+
+
+async def recipe_suggestions(
+    ingredient: str, diet_type: str = "omnivora"
+) -> dict:
+    """Pide a un LLM recetas en español con un ingrediente, adaptadas a la dieta.
+
+    Devuelve {configured, recipes:[{title, summary, ingredients, steps}], note, error}.
+    Cachea en memoria por (ingrediente, dieta); nunca lanza LLMError (lo devuelve).
+    """
+    clean = " ".join(str(ingredient or "").split())[:80]
+    if not clean or not configured():
+        return {
+            "configured": configured(),
+            "recipes": [],
+            "note": "",
+            "error": "",
+        }
+    info = diet_info(diet_type)
+    key = (clean.lower(), info["key"])
+    if key in _recipe_cache:
+        return dict(_recipe_cache[key])
+
+    avoid = ", ".join(info.get("avoid", [])) or "ninguno"
+    limit = ", ".join(info.get("limit", [])) or "ninguno"
+    system = (
+        "Eres un cocinero de casa que escribe en español. Cuidas las dietas con rigor "
+        "y respondes SOLO con JSON válido, sin texto adicional ni markdown."
+    )
+    prompt = (
+        f"Propón hasta 4 recetas sencillas para cocinar con «{clean}» que encajen "
+        f"con la dieta {info['label']}.\n"
+        f"Evitar: {avoid}.\n"
+        f"Con moderación: {limit}.\n"
+        "Devuelve un objeto JSON exactamente con esta forma:\n"
+        '{"note": "frase breve (máximo 160 caracteres) o cadena vacía", '
+        '"recipes": [{"title": "nombre de la receta", '
+        '"summary": "frase corta de cómo queda", '
+        '"ingredients": ["ingrediente con cantidad", "..."], '
+        '"steps": ["paso breve", "..."]}]}\n'
+        "Reglas:\n"
+        f"- Cada receta debe usar «{clean}» y respetar la dieta.\n"
+        "- 3 a 6 ingredientes por receta y 2 a 4 pasos cortos por receta.\n"
+        f"- Si «{clean}» no encaja con la dieta, devuelve \"recipes\": [] y explica "
+        'en "note" por qué y con qué sustituirlo.\n'
+        "- No inventes marcas ni datos médicos."
+    )
+    try:
+        raw = await complete(system, prompt, max_tokens=1200, temperature=0.4, timeout=40)
+    except LLMError as exc:
+        return {"configured": True, "recipes": [], "note": "", "error": str(exc)}
+
+    data = _extract_json(raw) or {}
+    items = data.get("recipes") if isinstance(data.get("recipes"), list) else []
+    recipes = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        title = " ".join(str(item.get("title") or "").split())[:120]
+        if not title:
+            continue
+        summary = " ".join(str(item.get("summary") or "").split())[:240]
+        recipes.append(
+            {
+                "title": title,
+                "summary": summary,
+                "ingredients": _clean_list(item.get("ingredients"), limit=12, max_len=120),
+                "steps": _clean_list(item.get("steps"), limit=8, max_len=240),
+            }
+        )
+        if len(recipes) >= 5:
+            break
+    note = " ".join(str(data.get("note") or "").split())[:300]
+    if not recipes and not note:
+        return {
+            "configured": True,
+            "recipes": [],
+            "note": "",
+            "error": "La IA no devolvió recetas reconocibles",
+        }
+    result = {"configured": True, "recipes": recipes, "note": note, "error": ""}
+    _recipe_cache[key] = result
+    return dict(result)

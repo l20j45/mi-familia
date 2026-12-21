@@ -109,7 +109,7 @@
  title: 'Salud',
  paragraphs: [
  'Citas médicas, expediente (alergias, medicación, condiciones y vacunas), signos vitales con gráficas, estudios médicos escaneados, seguimientos, botiquín y dieta.',
- 'En Dieta eliges el tipo de dieta de cada miembro y ves pautas básicas. Con un ingrediente (o uno de la despensa) sugiere ideas de comida compatibles y recetas del recetario que lo usan. Las sugerencias son orientativas.',
+ 'En Dieta eliges el tipo de dieta de cada miembro y ves pautas básicas. Con un ingrediente (o uno de la despensa) sugiere ideas de comida compatibles y recetas del recetario que lo usan. Si el servidor tiene un LLM configurado, también propone recetas adaptadas a la dieta. Las sugerencias son orientativas.',
  'Los estudios se guardan en Documentos. Un registro privado (cita, entrada, estudio o medición) solo lo ve quien lo creó, y solo esa persona puede cambiarlo a compartido.',
  ],
  },

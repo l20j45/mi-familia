@@ -14,6 +14,7 @@
   let notesDraft = $state('');
   let loading = $state(true);
   let saving = $state(false);
+  let aiConfigured = $state(false);
   let error = $state('');
   let savedMsg = $state('');
 
@@ -72,6 +73,7 @@
       types = d.types ?? [];
       diets = d.diets ?? [];
       ingredients = d.ingredients ?? [];
+      aiConfigured = !!d.ai?.configured;
       pantryNames = (Array.isArray(p) ? p : []).map((x) => x?.name).filter(Boolean);
       if (!selected && members.length) {
         selected = members[0].id;
@@ -269,10 +271,16 @@
     {/if}
 
     <section class="card ideas">
-      <h3><Icon name="utensils-crossed" size={15} /> Ideas con un ingrediente</h3>
+      <h3>
+        <Icon name="utensils-crossed" size={15} /> Ideas con un ingrediente
+        {#if aiConfigured}<span class="ai-badge" title="Búsqueda de recetas con IA activa">IA activa</span>{/if}
+      </h3>
       <p class="hint">
-        Escribe un ingrediente o elige uno de la despensa y verás ideas compatibles con la dieta de {currentMember.name} y recetas del recetario que lo usan.
+        Escribe un ingrediente o elige uno de la despensa y verás ideas compatibles con la dieta de {currentMember.name}, recetas del recetario que lo usan{#if aiConfigured} y recetas propuestas por IA{/if}.
       </p>
+      {#if !aiConfigured}
+        <p class="hint">La búsqueda de recetas con IA no está activada en el servidor.</p>
+      {/if}
       <form class="search" onsubmit={(e) => { e.preventDefault(); searchIdeas(); }}>
         <input
           type="text"
@@ -330,7 +338,30 @@
             {/each}
           </ul>
         {/if}
-        {#if !result.ideas?.length && !result.recipes?.length && !result.message}
+        {#if result.llm?.recipes?.length}
+          <h4>Recetas con IA · {result.diet_label}</h4>
+          {#if result.llm.note}<p class="hint">{result.llm.note}</p>{/if}
+          <ul class="idea-list">
+            {#each result.llm.recipes as r, i (i)}
+              <li>
+                <strong>{r.title}</strong>
+                {#if r.summary}<small class="muted">{r.summary}</small>{/if}
+                {#if r.ingredients?.length}<small class="muted">Ingredientes: {r.ingredients.join(' · ')}</small>{/if}
+                {#if r.steps?.length}
+                  <details>
+                    <summary>Preparación</summary>
+                    <ol>{#each r.steps as step, j (j)}<li>{step}</li>{/each}</ol>
+                  </details>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {:else if result.llm?.error}
+          <p class="hint result-msg">No se pudieron buscar recetas con IA: {result.llm.error}</p>
+        {:else if result.llm?.note}
+          <p class="hint result-msg">{result.llm.note}</p>
+        {/if}
+        {#if !result.ideas?.length && !result.recipes?.length && !result.llm?.recipes?.length && !result.llm?.note && !result.llm?.error && !result.message}
           <p class="hint result-msg">Sin ideas para ese ingrediente con esta dieta.</p>
         {/if}
       {/if}
@@ -531,6 +562,33 @@
 
   .idea-list small {
     font-size: 0.8rem;
+  }
+
+  .idea-list details {
+    margin-top: 0.25rem;
+    font-size: 0.82rem;
+  }
+
+  .idea-list details summary {
+    cursor: pointer;
+    color: var(--primary);
+  }
+
+  .idea-list details ol {
+    margin: 0.3rem 0 0;
+    padding-left: 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+
+  .ai-badge {
+    font-size: 0.68rem;
+    font-weight: 500;
+    color: var(--primary);
+    border: 1px solid var(--primary);
+    border-radius: 999px;
+    padding: 0.1rem 0.45rem;
   }
 
   .disclaimer {
