@@ -5,7 +5,7 @@
  Contact, Users, Monitor, Settings as SettingsIcon, ChevronsLeft, ChevronsRight, ChevronRight, Search as SearchIcon, LogOut, CalendarClock, Map, Menu, X, WifiOff,
  Minimize2, Maximize2,
  Car, Plug, CreditCard, ShieldCheck, PawPrint, BookOpen, ClipboardList, CircleHelp,
- ShoppingCart, ListTodo, Tag, Dices,
+ ShoppingCart, ListTodo, Tag, Dices, NotebookPen, BriefcaseMedical,
  } from 'lucide-svelte';
  import { api, session, settings, loadSettings, clearSession, updateSessionMember } from './lib/api.svelte.js';
  import { connectWS, disconnectWS, on, onReconnect } from './lib/realtime.js';
@@ -25,6 +25,8 @@
  import Debts from './components/Debts.svelte';
  import Maintenance from './components/Maintenance.svelte';
  import Salud from './components/Salud.svelte';
+ import Seguimiento from './components/Seguimiento.svelte';
+ import Botiquin from './components/Botiquin.svelte';
  import Casa from './components/Casa.svelte';
  import Settings from './components/Settings.svelte';
  import Ayudas from './components/Ayudas.svelte';
@@ -41,7 +43,7 @@
  import { locationSharing, bindLocationSharingVisibility } from './lib/locationSharing.svelte.js';
  import { untrack } from 'svelte';
 
- const HASH_VIEWS = new Set(['dashboard','calendar','schedule','map','lists','meals','games','chat','gallery','budget','debts','pantry','casa','maintenance','salud','documents','contacts','family','kiosk','ayudas','settings']);
+ const HASH_VIEWS = new Set(['dashboard','calendar','schedule','map','lists','meals','games','chat','gallery','budget','debts','pantry','casa','maintenance','salud','seguimiento','botiquin','documents','contacts','family','kiosk','ayudas','settings']);
  function initialView() {
  const h = location.hash.replace('#', '');
  return HASH_VIEWS.has(h) ? h : 'dashboard';
@@ -149,19 +151,20 @@ let errorToastTimer = null;
  dashboard: LayoutDashboard, calendar: CalendarDays, schedule: CalendarClock, map: Map, lists: ListChecks,
  meals: UtensilsCrossed, games: Dices, chat: MessageSquare, gallery: Images, budget: Wallet,
  debts: HandCoins, pantry: Package, casa: House, maintenance: Wrench,
- salud: Stethoscope, documents: FolderOpen, contacts: Contact, family: Users,
+ salud: Stethoscope, seguimiento: NotebookPen, botiquin: BriefcaseMedical, documents: FolderOpen, contacts: Contact, family: Users,
  kiosk: Monitor, ayudas: CircleHelp, settings: SettingsIcon,
  };
  const MENU_LABELS = {
  dashboard: 'Inicio', calendar: 'Calendario', schedule: 'Horario', map: 'Mapa', lists: 'Listas', meals: 'Comidas', games: 'Juegos',
  chat: 'Chat', gallery: 'Fotos', budget: 'Gastos', debts: 'Deudas',
- pantry: 'Despensa', casa: 'Casa', maintenance: 'Mantenim.', salud: 'Salud', documents: 'Documentos',
+ pantry: 'Despensa', casa: 'Casa', maintenance: 'Mantenim.', salud: 'Salud', seguimiento: 'Seguimiento', botiquin: 'Botiquín', documents: 'Documentos',
  contacts: 'Contactos', family: 'Familia', kiosk: 'Cocina', ayudas: 'Ayudas', settings: 'Ajustes',
  };
  const MENU_GROUPS = [
  { label: 'Día a día', items: ['calendar', 'schedule', 'lists', 'meals', 'games', 'chat', 'gallery'] },
  { label: 'Finanzas', items: ['budget', 'debts'] },
- { label: 'Hogar', items: ['pantry', 'casa', 'maintenance', 'salud'] },
+ { label: 'Hogar', items: ['pantry', 'casa', 'maintenance'] },
+ { label: 'Salud', items: ['salud', 'seguimiento', 'botiquin'] },
  { label: 'Más', items: ['documents', 'contacts', 'family', 'map', 'kiosk', 'ayudas'] },
  ];
  const CASA_SUBS = [
@@ -178,6 +181,7 @@ let errorToastTimer = null;
  const SALUD_SUBS = [
  { tab: 'appointments', icon: CalendarDays, label: 'Citas médicas' },
  { tab: 'records', icon: ClipboardList, label: 'Expediente' },
+ { tab: 'followups', icon: NotebookPen, label: 'Seguimientos' },
  ];
 
  // Categorías de listas dinámicas: Compras/Tareas + las que el usuario cree
@@ -229,11 +233,11 @@ let errorToastTimer = null;
  const isNarrow = () => typeof window !== 'undefined' && window.innerWidth <= 900;
  const GROUP_DEFAULTS = () =>
  isNarrow()
- ? { 'Día a día': false, Finanzas: false, Hogar: false, 'Más': false }
- : { 'Día a día': true, Finanzas: true, Hogar: true, 'Más': true };
+ ? { 'Día a día': false, Finanzas: false, Hogar: false, Salud: false, 'Más': false }
+ : { 'Día a día': true, Finanzas: true, Hogar: true, Salud: true, 'Más': true };
 
  let openGroups = $state(
- JSON.parse(localStorage.getItem('fw_groups_v2') ?? 'null') ?? GROUP_DEFAULTS()
+ { ...GROUP_DEFAULTS(), ...(JSON.parse(localStorage.getItem('fw_groups_v2') ?? 'null') ?? {}) }
  );
 
  function toggleGroup(label) {
@@ -835,6 +839,10 @@ let errorToastTimer = null;
  <Maintenance />
  {:else if view === 'salud'}
  <Salud {members} initialTab={saludTab} />
+ {:else if view === 'seguimiento'}
+ <Seguimiento {members} />
+ {:else if view === 'botiquin'}
+ <Botiquin />
  {:else if view === 'kiosk'}
  <Kiosk onexit={() => switchView('dashboard')} />
  {:else if view === 'ayudas'}

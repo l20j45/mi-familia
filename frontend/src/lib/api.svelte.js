@@ -9,7 +9,9 @@ const MEMBER_KEY = "fw_member";
 
 /** Las fotos de citas exigen sesión: un <img> no envía cabeceras, así que va el token en la URL. */
 export function mediaUrl(url) {
-  if (!url || !url.includes('/api/medical/photos/') || !session.token) return url;
+  if (!url || !session.token) return url;
+  // Las fotos médicas y de seguimiento van con token; el resto de /api/media es público.
+  if (!url.includes('/api/medical/photos/') && !url.includes('/api/medical/followup-photos/')) return url;
   return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(session.token)}`;
 }
 

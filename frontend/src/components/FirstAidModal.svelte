@@ -1,0 +1,399 @@
+<script>
+  import { backguard } from '../lib/backguard.js';
+  import Icon from './Icon.svelte';
+  import { api } from '../lib/api.svelte.js';
+  import { isTemp } from '../lib/optimistic.js';
+  import { prepareImage } from '../lib/image.js';
+
+  let { item = null, onclose, onsave = null, onremove = null, onupdated = null } = $props();
+
+  const existing = $derived(!!item?.id && !isTemp(item.id));
+
+  const CATEGORIES = [
+    { key: 'medicamento', label: 'Medicamento' },
+    { key: 'material', label: 'Material de curación' },
+    { key: 'instrumental', label: 'Instrumental' },
+    { key: 'otro', label: 'Otro' },
+  ];
+
+  let name = $state(item?.name ?? '');
+  let category = $state(item?.category ?? 'medicamento');
+  let uses = $state(item?.uses ?? '');
+  let quantity = $state(item?.quantity ?? '');
+  let location = $state(item?.location ?? '');
+  let expiresAt = $state(item?.expires_at ?? '');
+  let notes = $state(item?.notes ?? '');
+  let photoUrl = $state(item?.image_url ?? '');
+  let pendingFile = $state(null);
+  let pendingPreview = $state('');
+  let busy = $state(false);
+  let error = $state('');
+  let cameraInput = $state(null);
+  let galleryInput = $state(null);
+
+  $effect(() => {
+    return () => {
+      if (pendingPreview) URL.revokeObjectURL(pendingPreview);
+    };
+  });
+
+  function syncParent(data) {
+    if (data && data.id != null) onupdated?.(data);
+  }
+
+  async function onPhotoPicked(e) {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    error = '';
+    if (!file.type.startsWith('image/') && !/\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.name || '')) {
+      error = 'El archivo elegido no es una imagen.';
+      return;
+    }
+    if (!existing) {
+      if (pendingPreview) URL.revokeObjectURL(pendingPreview);
+      pendingFile = await prepareImage(file, { maxSide: 1600 });
+      pendingPreview = URL.createObjectURL(pendingFile);
+      return;
+    }
+    busy = true;
+    try {
+      const ready = await prepareImage(file, { maxSide: 1600 });
+      const form = new FormData();
+      form.append('file', ready);
+      const data = await api.postForm(`/api/medical/firstaid/${item.id}/photo`, form);
+      photoUrl = data.image_url ?? '';
+      syncParent(data);
+    } catch (err) {
+      error = err.message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function removePhoto() {
+    error = '';
+    if (!existing) {
+      if (pendingPreview) URL.revokeObjectURL(pendingPreview);
+      pendingFile = null;
+      pendingPreview = '';
+      return;
+    }
+    if (!photoUrl) return;
+    const before = photoUrl;
+    photoUrl = '';
+    busy = true;
+    try {
+      const data = await api.del(`/api/medical/firstaid/${item.id}/photo`);
+      photoUrl = data.image_url ?? '';
+      syncParent(data);
+    } catch (err) {
+      photoUrl = before;
+      error = err.message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function save(e) {
+    e.preventDefault();
+    error = '';
+    if (!name.trim()) {
+      error = 'Escribe el nombre del elemento.';
+      return;
+    }
+    const body = {
+      name: name.trim(),
+      category,
+      uses: uses.trim(),
+      quantity: quantity.trim(),
+      location: location.trim(),
+      expires_at: expiresAt || null,
+      notes: notes.trim(),
+    };
+    if (onsave) {
+      onsave(body, existing ? item : null, pendingFile);
+      onclose();
+      return;
+    }
+    busy = true;
+    try {
+      let saved;
+      if (existing) {
+        saved = await api.patch(`/api/medical/firstaid/${item.id}`, body);
+      } else {
+        saved = await api.post('/api/medical/firstaid', body);
+        if (pendingFile) {
+          const form = new FormData();
+          form.append('file', pendingFile);
+          saved = await api.postForm(`/api/medical/firstaid/${saved.id}/photo`, form);
+        }
+      }
+      syncParent(saved);
+      onclose();
+    } catch (err) {
+      error = err.message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function remove() {
+    if (onremove) {
+      onremove(item);
+      onclose();
+      return;
+    }
+    busy = true;
+    try {
+      await api.del(`/api/medical/firstaid/${item.id}`);
+      onclose();
+    } catch (err) {
+      error = err.message;
+      busy = false;
+    }
+  }
+</script>
+
+<!-- unslop-anything-ignore clickable-div -->
+<div class="overlay" use:backguard={onclose} role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && onclose()} onkeydown={(e) => e.key === 'Escape' && onclose()}>
+  <form class="modal" onsubmit={save}>
+    <h3>{existing ? 'Editar elemento' : 'Nuevo elemento del botiquín'}</h3>
+
+    <div class="photo-row">
+      {#if pendingPreview || photoUrl}
+        <div class="photo-preview">
+          <img src={pendingPreview || photoUrl} alt="Foto del elemento" />
+          <button type="button" class="remove-photo" onclick={removePhoto} title="Quitar foto" aria-label="Quitar foto" disabled={busy}>
+            <Icon name="trash" size={13} />
+          </button>
+        </div>
+      {:else}
+        <div class="photo-empty"><Icon name="camera" size={22} /></div>
+      {/if}
+      <div class="photo-actions">
+        <span class="photos-title">Foto</span>
+        <div class="photo-buttons">
+          <button type="button" onclick={() => cameraInput?.click()} disabled={busy}>
+            <Icon name="camera" size={15} /> Tomar foto
+          </button>
+          <button type="button" onclick={() => galleryInput?.click()} disabled={busy}>
+            <Icon name="images" size={15} /> Elegir
+          </button>
+        </div>
+        {#if busy}<p class="hint">Subiendo foto…</p>{/if}
+        <input type="file" accept="image/*" capture="environment" hidden bind:this={cameraInput} onchange={onPhotoPicked} />
+        <input type="file" accept="image/*" hidden bind:this={galleryInput} onchange={onPhotoPicked} />
+      </div>
+    </div>
+
+    <input type="text" placeholder="Nombre (Ej. Ibuprofeno 400 mg, gasas)" aria-label="Nombre del elemento" bind:value={name} required />
+
+    <div class="kind-row" role="group" aria-label="Categoría">
+      {#each CATEGORIES as c (c.key)}
+        <button
+          type="button"
+          class="kind-chip"
+          class:active={category === c.key}
+          onclick={() => (category = c.key)}
+          aria-pressed={category === c.key}
+        >{c.label}</button>
+      {/each}
+    </div>
+
+    <textarea rows="2" placeholder="¿Para qué sirve? (Ej. dolor, fiebre, cortes)" aria-label="¿Para qué sirve?" bind:value={uses}></textarea>
+
+    <div class="row">
+      <label>Cantidad <input type="text" placeholder="Ej. 1 caja" bind:value={quantity} /></label>
+      <label>Caduca <input type="date" bind:value={expiresAt} /></label>
+    </div>
+
+    <input type="text" placeholder="Dónde está (Ej. Baño, cocina)" aria-label="Dónde está" bind:value={location} />
+    <textarea rows="2" placeholder="Notas (opcional)" aria-label="Notas (opcional)" bind:value={notes}></textarea>
+
+    {#if error}<p class="error">{error}</p>{/if}
+
+    <div class="actions">
+      {#if existing}
+        <button type="button" class="danger" onclick={remove} disabled={busy} aria-label="Eliminar elemento"><Icon name="trash" size={15} /></button>
+      {/if}
+      <span class="spacer"></span>
+      <button type="button" onclick={onclose}>Cancelar</button>
+      <button type="submit" class="primary" disabled={busy}>{existing ? 'Guardar' : 'Añadir al botiquín'}</button>
+    </div>
+  </form>
+</div>
+
+<style>
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.5);
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  z-index: 60;
+}
+
+.modal {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 1.25rem;
+  width: min(480px, 100%);
+  max-height: 90dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+h3 {
+  margin: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+}
+
+.kind-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.kind-chip {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.kind-chip.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.photo-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.7rem;
+}
+
+.photo-preview,
+.photo-empty {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  border-radius: 10px;
+  border: 1px dashed var(--border);
+  background: var(--bg);
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  overflow: hidden;
+}
+
+.photo-preview {
+  border-style: solid;
+}
+
+.photo-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.remove-photo {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.3rem;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.photo-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.photos-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.photo-buttons {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.photo-buttons button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.82rem;
+  padding: 0.35rem 0.6rem;
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.error {
+  margin: 0;
+  color: #ef4444;
+  font-size: 0.85rem;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.spacer {
+  flex: 1;
+}
+
+@media (max-width: 480px) {
+  .overlay {
+    padding: 0.5rem;
+  }
+
+  .modal {
+    padding: 1rem;
+    max-height: 92dvh;
+  }
+}
+</style>

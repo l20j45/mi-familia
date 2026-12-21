@@ -475,6 +475,8 @@ const NAV_TARGETS = [
   [/^(?:casa|hogar|inventario del hogar)$/, 'casa', 'Casa'],
   [/^mantenimiento$/, 'maintenance', 'Mantenimiento'],
   [/^(?:salud|medico|medica|expediente|expediente medico|citas medicas)$/, 'salud', 'Salud'],
+  [/^(?:seguimientos?|recetas? medicas?)$/, 'seguimiento', 'Seguimiento'],
+  [/^(?:botiquin|primeros auxilios)$/, 'botiquin', 'Botiquín'],
   [/^(?:documentos?|papra)$/, 'documents', 'Documentos'],
   [/^contactos?$/, 'contacts', 'Contactos'],
   [/^(?:familia|miembros|ajustes de familia)$/, 'family', 'Familia'],

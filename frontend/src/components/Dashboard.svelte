@@ -751,8 +751,12 @@
 
  <!-- Composer -->
  <form class="composer" onsubmit={post}>
- <span class="avatar" style={`background:${session.member.color}`}>
+ <span class="avatar" style={session.member.avatar ? '' : `background:${session.member.color}`}>
+ {#if session.member.avatar}
+ <img src={mediaUrl(session.member.avatar)} alt={session.member.name} />
+ {:else}
  {initials(session.member.name)}
+ {/if}
  </span>
  <input type="text" placeholder="Escribe un mensaje o una orden" aria-label="Escribe un mensaje o una orden" bind:value={draft} maxlength="2000" />
  <button

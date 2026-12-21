@@ -11,9 +11,13 @@ from sqlmodel import select
 
 from app.database import DATA_DIR
 from app.deps import CurrentMember, SessionDep
+from app.media import media_url
 from app.models import (
     Appointment,
     AppointmentPhoto,
+    FirstAidItem,
+    FollowUp,
+    FollowUpPhoto,
     Member,
     MedicalEntry,
     MedicalStudy,
@@ -29,6 +33,12 @@ router = APIRouter(prefix="/api/medical", tags=["medical"])
 
 APPT_MEDIA_DIR = DATA_DIR / "media" / "appointments"
 APPT_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+# Las fotos de seguimientos van con token (no bajo /api/media estático).
+FOLLOWUP_MEDIA_DIR = DATA_DIR / "followups"
+FOLLOWUP_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+# Las fotos del botiquín sí se sirven desde /api/media (como las de casa).
+FIRSTAID_MEDIA_DIR = DATA_DIR / "media" / "firstaid"
+FIRSTAID_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
 APPOINTMENT_STATUS = ("scheduled", "done", "cancelled")
 ENTRY_KINDS = ("alergia", "condicion", "medicacion", "vacuna", "nota")
@@ -100,6 +110,57 @@ STUDY_KINDS = {
     "tomografia": {"label": "Tomografía", "icon": "layers"},
     "otro": {"label": "Otro", "icon": "file"},
 }
+
+FOLLOWUP_KINDS = {
+    "consulta": {"label": "Consulta", "icon": "stethoscope"},
+    "receta": {"label": "Receta", "icon": "pill"},
+    "tratamiento": {"label": "Tratamiento", "icon": "clipboard"},
+    "control": {"label": "Control", "icon": "calendar"},
+    "otro": {"label": "Otro", "icon": "file"},
+}
+
+FIRSTAID_CATEGORIES = {
+    "medicamento": {"label": "Medicamento", "icon": "pill"},
+    "material": {"label": "Material de curación", "icon": "shield"},
+    "instrumental": {"label": "Instrumental", "icon": "wrench"},
+    "otro": {"label": "Otro", "icon": "package"},
+}
+
+
+class FollowUpInput(BaseModel):
+    member_id: int
+    kind: str = "consulta"
+    title: str
+    doctor: str = ""
+    place: str = ""
+    day: date | None = None
+    notes: str = ""
+    next_date: date | None = None
+    private: bool = False
+
+    @field_validator("kind")
+    @classmethod
+    def valid_followup_kind(cls, v: str) -> str:
+        if v not in FOLLOWUP_KINDS:
+            raise ValueError("Tipo inválido")
+        return v
+
+
+class FirstAidInput(BaseModel):
+    name: str
+    category: str = "medicamento"
+    uses: str = ""
+    quantity: str = ""
+    location: str = ""
+    expires_at: date | None = None
+    notes: str = ""
+
+    @field_validator("category")
+    @classmethod
+    def valid_firstaid_category(cls, v: str) -> str:
+        if v not in FIRSTAID_CATEGORIES:
+            raise ValueError("Categoría inválida")
+        return v
 
 
 class VitalInput(BaseModel):
@@ -262,6 +323,81 @@ def _serialize_study(s: MedicalStudy, session: SessionDep) -> dict:
         "private": bool(s.private),
         "created_by": s.created_by,
     }
+
+
+def _serialize_followup_photo(p: FollowUpPhoto, session: SessionDep) -> dict:
+    creator = session.get(Member, p.created_by)
+    return {
+        "id": p.id,
+        "url": f"/api/medical/followup-photos/{p.filename}",
+        "caption": p.caption,
+        "created_by_name": full_name(creator) if creator else "?",
+        "created_at": p.created_at.isoformat() if p.created_at else None,
+    }
+
+
+def _serialize_followup(f: FollowUp, session: SessionDep) -> dict:
+    member = session.get(Member, f.member_id)
+    meta = FOLLOWUP_KINDS.get(f.kind, FOLLOWUP_KINDS["otro"])
+    photos = session.exec(
+        select(FollowUpPhoto)
+        .where(FollowUpPhoto.followup_id == f.id)
+        .order_by(FollowUpPhoto.id)
+    ).all()
+    return {
+        "id": f.id,
+        "member_id": f.member_id,
+        "member_name": full_name(member) if member else "?",
+        "member_color": member.color if member else "#64748b",
+        "kind": f.kind,
+        "kind_label": meta["label"],
+        "icon": meta["icon"],
+        "title": f.title,
+        "doctor": f.doctor,
+        "place": f.place,
+        "day": f.day.isoformat() if f.day else None,
+        "notes": f.notes,
+        "next_date": f.next_date.isoformat() if f.next_date else None,
+        "private": bool(f.private),
+        "created_by": f.created_by,
+        "photos": [_serialize_followup_photo(p, session) for p in photos],
+    }
+
+
+def _serialize_firstaid(item: FirstAidItem) -> dict:
+    meta = FIRSTAID_CATEGORIES.get(item.category, FIRSTAID_CATEGORIES["otro"])
+    return {
+        "id": item.id,
+        "name": item.name,
+        "category": item.category,
+        "category_label": meta["label"],
+        "icon": meta["icon"],
+        "uses": item.uses,
+        "quantity": item.quantity,
+        "location": item.location,
+        "expires_at": item.expires_at.isoformat() if item.expires_at else None,
+        "notes": item.notes,
+        "image_url": media_url(f"firstaid/{item.image}") if item.image else "",
+        "created_by": item.created_by,
+    }
+
+
+def _save_upload_image(
+    file: UploadFile, dest_dir, prefix: str, max_side: int = 1400
+) -> str:
+    """Procesa una imagen subida (orientación EXIF + JPEG reducido)."""
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        from PIL import Image, ImageOps
+
+        with Image.open(file.file) as img:
+            img = ImageOps.exif_transpose(img).convert("RGB")
+            img.thumbnail((max_side, max_side))
+            filename = f"{prefix}_{uuid.uuid4().hex[:8]}.jpg"
+            img.save(dest_dir / filename, "JPEG", quality=85)
+            return filename
+    except Exception:
+        raise HTTPException(status_code=422, detail="No se pudo procesar la imagen")
 
 
 # ---------- Appointments ----------
@@ -782,3 +918,315 @@ async def delete_study(
         only_member_id=created_by if was_private else None,
     )
     return {"ok": True}
+
+
+# ---------- Seguimientos (recetas, consultas y próximas citas) ----------
+@router.get("/followups")
+def list_followups(
+    session: SessionDep, member: CurrentMember, member_id: int | None = None
+) -> list[dict]:
+    q = select(FollowUp)
+    if member_id:
+        q = q.where(FollowUp.member_id == member_id)
+    rows = session.exec(q.order_by(FollowUp.day.desc(), FollowUp.id.desc())).all()
+    return [_serialize_followup(f, session) for f in rows if _can_see(f, member)]
+
+
+@router.post("/followups")
+async def create_followup(
+    body: FollowUpInput, session: SessionDep, member: CurrentMember
+) -> dict:
+    if not body.title.strip():
+        raise HTTPException(status_code=422, detail="El título es obligatorio")
+    if session.get(Member, body.member_id) is None:
+        raise HTTPException(status_code=404, detail="Miembro no encontrado")
+    followup = FollowUp(
+        member_id=body.member_id,
+        kind=body.kind,
+        title=body.title.strip(),
+        doctor=body.doctor.strip(),
+        place=body.place.strip(),
+        day=body.day or date.today(),
+        notes=body.notes.strip(),
+        next_date=body.next_date,
+        private=body.private,
+        created_by=member.id,
+    )
+    session.add(followup)
+    session.commit()
+    session.refresh(followup)
+    data = _serialize_followup(followup, session)
+    await manager.broadcast(
+        "followup.created",
+        data,
+        only_member_id=followup.created_by if followup.private else None,
+    )
+    if not followup.private:
+        push_utils.notify_all_except(
+            member.id,
+            "🩺 Nuevo seguimiento médico",
+            f"{data['member_name']}: {followup.title}",
+            area="salud",
+        )
+    return data
+
+
+@router.post("/followups/{followup_id}/photos")
+async def upload_followup_photo(
+    followup_id: int,
+    session: SessionDep,
+    member: CurrentMember,
+    file: UploadFile = File(...),
+    caption: str = Form(""),
+) -> dict:
+    followup = _require_visible(
+        session.get(FollowUp, followup_id), member, "Seguimiento no encontrado"
+    )
+    filename = _save_upload_image(file, FOLLOWUP_MEDIA_DIR, f"followup_{followup_id}")
+    photo = FollowUpPhoto(
+        followup_id=followup_id,
+        filename=filename,
+        caption=caption.strip()[:200],
+        created_by=member.id,
+    )
+    session.add(photo)
+    session.commit()
+    session.refresh(photo)
+    data = _serialize_followup(followup, session)
+    await manager.broadcast(
+        "followup.updated",
+        data,
+        only_member_id=followup.created_by if followup.private else None,
+    )
+    return data
+
+
+@router.get("/followup-photos/{filename}")
+def get_followup_photo(filename: str, session: SessionDep, token: str = Query(...)):
+    """Foto de seguimiento; va con ?token= porque un <img> no envía cabeceras."""
+    member_id = decode_token(token)
+    member = session.get(Member, member_id) if member_id else None
+    if member is None:
+        raise HTTPException(status_code=401, detail="Sesión inválida o expirada")
+    photo = session.exec(
+        select(FollowUpPhoto).where(FollowUpPhoto.filename == filename)
+    ).first()
+    followup = session.get(FollowUp, photo.followup_id) if photo else None
+    path = FOLLOWUP_MEDIA_DIR / filename
+    if followup is None or not _can_see(followup, member) or not path.is_file():
+        raise HTTPException(status_code=404, detail="Foto no encontrada")
+    return FileResponse(path)
+
+
+@router.patch("/followup-photos/{photo_id}")
+async def update_followup_photo(
+    photo_id: int, body: PhotoCaptionInput, session: SessionDep, member: CurrentMember
+) -> dict:
+    photo = session.get(FollowUpPhoto, photo_id)
+    if photo is None:
+        raise HTTPException(status_code=404, detail="Foto no encontrada")
+    followup = _require_visible(
+        session.get(FollowUp, photo.followup_id), member, "Foto no encontrada"
+    )
+    photo.caption = body.caption.strip()[:200]
+    session.add(photo)
+    session.commit()
+    session.refresh(photo)
+    data = _serialize_followup(followup, session)
+    await manager.broadcast(
+        "followup.updated",
+        data,
+        only_member_id=followup.created_by if followup.private else None,
+    )
+    return data
+
+
+@router.delete("/followup-photos/{photo_id}")
+async def delete_followup_photo(
+    photo_id: int, session: SessionDep, member: CurrentMember
+) -> dict:
+    photo = session.get(FollowUpPhoto, photo_id)
+    if photo is None:
+        raise HTTPException(status_code=404, detail="Foto no encontrada")
+    followup = _require_visible(
+        session.get(FollowUp, photo.followup_id), member, "Foto no encontrada"
+    )
+    filename = photo.filename
+    session.delete(photo)
+    session.commit()
+    (FOLLOWUP_MEDIA_DIR / filename).unlink(missing_ok=True)
+    data = _serialize_followup(followup, session)
+    await manager.broadcast(
+        "followup.updated",
+        data,
+        only_member_id=followup.created_by if followup.private else None,
+    )
+    return data
+
+
+@router.patch("/followups/{followup_id}")
+async def update_followup(
+    followup_id: int, body: FollowUpInput, session: SessionDep, member: CurrentMember
+) -> dict:
+    followup = _require_visible(
+        session.get(FollowUp, followup_id), member, "Seguimiento no encontrado"
+    )
+    if not body.title.strip():
+        raise HTTPException(status_code=422, detail="El título es obligatorio")
+    if session.get(Member, body.member_id) is None:
+        raise HTTPException(status_code=404, detail="Miembro no encontrado")
+    _check_privacy_change(followup, body.private, member)
+    was_private = bool(followup.private)
+    followup.member_id = body.member_id
+    followup.kind = body.kind
+    followup.title = body.title.strip()
+    followup.doctor = body.doctor.strip()
+    followup.place = body.place.strip()
+    followup.day = body.day or date.today()
+    followup.notes = body.notes.strip()
+    followup.next_date = body.next_date
+    followup.private = body.private
+    session.add(followup)
+    session.commit()
+    session.refresh(followup)
+    data = _serialize_followup(followup, session)
+    await _broadcast_visibility(
+        "followup.updated", data, followup, was_private, "followup.deleted"
+    )
+    return data
+
+
+@router.delete("/followups/{followup_id}")
+async def delete_followup(
+    followup_id: int, session: SessionDep, member: CurrentMember
+) -> dict:
+    followup = _require_visible(
+        session.get(FollowUp, followup_id), member, "Seguimiento no encontrado"
+    )
+    was_private = bool(followup.private)
+    created_by = followup.created_by
+    photos = session.exec(
+        select(FollowUpPhoto).where(FollowUpPhoto.followup_id == followup_id)
+    ).all()
+    filenames = [p.filename for p in photos]
+    for photo in photos:
+        session.delete(photo)
+    session.delete(followup)
+    session.commit()
+    for filename in filenames:
+        (FOLLOWUP_MEDIA_DIR / filename).unlink(missing_ok=True)
+    await manager.broadcast(
+        "followup.deleted",
+        {"id": followup_id},
+        only_member_id=created_by if was_private else None,
+    )
+    return {"ok": True}
+
+
+# ---------- Botiquín ----------
+@router.get("/firstaid")
+def list_firstaid(session: SessionDep, member: CurrentMember) -> list[dict]:
+    rows = session.exec(
+        select(FirstAidItem).order_by(FirstAidItem.category, FirstAidItem.name)
+    ).all()
+    return [_serialize_firstaid(item) for item in rows]
+
+
+@router.post("/firstaid")
+async def create_firstaid(
+    body: FirstAidInput, session: SessionDep, member: CurrentMember
+) -> dict:
+    if not body.name.strip():
+        raise HTTPException(status_code=422, detail="El nombre es obligatorio")
+    item = FirstAidItem(
+        name=body.name.strip(),
+        category=body.category,
+        uses=body.uses.strip(),
+        quantity=body.quantity.strip(),
+        location=body.location.strip(),
+        expires_at=body.expires_at,
+        notes=body.notes.strip(),
+        created_by=member.id,
+    )
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    data = _serialize_firstaid(item)
+    await manager.broadcast("firstaid.created", data)
+    return data
+
+
+@router.patch("/firstaid/{item_id}")
+async def update_firstaid(
+    item_id: int, body: FirstAidInput, session: SessionDep, member: CurrentMember
+) -> dict:
+    item = session.get(FirstAidItem, item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Elemento no encontrado")
+    if not body.name.strip():
+        raise HTTPException(status_code=422, detail="El nombre es obligatorio")
+    item.name = body.name.strip()
+    item.category = body.category
+    item.uses = body.uses.strip()
+    item.quantity = body.quantity.strip()
+    item.location = body.location.strip()
+    item.expires_at = body.expires_at
+    item.notes = body.notes.strip()
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    data = _serialize_firstaid(item)
+    await manager.broadcast("firstaid.updated", data)
+    return data
+
+
+@router.delete("/firstaid/{item_id}")
+async def delete_firstaid(
+    item_id: int, session: SessionDep, member: CurrentMember
+) -> dict:
+    item = session.get(FirstAidItem, item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Elemento no encontrado")
+    if item.image:
+        (FIRSTAID_MEDIA_DIR / item.image).unlink(missing_ok=True)
+    session.delete(item)
+    session.commit()
+    await manager.broadcast("firstaid.deleted", {"id": item_id})
+    return {"ok": True}
+
+
+@router.post("/firstaid/{item_id}/photo")
+async def upload_firstaid_photo(
+    item_id: int, session: SessionDep, member: CurrentMember, file: UploadFile = File(...)
+) -> dict:
+    item = session.get(FirstAidItem, item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Elemento no encontrado")
+    filename = _save_upload_image(file, FIRSTAID_MEDIA_DIR, f"firstaid_{item_id}")
+    if item.image and item.image != filename:
+        (FIRSTAID_MEDIA_DIR / item.image).unlink(missing_ok=True)
+    item.image = filename
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    data = _serialize_firstaid(item)
+    await manager.broadcast("firstaid.updated", data)
+    return data
+
+
+@router.delete("/firstaid/{item_id}/photo")
+async def delete_firstaid_photo(
+    item_id: int, session: SessionDep, member: CurrentMember
+) -> dict:
+    item = session.get(FirstAidItem, item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Elemento no encontrado")
+    if item.image:
+        (FIRSTAID_MEDIA_DIR / item.image).unlink(missing_ok=True)
+    item.image = ""
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    data = _serialize_firstaid(item)
+    await manager.broadcast("firstaid.updated", data)
+    return data

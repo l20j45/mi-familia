@@ -5,8 +5,9 @@ from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
 from app.models import (
-    Appointment, Contact, Debt, Event, Expense, FamilyFile, HomeItem, ListItem,
-    MaintenanceItem, MedicalEntry, Message, PantryItem, Photo, Recipe, TaskList,
+    Appointment, Contact, Debt, Event, Expense, FamilyFile, FirstAidItem, FollowUp,
+    HomeItem, ListItem, MaintenanceItem, MedicalEntry, Message, PantryItem, Photo,
+    Recipe, TaskList,
 )
 
 router = APIRouter(prefix="/api/search", tags=["search"])
@@ -113,6 +114,28 @@ def global_search(
         ).limit(LIMIT_PER_TYPE)
     ).all():
         add("salud", "record", "clipboard", e.title, "Expediente médico")
+
+    for f in session.exec(
+        select(FollowUp).where(
+            or_(FollowUp.title.like(like), FollowUp.notes.like(like), FollowUp.doctor.like(like)),
+            or_(
+                FollowUp.private == False,  # noqa: E712
+                FollowUp.created_by == member.id,
+            ),
+        ).order_by(FollowUp.day.desc()).limit(LIMIT_PER_TYPE)
+    ).all():
+        add("seguimiento", "followup", "clipboard", f.title, f"Seguimiento médico · {f.day:%d/%m/%Y}")
+
+    for fa in session.exec(
+        select(FirstAidItem).where(
+            or_(
+                FirstAidItem.name.like(like),
+                FirstAidItem.uses.like(like),
+                FirstAidItem.notes.like(like),
+            )
+        ).limit(LIMIT_PER_TYPE)
+    ).all():
+        add("botiquin", "firstaid", "package", fa.name, fa.uses or "Botiquín")
 
     for h in session.exec(
         select(HomeItem).where(

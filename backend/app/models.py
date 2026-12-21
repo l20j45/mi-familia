@@ -285,6 +285,51 @@ class MedicalStudy(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+
+class FollowUp(SQLModel, table=True):
+    """Seguimiento médico: consulta, receta, tratamiento o control."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    member_id: int = Field(foreign_key="member.id", index=True)  # the patient
+    kind: str = "consulta"  # consulta | receta | tratamiento | control | otro
+    title: str
+    doctor: str = ""
+    place: str = ""
+    day: date = Field(default_factory=date.today)
+    notes: str = ""
+    next_date: Optional[date] = None  # siguiente cita / control
+    private: bool = False
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class FollowUpPhoto(SQLModel, table=True):
+    """Foto de un seguimiento (receta, indicaciones, resultados…)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    followup_id: int = Field(foreign_key="followup.id", index=True)
+    filename: str
+    caption: str = ""
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class FirstAidItem(SQLModel, table=True):
+    """Elemento del botiquín de casa (medicamento, material, instrumental…)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str
+    category: str = "medicamento"  # medicamento | material | instrumental | otro
+    uses: str = ""  # para qué sirve
+    quantity: str = ""
+    location: str = ""
+    expires_at: Optional[date] = None
+    notes: str = ""
+    image: str = ""
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 HOME_CATEGORIES = (
     "vehiculo",        # 🚗 day_expires = vencimiento del seguro
     "electrodomestico",# 🔌 day_expires = fin de garantía

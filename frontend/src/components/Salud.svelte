@@ -7,6 +7,7 @@
  import { tempId, reconcile, takeById, insertAt, isTemp } from '../lib/optimistic.js';
  import AppointmentModal from './AppointmentModal.svelte';
  import MemberHealth from './MemberHealth.svelte';
+ import Seguimiento from './Seguimiento.svelte';
 
  let { members = [], initialTab = null } = $props();
 
@@ -14,6 +15,7 @@
  { key: 'appointments', label: ' Citas médicas' },
  { key: 'records', label: ' Expediente' },
  { key: 'vitals', label: ' Signos vitales' },
+ { key: 'followups', label: ' Seguimientos' },
  ];
  const VITAL_KINDS = [
  { key: 'peso', label: 'Peso', unit: 'kg', icon: 'scale', two: false },
@@ -545,6 +547,8 @@
  <p class="empty">Sin mediciones de {vitalKindMeta.label.toLowerCase()} todavía.</p>
  {/each}
  </section>
+ {:else if tab === 'followups'}
+ <Seguimiento {members} embedded />
  {/if}
  </div>
 {/if}
