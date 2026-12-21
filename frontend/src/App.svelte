@@ -7,7 +7,7 @@
  Car, Plug, CreditCard, ShieldCheck, PawPrint, BookOpen, ClipboardList, CircleHelp,
  ShoppingCart, ListTodo, Tag, Dices,
  } from 'lucide-svelte';
- import { api, session, settings, loadSettings, clearSession } from './lib/api.svelte.js';
+ import { api, session, settings, loadSettings, clearSession, updateSessionMember } from './lib/api.svelte.js';
  import { connectWS, disconnectWS, on, onReconnect } from './lib/realtime.js';
  import { pushLayer, setSectionUrl, hasLayers } from './lib/overlay.js';
  import { initOutbox, outbox, flushOutbox, onOutboxDropped } from './lib/outbox.svelte.js';
@@ -354,15 +354,29 @@ let errorToastTimer = null;
  function refreshData() {
  if (!session.token) return;
  flushOutbox();
+ refreshMe();
  loadEvents();
  loadMembers();
  loadLists();
  if (!hasLayers()) refreshKey += 1;
  }
 
+ // La sesión guardada puede quedarse vieja si la foto o el nombre se cambiaron
+ // en otro dispositivo: se refresca desde el servidor.
+ async function refreshMe() {
+ if (!session.token) return;
+ try {
+ const me = await api.get('/api/auth/me');
+ if (me?.id) updateSessionMember(me);
+ } catch {
+ /* sesión expirada: api la cierra */
+ }
+ }
+
  $effect(() => {
  if (session.token) {
  connectWS();
+ refreshMe();
  loadMembers();
  loadEvents();
  loadLists();
@@ -462,6 +476,7 @@ let errorToastTimer = null;
  flushOutbox();
  if (hiddenAt && Date.now() - hiddenAt > 60_000 && !hasLayers() && !['chat', 'kiosk'].includes(view)) {
  refreshKey += 1;
+ refreshMe();
  loadEvents();
  loadMembers();
  }
@@ -590,6 +605,8 @@ let errorToastTimer = null;
  async function loadMembers() {
  try {
  members = await api.get('/api/auth/members');
+ const self = session.member ? members.find((m) => m.id === session.member.id) : null;
+ if (self) updateSessionMember({ ...session.member, ...self });
  } catch {
  /* handled by 401 redirect */
  }

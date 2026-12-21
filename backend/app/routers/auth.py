@@ -237,7 +237,7 @@ async def update_profile(
 
 
 @router.post("/profile/photo")
-def upload_profile_photo(
+async def upload_profile_photo(
     session: SessionDep, member: CurrentMember, file: UploadFile = File(...)
 ) -> dict:
     """Set the member's profile photo (center-cropped square thumbnail)."""
@@ -289,11 +289,12 @@ def upload_profile_photo(
     session.refresh(member)
     if old and old != filename:
         (avatars_dir / old).unlink(missing_ok=True)
+    await manager.broadcast("members.updated", {})
     return to_public(member).model_dump()
 
 
 @router.delete("/profile/photo", response_model=MemberPublic)
-def delete_profile_photo(session: SessionDep, member: CurrentMember) -> MemberPublic:
+async def delete_profile_photo(session: SessionDep, member: CurrentMember) -> MemberPublic:
     from pathlib import Path
 
     from app.database import DATA_DIR
@@ -305,6 +306,7 @@ def delete_profile_photo(session: SessionDep, member: CurrentMember) -> MemberPu
     session.add(member)
     session.commit()
     session.refresh(member)
+    await manager.broadcast("members.updated", {})
     return to_public(member)
 
 
