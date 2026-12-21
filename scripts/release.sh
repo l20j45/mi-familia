@@ -109,7 +109,7 @@ if [ "${SKIP_DEPLOY:-0}" != "1" ]; then
   echo "== Despliegue en $HOST =="
   TGZ="$(mktemp "${TMPDIR:-/tmp}/mi-familia-release.XXXXXX.tgz")"
   trap 'rm -f "$TGZ"' EXIT
-  COPYFILE_DISABLE=1 tar -czf "$TGZ" \
+  COPYFILE_DISABLE=1 tar --no-xattrs -czf "$TGZ" \
     --exclude='./.git' \
     --exclude='./frontend/node_modules' \
     --exclude='./frontend/dist' \
@@ -130,7 +130,7 @@ if [ "${SKIP_DEPLOY:-0}" != "1" ]; then
     .
   scp -q "$TGZ" "$HOST:/tmp/mi-familia.tgz"
   rm -f "$TGZ"; trap - EXIT
-  ssh "$HOST" "mkdir -p $DEST && tar -xzf /tmp/mi-familia.tgz -C $DEST && rm /tmp/mi-familia.tgz && chmod +x $DEST/scripts/*.sh && cd $DEST && docker compose up -d --build 2>&1 | tail -20 && curl -sf http://localhost:9040/api/health >/dev/null && echo 'Salud OK'"
+  ssh "$HOST" "mkdir -p $DEST && tar -xzf /tmp/mi-familia.tgz -C $DEST && rm /tmp/mi-familia.tgz && chmod +x $DEST/scripts/*.sh && cd $DEST && docker compose up -d --build 2>&1 | tail -20 && for i in \$(seq 1 30); do if curl -sf http://localhost:9040/api/health >/dev/null; then echo 'Salud OK'; exit 0; fi; sleep 2; done; echo 'La API no respondio a tiempo' >&2; exit 1"
 
   echo "== Publicar APK en el servidor =="
   ./scripts/publish-android.sh "$HOST" "$NOTES"
