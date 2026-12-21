@@ -132,6 +132,9 @@
 
  // Sin conexión: la app sigue usable con lo cargado, pero hay que decirlo.
  let online = $state(navigator.onLine);
+// Toast global de errores: cualquier acción que no se logre lo explica aquí.
+let errorToast = $state('');
+let errorToastTimer = null;
  let updateReady = $state(false);
  let applyingUpdate = false;
 
@@ -429,6 +432,20 @@
  return () => {
  window.removeEventListener('online', up);
  window.removeEventListener('offline', down);
+ };
+ });
+
+ // Aviso global cuando una acción falla (api.svelte.js emite 'fw:error').
+ $effect(() => {
+ const onError = (e) => {
+ errorToast = e.detail || 'No se logró completar la acción';
+ clearTimeout(errorToastTimer);
+ errorToastTimer = setTimeout(() => (errorToast = ''), 5000);
+ };
+ window.addEventListener('fw:error', onError);
+ return () => {
+ window.removeEventListener('fw:error', onError);
+ clearTimeout(errorToastTimer);
  };
  });
 
@@ -818,7 +835,7 @@
  </div>
  </main>
 
- {#if !online || updateReady || outbox.notice}
+ {#if !online || updateReady || outbox.notice || errorToast}
  <div class="notices" aria-live="polite">
  {#if updateReady}
  <div class="notice update" role="status">
@@ -834,6 +851,9 @@
  {/if}
  {#if outbox.notice}
  <div class="notice error" role="alert">{outbox.notice}</div>
+ {/if}
+ {#if errorToast}
+ <div class="notice error" role="alert">{errorToast}</div>
  {/if}
  </div>
  {/if}

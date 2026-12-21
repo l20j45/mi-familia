@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
+from app.media import media_url
 from app.models import Member, full_name
 from app.security import create_token, hash_password, verify_password
 from app.ws import manager
@@ -113,7 +114,7 @@ def to_public(member: Member) -> MemberPublic:
         color=member.color,
         is_admin=member.is_admin,
         birthday=birthday.isoformat() if birthday else None,
-        avatar=f"/api/media/{avatar}" if avatar else "",
+        avatar=media_url(avatar),
     )
 
 
@@ -240,30 +241,38 @@ def upload_profile_photo(
     session: SessionDep, member: CurrentMember, file: UploadFile = File(...)
 ) -> dict:
     """Set the member's profile photo (center-cropped square thumbnail)."""
+    import io
     from pathlib import Path
 
     from fastapi import HTTPException as _HTTPException
-
-    ext = Path(file.filename or "").suffix.lower()
-    if ext not in (".jpg", ".jpeg", ".png", ".webp"):
-        raise _HTTPException(status_code=422, detail="Usa una imagen jpg, png o webp")
-
-    from PIL import Image
+    from PIL import Image, ImageOps
 
     from app.database import DATA_DIR
+
+    ext = Path(file.filename or "").suffix.lower()
+    content_type = (file.content_type or "").lower()
+    allowed_ext = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".avif", ".heic", ".heif")
+    if (ext not in allowed_ext and content_type not in ("", "application/octet-stream")) and not content_type.startswith("image/"):
+        raise _HTTPException(status_code=422, detail="Usa una imagen jpg, png o webp")
 
     avatars_dir = DATA_DIR / "media"
     avatars_dir.mkdir(parents=True, exist_ok=True)
 
     raw = file.file.read()
-    if len(raw) > 10 * 1024 * 1024:
-        raise _HTTPException(status_code=413, detail="Imagen demasiado grande (máx 10 MB)")
-    import io
+    if len(raw) > 25 * 1024 * 1024:
+        raise _HTTPException(status_code=413, detail="Imagen demasiado grande (máx 25 MB)")
+    if not raw:
+        raise _HTTPException(status_code=422, detail="No se recibió ninguna imagen")
 
     try:
-        img = Image.open(io.BytesIO(raw)).convert("RGB")
+        img = Image.open(io.BytesIO(raw))
+        img = ImageOps.exif_transpose(img)  # respeta la orientación de la cámara
+        img = img.convert("RGB")
     except Exception:
-        raise _HTTPException(status_code=422, detail="Imagen inválida")
+        raise _HTTPException(
+            status_code=422,
+            detail="No se pudo leer la imagen (prueba con una foto en JPG o PNG)",
+        )
 
     # center-crop to square and resize
     w, h = img.size

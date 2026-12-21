@@ -1,5 +1,5 @@
 /* Service worker: install/push/offline for the family app. */
-const APP_SHELL = 'app-shell-v2';
+const APP_SHELL = 'app-shell-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -68,18 +68,21 @@ self.addEventListener('fetch', (event) => {
   // API reads: network-first, fall back to cache when offline.
   if (url.pathname.startsWith('/api/')) {
     if (url.pathname.startsWith('/api/media/') || url.pathname.startsWith('/api/files/')) {
+      // La media se reemplaza a veces con la misma URL (foto de perfil,
+      // despensa, casa…): red primero para no servir una copia vieja para
+      // siempre; la caché queda como respaldo sin conexión.
       event.respondWith(
-        caches.open(APP_SHELL).then(async (cache) => {
-          const hit = await cache.match(req);
-          if (hit) return hit;
+        (async () => {
+          const cache = await caches.open(APP_SHELL);
           try {
             const res = await fetch(req);
-            cache.put(req, res.clone());
+            if (res.ok) cache.put(req, res.clone());
             return res;
           } catch {
-            return new Response('offline', { status: 503 });
+            const hit = await cache.match(req);
+            return hit || new Response('offline', { status: 503 });
           }
-        })
+        })()
       );
     } else {
       event.respondWith(

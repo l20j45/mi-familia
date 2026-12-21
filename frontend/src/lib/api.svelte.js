@@ -69,6 +69,22 @@ export function money(amount) {
     : `${n} ${settings.currency}`;
 }
 
+// Cualquier acción que falle avisa también con un toast global (App.svelte
+// escucha 'fw:error'); así nunca "no pasa nada" sin explicación.
+function reportError(message) {
+  try {
+    window.dispatchEvent(new CustomEvent("fw:error", { detail: message }));
+  } catch {
+    /* entorno sin window */
+  }
+}
+
+function errorFromResponse(res, body) {
+  if (typeof body?.detail === "string" && body.detail) return body.detail;
+  if (res.status === 413) return "El archivo es demasiado grande";
+  return `Error ${res.status}`;
+}
+
 async function request(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...options.headers };
   if (session.token) headers.Authorization = `Bearer ${session.token}`;
@@ -82,7 +98,10 @@ async function request(path, options = {}) {
       method !== "GET" &&
       typeof options.body === "string" &&
       !path.startsWith("/api/auth/");
-    if (!queueable) throw err;
+    if (!queueable) {
+      reportError("No se logró: sin conexión con el servidor");
+      throw err;
+    }
     enqueue({ method, path, body: options.body });
     let body = {};
     try {
@@ -100,7 +119,10 @@ async function request(path, options = {}) {
   }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.detail ?? `Error ${res.status}`);
+    const message = errorFromResponse(res, body);
+    const method = (options.method ?? "GET").toUpperCase();
+    if (method !== "GET") reportError(`No se logró: ${message}`);
+    throw new Error(message);
   }
   return rewriteUrls(await res.json());
 }
@@ -114,18 +136,26 @@ export const api = {
 
   // Multipart upload (photos, documents) with the session token.
   async postForm(path, form) {
-    const res = await fetch(apiUrl(path), {
-      method: "POST",
-      headers: { Authorization: `Bearer ${session.token}` },
-      body: form,
-    });
+    let res;
+    try {
+      res = await fetch(apiUrl(path), {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.token}` },
+        body: form,
+      });
+    } catch {
+      reportError("No se logró: sin conexión con el servidor");
+      throw new Error("Sin conexión con el servidor");
+    }
     if (res.status === 401) {
       clearSession();
       throw new Error("Sesión expirada");
     }
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      throw new Error(body.detail ?? `Error ${res.status}`);
+      const message = errorFromResponse(res, body);
+      reportError(`No se logró: ${message}`);
+      throw new Error(message);
     }
     return rewriteUrls(await res.json());
   },

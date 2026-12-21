@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
+from app.media import media_url
 from app.models import (
     ActivityComment,
     Debt,
@@ -40,7 +41,7 @@ def _fields(member: Member | None) -> dict:
     avatar = (getattr(member, "avatar", "") or "") if member else ""
     return {
         "member_name": full_name(member) if member else "?",
-        "member_avatar": f"/api/media/{avatar}" if avatar else "",
+        "member_avatar": media_url(avatar),
         "member_color": member.color if member else "#64748b",
     }
 

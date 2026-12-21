@@ -4,6 +4,7 @@ from sqlalchemy import or_
 from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
+from app.media import media_url
 from app.models import Member, Message, full_name
 from app.routers import push as push_utils
 from app.ws import manager
@@ -27,7 +28,7 @@ def _serialize(msg: Message, session: SessionDep) -> dict:
         "text": msg.text,
         "member_id": msg.member_id,
         "member_name": full_name(member) if member else "?",
-        "member_avatar": f"/api/media/{avatar}" if avatar else "",
+        "member_avatar": media_url(avatar),
         "member_color": member.color if member else "#64748b",
         "to_id": msg.to_id,
         "to_name": to.name if to else None,

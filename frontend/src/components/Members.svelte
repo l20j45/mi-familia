@@ -2,7 +2,7 @@
   import Icon from './Icon.svelte';
   import PasswordModal from './PasswordModal.svelte';
  import { api, session, settings, updateSessionMember } from '../lib/api.svelte.js';
- import { apiUrl, rewriteUrls } from '../lib/server.js';
+ import { prepareImage } from '../lib/image.js';
  import { tempId } from '../lib/optimistic.js';
 
  let { members, onadded, onremoved } = $props();
@@ -39,6 +39,7 @@
  let myLastName = $state(session.member.last_name ?? '');
  let profileBusy = $state(false);
  let profileMsg = $state('');
+ let profileError = $state('');
  let photoInput = $state(null);
 
  async function saveProfile(e) {
@@ -56,7 +57,7 @@
  setTimeout(() => (profileMsg = ''), 2500);
  } catch (err) {
  updateSessionMember({ ...session.member, ...before });
- error = err.message;
+ profileError = `No se logró guardar el perfil: ${err.message}`;
  } finally {
  profileBusy = false;
  }
@@ -67,28 +68,27 @@
  e.currentTarget.value = '';
  if (!file) return;
  profileMsg = '';
+ profileError = '';
+ if (!file.type.startsWith('image/') && !/\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.name || '')) {
+ profileError = 'No se logró cambiar la foto: el archivo elegido no es una imagen.';
+ return;
+ }
  profileBusy = true;
  const before = session.member.avatar;
  const preview = URL.createObjectURL(file);
  // Optimista: la foto se ve ya mientras se sube
  updateSessionMember({ ...session.member, avatar: preview });
  try {
+ const ready = await prepareImage(file, { maxSide: 1024 });
  const form = new FormData();
- form.append('file', file);
- const res = await fetch(apiUrl('/api/auth/profile/photo'), {
- method: 'POST',
- headers: { Authorization: `Bearer ${session.token}` },
- body: form,
- });
- if (!res.ok) {
- const body = await res.json().catch(() => ({}));
- throw new Error(body.detail ?? 'No se pudo subir la foto');
- }
- const updated = rewriteUrls(await res.json());
+ form.append('file', ready);
+ const updated = await api.postForm('/api/auth/profile/photo', form);
  updateSessionMember(updated);
+ profileMsg = 'Foto actualizada';
+ setTimeout(() => (profileMsg = ''), 2500);
  } catch (err) {
  updateSessionMember({ ...session.member, avatar: before });
- error = err.message;
+ profileError = `No se logró cambiar la foto: ${err.message}`;
  } finally {
  URL.revokeObjectURL(preview);
  profileBusy = false;
@@ -99,12 +99,13 @@
  const before = session.member.avatar;
  updateSessionMember({ ...session.member, avatar: '' }); // optimista
  profileBusy = true;
+ profileError = '';
  try {
  const updated = await api.del('/api/auth/profile/photo');
  updateSessionMember(updated);
  } catch (err) {
  updateSessionMember({ ...session.member, avatar: before });
- error = err.message;
+ profileError = `No se logró quitar la foto: ${err.message}`;
  } finally {
  profileBusy = false;
  }
@@ -217,7 +218,7 @@
  </label>
  </div>
  <div class="profile-actions">
- <input type="file" accept="image/jpeg,image/png,image/webp" hidden bind:this={photoInput} onchange={uploadPhoto} />
+ <input type="file" accept="image/*" hidden bind:this={photoInput} onchange={uploadPhoto} />
  <button type="button" onclick={() => photoInput.click()} disabled={profileBusy}> Foto</button>
  {#if session.member.avatar}
  <button type="button" class="ghost danger" onclick={removePhoto} disabled={profileBusy}>✕</button>
@@ -225,7 +226,8 @@
  <button class="primary" type="submit" disabled={profileBusy}>Guardar</button>
  </div>
  </div>
- {#if profileMsg}<p class="ok">{profileMsg}</p>{/if}
+ {#if profileMsg}<p class="ok" role="status">{profileMsg}</p>{/if}
+ {#if profileError}<p class="error" role="alert">{profileError}</p>{/if}
  <p class="hint">Tu foto y nombre aparecen en el menú, el chat y el muro.</p>
  </form>
 

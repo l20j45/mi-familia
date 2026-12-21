@@ -8,6 +8,7 @@ from pydantic import BaseModel, field_validator
 from sqlmodel import select
 
 from app.database import DATA_DIR
+from app.media import media_url
 from app.deps import CurrentMember, SessionDep
 from app.models import Member, PantryConsumption, PantryItem, full_name, utcnow
 from app.ws import manager
@@ -64,9 +65,7 @@ def _serialize_consumption(record: PantryConsumption, session) -> dict:
         "member_id": record.member_id,
         "member_name": full_name(member) if member else "",
         "member_color": member.color if member else None,
-        "member_avatar": (
-            f"/api/media/{member.avatar}" if member and member.avatar else ""
-        ),
+        "member_avatar": media_url(member.avatar) if member else "",
         "consumed_at": record.consumed_at.isoformat() if record.consumed_at else None,
     }
 

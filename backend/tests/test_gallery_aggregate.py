@@ -181,7 +181,7 @@ def test_gallery_aggregates_all_sources(client, admin):
     assert recipe["url"] == f"/api/media/recipes/{recipe_photo['url'].rsplit('/', 1)[1]}"
     assert recipe["caption"] == "Recién hecha"
     assert recipe["member_name"] == "Admin"
-    assert recipe["member_avatar"] == "/api/media/avatar_1.jpg"
+    assert recipe["member_avatar"].startswith("/api/media/avatar_1.jpg?v=")
 
     recipe2 = by_uid[f"receta-{recipe_photo_no_caption['id']}"]
     assert recipe2["caption"] == "Tortilla de patatas"

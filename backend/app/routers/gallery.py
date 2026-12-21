@@ -6,6 +6,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from sqlmodel import select
 
 from app.database import DATA_DIR
+from app.media import media_url
 from app.deps import CurrentMember, SessionDep
 from app.models import (
     Appointment,
@@ -74,7 +75,7 @@ def _entry(
         "member_id": member_id,
         "member_name": full_name(member) if member else "?",
         "member_color": member.color if member else "#64748b",
-        "member_avatar": f"/api/media/{avatar}" if avatar else "",
+        "member_avatar": media_url(avatar),
         "created_at": _iso(created_at),
     }
 
@@ -87,7 +88,7 @@ def _serialize(photo: Photo, session: SessionDep) -> dict:
         uid=f"galeria-{photo.id}",
         source="galeria",
         url=f"/api/media/{photo.filename}",
-        thumb=f"/api/media/{photo.thumb}" if photo.thumb else f"/api/media/{photo.filename}",
+        thumb=(f"/api/media/{photo.thumb}" if photo.thumb else f"/api/media/{photo.filename}"),
         caption=photo.caption,
         is_video=ext in VIDEO_EXTENSIONS,
         member_id=photo.member_id,

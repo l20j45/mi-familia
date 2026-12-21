@@ -17,7 +17,7 @@ from app.models import FcmToken, Member, PushSubscription
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
-APP_VERSION = "1.7.3"
+APP_VERSION = "1.7.4"
 _STARTED_AT = time.time()
 
 
@@ -59,18 +59,22 @@ def _last_backup() -> dict | None:
     folder = Path(folder_raw)
     if not folder.is_dir():
         return None
-    best: tuple[float, Path] | None = None
+    best: tuple[float, str] | None = None
     for pattern in ("app-*.sqlite", "app-*.db", "*.sqlite", "*.db"):
         for file in folder.glob(pattern):
             try:
                 mtime = file.stat().st_mtime
             except OSError:
                 continue
-            if best is None or mtime > best[0]:
-                best = (mtime, file)
+            # Desempate por nombre (app-AAAA-MM-DD): dos copias en el mismo
+            # segundo no deben devolver la más vieja de forma aleatoria.
+            key = (mtime, file.name)
+            if best is None or key > best:
+                best = key
     if best is None:
         return None
-    mtime, file = best
+    mtime, name = best
+    file = folder / name
     try:
         size = file.stat().st_size
     except OSError:

@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
+from app.media import media_url
 from app.models import ListItem, ListItemNote, Member, TaskList
 from app.routers import push as push_utils
 from app.ws import manager
@@ -109,9 +110,7 @@ def _serialize_item(item: ListItem, session: SessionDep) -> dict:
         "created_by": item.created_by or None,
         "created_by_name": creator.name if creator else None,
         "created_by_color": creator.color if creator else None,
-        "created_by_avatar": (
-            f"/api/media/{creator.avatar}" if creator and creator.avatar else ""
-        ),
+        "created_by_avatar": media_url(creator.avatar) if creator else "",
         "notes": [_serialize_note(note, session) for note in notes],
     }
 
@@ -124,9 +123,7 @@ def _serialize_note(note: ListItemNote, session: SessionDep) -> dict:
         "member_id": note.member_id,
         "member_name": member.name if member else "",
         "member_color": member.color if member else None,
-        "member_avatar": (
-            f"/api/media/{member.avatar}" if member and member.avatar else ""
-        ),
+        "member_avatar": media_url(member.avatar) if member else "",
         "text": note.text,
         "created_at": note.created_at.isoformat() if note.created_at else None,
     }

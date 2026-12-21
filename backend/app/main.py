@@ -52,6 +52,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.middleware("http")
+async def revalidate_media(request, call_next):
+    """Las fotos de /api/media se reemplazan a veces con el mismo nombre
+    (avatar, despensa, casa…): obliga al navegador a revalidar con ETag en vez
+    de reutilizar una copia vieja de su caché."""
+    response = await call_next(request)
+    if request.url.path.startswith("/api/media/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 app.include_router(auth.router)
 app.include_router(events.router)
 app.include_router(lists.router)

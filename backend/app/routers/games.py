@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from sqlmodel import select
 
 from app.database import DATA_DIR
+from app.media import media_url
 from app.deps import CurrentMember, SessionDep
 from app.models import (
     BoardGame,
@@ -821,7 +822,7 @@ def _serialize_player(
     if member is not None:
         name = full_name(member)
         color = member.color
-        avatar = f"/api/media/{member.avatar}" if member.avatar else ""
+        avatar = media_url(member.avatar)
     else:
         name = player.name
         color = GUEST_COLOR
@@ -1006,7 +1007,7 @@ def _serialize_session(session, sess: GameSession) -> dict:
         if member is not None:
             name = full_name(member)
             color = member.color
-            avatar = f"/api/media/{member.avatar}" if member.avatar else ""
+            avatar = media_url(member.avatar)
             resolved_member_id = member.id
         else:
             name = player.name if player else "?"
