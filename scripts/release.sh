@@ -2,10 +2,10 @@
 # Publica una nueva versión de Mi Familia en un solo paso:
 #   1) sube la versión en todos los archivos (Android, Tauri, backend)
 #   2) ejecuta pruebas y compilación del frontend
-#   3) compila la APK release de Android
+#   3) compila la APK release de Android y (en macOS) la app + DMG de escritorio
 #   4) hace commit, push y tag
 #   5) despliega en la Raspberry Pi y publica la APK en su servidor
-#   6) crea la release de GitHub con la APK
+#   6) crea la release de GitHub con APK, DMG de macOS, actualizador y latest-macos.json
 #
 # Uso:
 #   scripts/release.sh [version] ["Notas de la versión"]
@@ -24,6 +24,9 @@ cd "$ROOT"
 
 HOST="${RELEASE_HOST:-${PI_HOST:-l20j45@192.168.50.149}}"
 DEST="${RELEASE_DEST:-/home/l20j45/mi-familia}"
+REPO_URL="$(git remote get-url origin)"
+REPO_PATH="$(printf '%s' "$REPO_URL" | sed -E 's#^https://github.com/##; s#^git@github.com:##; s#\.git$##')"
+[ -n "$REPO_PATH" ] || REPO_PATH="l20j45/mi-familia"
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
@@ -98,12 +101,56 @@ APK="$ROOT/frontend/android/app/build/outputs/apk/release/app-release.apk"
 SHA="$(shasum -a 256 "$APK" | awk '{print $1}')"
 echo "SHA-256: $SHA"
 
+MAC_STAGE=""
+MAC_DMG_NAME=""
+MAC_UPD_NAME=""
+MAC_ROW=""
+if [ "$(uname -s)" = "Darwin" ]; then
+  echo "== App de escritorio macOS =="
+  if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ] && [ -f "$HOME/.tauri/mi-familia.key" ]; then
+    export TAURI_SIGNING_PRIVATE_KEY="$HOME/.tauri/mi-familia.key"
+  fi
+  if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+    echo "Aviso: sin TAURI_SIGNING_PRIVATE_KEY; se omite la app de macOS." >&2
+  else
+    ( cd frontend && pnpm tauri build )
+    ARCH="$(uname -m)"
+    if [ "$ARCH" = "arm64" ]; then
+      MAC_ARCH="arm64"
+      MAC_PLATFORM="darwin-aarch64"
+    else
+      MAC_ARCH="x64"
+      MAC_PLATFORM="darwin-x86_64"
+    fi
+    DMG_SRC="$(ls -t frontend/src-tauri/target/release/bundle/dmg/*.dmg 2>/dev/null | head -1 || true)"
+    UPD_SRC="frontend/src-tauri/target/release/bundle/macos/Mi Familia.app.tar.gz"
+    SIG_SRC="$UPD_SRC.sig"
+    if [ -n "$DMG_SRC" ] && [ -f "$DMG_SRC" ] && [ -f "$UPD_SRC" ] && [ -f "$SIG_SRC" ]; then
+      MAC_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/mifamilia-mac-XXXXXX")"
+      MAC_DMG_NAME="MiFamilia-$VERSION-macos-$MAC_ARCH.dmg"
+      MAC_UPD_NAME="MiFamilia-$VERSION-macos-$MAC_ARCH.app.tar.gz"
+      cp "$DMG_SRC" "$MAC_STAGE/$MAC_DMG_NAME"
+      cp "$UPD_SRC" "$MAC_STAGE/$MAC_UPD_NAME"
+      cp "$SIG_SRC" "$MAC_STAGE/$MAC_UPD_NAME.sig"
+      python3 scripts/make-latest-json.py \
+        --version "$VERSION" \
+        --platform "$MAC_PLATFORM" \
+        --signature-file "$MAC_STAGE/$MAC_UPD_NAME.sig" \
+        --url "https://github.com/${REPO_PATH}/releases/download/v$VERSION/$MAC_UPD_NAME" \
+        --notes "$NOTES" \
+        --out "$MAC_STAGE/latest-macos.json"
+      MAC_SHA="$(shasum -a 256 "$MAC_STAGE/$MAC_DMG_NAME" | awk '{print $1}')"
+      MAC_ROW="| macOS ($MAC_ARCH) | \`$MAC_DMG_NAME\` (SHA-256 \`$MAC_SHA\`) | Instalador DMG con actualización automática. Firmado ad hoc: clic derecho → Abrir si macOS avisa. |"
+    else
+      echo "Aviso: no se encontraron los artefactos de macOS (DMG / app.tar.gz / firma)." >&2
+    fi
+  fi
+fi
+
 echo "== Commit, push y tag =="
 git add -A
 git commit -m "Publicar versión $VERSION"
 git tag "v$VERSION"
-REPO_URL="$(git remote get-url origin)"
-REPO_PATH="$(printf '%s' "$REPO_URL" | sed -E 's#^https://github.com/##; s#^git@github.com:##; s#\.git$##')"
 GH_TOKEN="$(gh auth token 2>/dev/null || true)"
 if [ -n "$GH_TOKEN" ] && [ -n "$REPO_PATH" ]; then
   # Evita que el credential helper del sistema (osxkeychain) se quede esperando.
@@ -150,6 +197,10 @@ if [ "${SKIP_GITHUB:-0}" != "1" ]; then
   TMPAPK="$TMPDIR_APK/MiFamilia-$VERSION-android.apk"
   RELNOTES="$(mktemp "${TMPDIR:-/tmp}/relnotes-XXXXXX.md")"
   cp "$APK" "$TMPAPK"
+  ASSETS=("$TMPAPK")
+  if [ -n "$MAC_STAGE" ]; then
+    ASSETS+=("$MAC_STAGE/$MAC_DMG_NAME" "$MAC_STAGE/$MAC_UPD_NAME" "$MAC_STAGE/$MAC_UPD_NAME.sig" "$MAC_STAGE/latest-macos.json")
+  fi
   cat > "$RELNOTES" <<MD
 # Mi Familia $VERSION
 
@@ -158,7 +209,8 @@ if [ "${SKIP_GITHUB:-0}" != "1" ]; then
 | Plataforma | Archivo | Notas |
 | --- | --- | --- |
 | Android | \`MiFamilia-$VERSION-android.apk\` (SHA-256 \`$SHA\`) | APK de Capacitor, versionCode $NEW_CODE, Android 8.0+. Con FCM. Misma clave de firma que versiones anteriores. |
-| Escritorio | Compilar desde el código (\`cd frontend && pnpm desktop:build\`) | Requiere Rust y las herramientas de la plataforma. |
+$MAC_ROW
+| Escritorio Windows | \`MiFamilia-$VERSION-x64-setup.exe\` | Instalador NSIS con actualización automática (generado por GitHub Actions al publicar la release). |
 
 ## Novedades
 
@@ -167,9 +219,11 @@ $NOTES
 ## Notas
 
 - La APK también está en **Ajustes → Actualizaciones** y en la web del servidor.
+- El instalador de Windows y \`latest.json\` se publican al terminar GitHub Actions; el actualizador de macOS usa \`latest-macos.json\`. Ambas apps se actualizan desde Ajustes → Actualizaciones.
 MD
-  gh release create "v$VERSION" "$TMPAPK" --title "Mi Familia $VERSION" --notes-file "$RELNOTES" --latest
+  gh release create "v$VERSION" "${ASSETS[@]}" --title "Mi Familia $VERSION" --notes-file "$RELNOTES" --latest
   rm -rf "$TMPDIR_APK" "$RELNOTES"
+  [ -z "$MAC_STAGE" ] || rm -rf "$MAC_STAGE"
 fi
 
 echo "Listo: $VERSION (versionCode $NEW_CODE) · SHA-256 $SHA"

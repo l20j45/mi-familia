@@ -252,7 +252,7 @@ const desktop = isDesktopApp();
   } catch (err) {
    const msg = err?.message ?? String(err);
    desktopUpdateErr = /404|not found|could not fetch|no se pudo/i.test(msg)
-    ? 'No se pudo comprobar la actualización. Puede que todavía no esté publicada para Windows.'
+    ? 'No se pudo comprobar la actualización. Puede que todavía no esté publicada para este equipo.'
     : `No se pudo comprobar la actualización: ${msg}`;
   } finally {
    desktopUpdateBusy = false;
@@ -732,7 +732,7 @@ const desktop = isDesktopApp();
  {#if desktopCanUpdate}
  Comprueba si hay una versión nueva y se instala sin salir de la app.
  {:else}
- La actualización automática está disponible en la app de Windows.
+ La actualización automática está disponible en las apps de Windows y macOS.
  {/if}
  </p>
  {#if desktopCanUpdate}

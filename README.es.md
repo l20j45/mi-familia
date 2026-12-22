@@ -220,8 +220,11 @@ contenedores; adapta el host a tu despliegue).
   en [Releases](https://github.com/l20j45/mi-familia/releases). Necesita WebView2
   (viene en Windows 11 y Windows 10 actualizado). El instalador no está firmado,
   así que SmartScreen puede avisar ("Más información → Ejecutar de todas formas").
-- **macOS / Linux**: compila desde el código con Rust y las herramientas de la
-  plataforma:
+- **macOS (Apple Silicon)**: descarga el instalador DMG
+  (`MiFamilia-<versión>-macos-arm64.dmg`) en Releases. Está firmado ad hoc: si
+  macOS avisa, clic derecho sobre la app → Abrir y arrástrala a Aplicaciones.
+- **macOS (Intel) / Linux**: compila desde el código con Rust y las herramientas
+  de la plataforma:
 
 ```bash
 cd frontend
@@ -236,14 +239,19 @@ un interruptor para abrir Mi Familia al iniciar sesión; el ejecutable se llama
 `MiFamilia.exe`, fácil de reconocer en el Administrador de tareas y en la
 pestaña Inicio.
 
-**Actualizaciones automáticas (Windows)**: desde la versión 1.7.13 la app de
-escritorio incluye el actualizador de Tauri. En **Ajustes → Actualizaciones**
-puedes buscar la nueva versión, descargarla desde la release de GitHub,
-verificar su firma e instalarla sin buscar el instalador. Las versiones
-anteriores no traían actualizador, así que necesitan instalar el instalador
-nuevo una vez a mano. Cada release publica `MiFamilia-<versión>-x64-setup.exe`,
-su `.sig` y `latest.json` (generado por GitHub Actions en
-`.github/workflows/desktop-release.yml`). Para firmar los instaladores hace
+**Actualizaciones automáticas (Windows y macOS)**: desde la versión 1.7.13
+(Windows) y 1.7.18 (macOS Apple Silicon) la app de escritorio incluye el
+actualizador de Tauri. En **Ajustes → Actualizaciones** puedes buscar la nueva
+versión, descargarla desde la release de GitHub, verificar su firma e
+instalarla sin buscar el instalador. Las versiones anteriores no traían
+actualizador, así que necesitan instalar el instalador nuevo una vez a mano.
+En macOS, ten la app en `/Applications` para que el actualizador pueda
+reemplazarla. Cada release publica `MiFamilia-<versión>-x64-setup.exe` (Windows),
+`MiFamilia-<versión>-macos-arm64.dmg`,
+`MiFamilia-<versión>-macos-arm64.app.tar.gz` con su `.sig`, `latest.json` para
+Windows y `latest-macos.json` para macOS (`darwin-aarch64`). El instalador de
+Windows y su manifiesto salen de `.github/workflows/desktop-release.yml`; la
+compilación de macOS la hace `scripts/release.sh` al ejecutarse en macOS. Para firmar hace
 falta el secreto de repositorio `TAURI_SIGNING_PRIVATE_KEY` (y
 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` si tiene contraseña), con una clave
 generada con `pnpm tauri signer generate -w ~/.tauri/mi-familia.key`; la clave

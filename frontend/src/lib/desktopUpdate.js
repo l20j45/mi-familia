@@ -5,8 +5,9 @@ import { isDesktopApp } from './server.js';
 
 export function desktopUpdaterSupported() {
   if (!isDesktopApp()) return false;
-  // Por ahora publicamos actualizador para Windows x64 (instalador NSIS).
-  return typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
+  // Actualizador publicado para Windows x64 y macOS (Apple Silicon).
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  return /Windows/i.test(ua) || /Macintosh|Mac OS X/i.test(ua);
 }
 
 export async function getDesktopAppVersion() {

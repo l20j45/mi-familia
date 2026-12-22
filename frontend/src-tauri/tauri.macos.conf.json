@@ -1,0 +1,9 @@
+{
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/l20j45/mi-familia/releases/latest/download/latest-macos.json"
+      ]
+    }
+  }
+}
