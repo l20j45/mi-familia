@@ -13,6 +13,7 @@
 # Requiere el árbol de git limpio, gh autenticado y acceso ssh/scp a la Pi.
 # Variables opcionales:
 #   PI_HOST / RELEASE_HOST   (por defecto l20j45@192.168.50.149)
+#   PI_PORT                  (por defecto 22; p. ej. 30644 si se usa un proxy SSH)
 #   RELEASE_DEST             (por defecto /home/l20j45/mi-familia)
 #   RUN_E2E=1                ejecuta también las pruebas Playwright
 #   SKIP_DEPLOY=1            omite el despliegue en la Raspberry
@@ -24,6 +25,7 @@ cd "$ROOT"
 
 HOST="${RELEASE_HOST:-${PI_HOST:-l20j45@192.168.50.149}}"
 DEST="${RELEASE_DEST:-/home/l20j45/mi-familia}"
+PORT="${PI_PORT:-22}"
 REPO_URL="$(git remote get-url origin)"
 REPO_PATH="$(printf '%s' "$REPO_URL" | sed -E 's#^https://github.com/##; s#^git@github.com:##; s#\.git$##')"
 [ -n "$REPO_PATH" ] || REPO_PATH="l20j45/mi-familia"
@@ -183,12 +185,12 @@ if [ "${SKIP_DEPLOY:-0}" != "1" ]; then
     --exclude='*/__pycache__' \
     --exclude='*.pyc' \
     .
-  scp -q "$TGZ" "$HOST:/tmp/mi-familia.tgz"
+  scp -P "$PORT" -q "$TGZ" "$HOST:/tmp/mi-familia.tgz"
   rm -f "$TGZ"; trap - EXIT
-  ssh "$HOST" "mkdir -p $DEST && tar -xzf /tmp/mi-familia.tgz -C $DEST && rm /tmp/mi-familia.tgz && chmod +x $DEST/scripts/*.sh && cd $DEST && docker compose up -d --build 2>&1 | tail -20 && for i in \$(seq 1 30); do if curl -sf http://localhost:9040/api/health >/dev/null; then echo 'Salud OK'; exit 0; fi; sleep 2; done; echo 'La API no respondio a tiempo' >&2; exit 1"
+  ssh -p "$PORT" "$HOST" "mkdir -p $DEST && tar -xzf /tmp/mi-familia.tgz -C $DEST && rm /tmp/mi-familia.tgz && chmod +x $DEST/scripts/*.sh && cd $DEST && docker compose up -d --build 2>&1 | tail -20 && for i in \$(seq 1 30); do if curl -sf http://localhost:9040/api/health >/dev/null; then echo 'Salud OK'; exit 0; fi; sleep 2; done; echo 'La API no respondio a tiempo' >&2; exit 1"
 
   echo "== Publicar APK en el servidor =="
-  ./scripts/publish-android.sh "$HOST" "$NOTES"
+  PI_PORT="$PORT" ./scripts/publish-android.sh "$HOST" "$NOTES"
 fi
 
 if [ "${SKIP_GITHUB:-0}" != "1" ]; then

@@ -12,6 +12,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 HOST="${1:-l20j45@192.168.50.149}"
 NOTES="${2:-Mejoras de la app.}"
+PORT="${PI_PORT:-22}"
 GRADLE="$ROOT/frontend/android/app/build.gradle"
 APK="$ROOT/frontend/android/app/build/outputs/apk/release/app-release.apk"
 
@@ -45,9 +46,9 @@ with open(path, "w", encoding="utf-8") as f:
 PY
 
 echo "Publicando Mi Familia $VERSION_NAME ($VERSION_CODE) en $HOST..."
-scp "$APK" "$TMP/app-version.json" "$HOST:/tmp/"
+scp -P "$PORT" "$APK" "$TMP/app-version.json" "$HOST:/tmp/"
 
-ssh "$HOST" "
+ssh -p "$PORT" "$HOST" "
 set -e
 docker cp /tmp/app-release.apk mi-familia-backend-1:/app/data/mi-familia.apk
 docker cp /tmp/app-version.json mi-familia-backend-1:/app/data/app-version.json
