@@ -439,7 +439,7 @@
  const when = item.at ? fmtEventDate(item.at) : '';
  const verb =
  item.status === 'done'
- ? 'registró la cita médica'
+ ? 'asistió a la cita médica'
  : item.status === 'cancelled'
  ? 'canceló la cita médica'
  : 'agendó la cita médica';

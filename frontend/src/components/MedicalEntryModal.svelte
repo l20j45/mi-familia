@@ -139,23 +139,24 @@
  <input type="date" bind:value={day} />
  </label>
 
- <div class="privacy-row">
- <span>Privacidad</span>
- <PrivacyToggle value={priv} onchange={(v) => (priv = v)} disabled={!canChangePrivacy} ariaLabel="Privacidad de la entrada" />
- </div>
- {#if !canChangePrivacy}<p class="hint">Solo quien la creó puede cambiar su privacidad.</p>{/if}
- <p class="hint">
- {priv
- ? 'Privada: solo tú verás esta entrada en el expediente.'
- : 'Compartida: toda la familia puede verla en el expediente.'}
- </p>
- <label class="wall-option">
- <input type="checkbox" bind:checked={showOnWall} disabled={priv} />
- Mostrar en el muro
- </label>
- <p class="hint">
- {priv ? 'Las entradas privadas no salen en el muro.' : showOnWall ? 'Aparecerá en el muro de Inicio para la familia.' : 'No aparece en el muro de Inicio.'}
- </p>
+ <section class="visibility-box" aria-label="Privacidad y muro">
+   <h4>Privacidad y muro</h4>
+   <div class="visibility-row">
+     <div>
+       <strong>Privacidad</strong>
+       <small>{priv ? 'Solo tú ves esta entrada en el expediente.' : 'Visible para toda la familia en el expediente.'}</small>
+     </div>
+     <PrivacyToggle value={priv} onchange={(v) => (priv = v)} disabled={!canChangePrivacy} ariaLabel="Privacidad de la entrada" />
+   </div>
+   {#if !canChangePrivacy}<p class="hint visibility-note">Solo quien lo creó puede cambiar su privacidad.</p>{/if}
+   <div class="visibility-row" class:is-disabled={priv}>
+     <div>
+       <strong>Mostrar en el muro</strong>
+       <small>{priv ? 'No disponible en elementos privados.' : showOnWall ? 'Aparecerá en el muro de Inicio para la familia.' : 'No aparece en el muro de Inicio.'}</small>
+     </div>
+     <input type="checkbox" bind:checked={showOnWall} disabled={priv} aria-label="Mostrar en el muro" />
+   </div>
+ </section>
 
  {#if error}<p class="error">{error}</p>{/if}
 
@@ -218,13 +219,6 @@
 .spacer {
  flex: 1;
  }
-.privacy-row {
- display: flex;
- align-items: center;
- justify-content: space-between;
- gap: 0.5rem;
- font-size: 0.85rem;
-}
 
 .hint {
  margin: 0;

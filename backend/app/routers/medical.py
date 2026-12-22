@@ -141,6 +141,12 @@ FOLLOWUP_KINDS = {
     "otro": {"label": "Otro", "icon": "file"},
 }
 
+FOLLOWUP_STATUSES = {
+    "pending": "Pendiente",
+    "done": "Completada",
+    "cancelled": "Cancelada",
+}
+
 FIRSTAID_CATEGORIES = {
     "medicamento": {"label": "Medicamento", "icon": "pill"},
     "material": {"label": "Material de curación", "icon": "shield"},
@@ -158,6 +164,7 @@ class FollowUpInput(BaseModel):
     day: date | None = None
     notes: str = ""
     next_date: date | None = None
+    status: str = "pending"
     private: bool = False
     show_on_wall: bool = False
 
@@ -166,6 +173,13 @@ class FollowUpInput(BaseModel):
     def valid_followup_kind(cls, v: str) -> str:
         if v not in FOLLOWUP_KINDS:
             raise ValueError("Tipo inválido")
+        return v
+
+    @field_validator("status")
+    @classmethod
+    def valid_followup_status(cls, v: str) -> str:
+        if v not in FOLLOWUP_STATUSES:
+            raise ValueError("Estado inválido")
         return v
 
 
@@ -423,6 +437,8 @@ def _serialize_followup(f: FollowUp, session: SessionDep) -> dict:
         "day": f.day.isoformat() if f.day else None,
         "notes": f.notes,
         "next_date": f.next_date.isoformat() if f.next_date else None,
+        "status": f.status or "pending",
+        "status_label": FOLLOWUP_STATUSES.get(f.status, "Pendiente"),
         "private": bool(f.private),
         "show_on_wall": bool(f.show_on_wall),
         "created_by": f.created_by,
@@ -1197,6 +1213,7 @@ async def create_followup(
         day=body.day or date.today(),
         notes=body.notes.strip(),
         next_date=body.next_date,
+        status=body.status,
         private=body.private,
         show_on_wall=body.show_on_wall and not body.private,
         created_by=member.id,
@@ -1335,6 +1352,7 @@ async def update_followup(
     followup.day = body.day or date.today()
     followup.notes = body.notes.strip()
     followup.next_date = body.next_date
+    followup.status = body.status
     followup.private = body.private
     followup.show_on_wall = body.show_on_wall and not body.private
     session.add(followup)

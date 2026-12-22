@@ -105,22 +105,23 @@
 
  <textarea rows="2" placeholder="Notas o resultados destacados…" aria-label="Notas o resultados destacados…" bind:value={notes}></textarea>
 
- <div class="privacy-row">
- <span>Privacidad</span>
- <PrivacyToggle value={priv} onchange={(v) => (priv = v)} ariaLabel="Privacidad del estudio" />
- </div>
- <p class="hint">
- {priv
- ? 'Privada: solo tú verás este estudio en el expediente y en Documentos.'
- : 'Compartida: toda la familia puede verlo en el expediente y en Documentos.'}
- </p>
- <label class="wall-option">
- <input type="checkbox" bind:checked={showOnWall} disabled={priv} />
- Mostrar en el muro
- </label>
- <p class="hint">
- {priv ? 'Los estudios privados no salen en el muro.' : showOnWall ? 'Aparecerá en el muro de Inicio para la familia.' : 'No aparece en el muro de Inicio.'}
- </p>
+ <section class="visibility-box" aria-label="Privacidad y muro">
+   <h4>Privacidad y muro</h4>
+   <div class="visibility-row">
+     <div>
+       <strong>Privacidad</strong>
+       <small>{priv ? 'Solo tú ves este estudio en el expediente y en Documentos.' : 'Visible para toda la familia en el expediente y en Documentos.'}</small>
+     </div>
+     <PrivacyToggle value={priv} onchange={(v) => (priv = v)} ariaLabel="Privacidad del estudio" />
+   </div>
+     <div class="visibility-row" class:is-disabled={priv}>
+     <div>
+       <strong>Mostrar en el muro</strong>
+       <small>{priv ? 'No disponible en elementos privados.' : showOnWall ? 'Aparecerá en el muro de Inicio para la familia.' : 'No aparece en el muro de Inicio.'}</small>
+     </div>
+     <input type="checkbox" bind:checked={showOnWall} disabled={priv} aria-label="Mostrar en el muro" />
+   </div>
+ </section>
 
  {#if error}<p class="error">{error}</p>{/if}
 
@@ -202,11 +203,4 @@
 .spacer {
  flex: 1;
  }
-.privacy-row {
- display: flex;
- align-items: center;
- justify-content: space-between;
- gap: 0.5rem;
- font-size: 0.85rem;
-}
 </style>

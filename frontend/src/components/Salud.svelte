@@ -344,8 +344,8 @@
  }
 
  function statusLabel(status) {
- if (status === 'done') return 'completada';
- if (status === 'cancelled') return 'cancelada';
+ if (status === 'done') return 'asistida';
+ if (status === 'cancelled') return 'no asistida';
  return '';
  }
 

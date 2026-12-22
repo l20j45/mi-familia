@@ -47,6 +47,8 @@
   // svelte-ignore state_referenced_locally
   let nextDate = $state(followup?.next_date ?? '');
   // svelte-ignore state_referenced_locally
+  let status = $state(followup?.status ?? 'pending');
+  // svelte-ignore state_referenced_locally
   let notes = $state(followup?.notes ?? '');
   // svelte-ignore state_referenced_locally
   let priv = $state(!!followup?.private);
@@ -174,6 +176,7 @@
       day: day || today,
       notes: notes.trim(),
       next_date: nextDate || null,
+      status,
       private: priv,
       show_on_wall: showOnWall && !priv,
     };
@@ -264,6 +267,15 @@
       <label>Siguiente cita <input type="date" bind:value={nextDate} /></label>
     </div>
 
+    <label>
+      Estado
+      <select bind:value={status}>
+        <option value="pending">Pendiente</option>
+        <option value="done">Completada / asistida</option>
+        <option value="cancelled">Cancelada / no asistida</option>
+      </select>
+    </label>
+
     <textarea
       rows="3"
       placeholder="Notas de la consulta: indicaciones, dosis, qué te dijo…"
@@ -271,23 +283,24 @@
       bind:value={notes}
     ></textarea>
 
-    <div class="privacy-row">
-      <span>Privacidad</span>
-      <PrivacyToggle value={priv} onchange={(v) => (priv = v)} disabled={!canChangePrivacy} ariaLabel="Privacidad del seguimiento" />
-    </div>
-    {#if !canChangePrivacy}<p class="hint">Solo quien lo creó puede cambiar su privacidad.</p>{/if}
-    <p class="hint">
-      {priv
-        ? 'Privado: solo tú verás este seguimiento y sus fotos.'
-        : 'Compartido: toda la familia puede verlo.'}
-    </p>
-    <label class="wall-option">
-      <input type="checkbox" bind:checked={showOnWall} disabled={priv} />
-      Mostrar en el muro
-    </label>
-    <p class="hint">
-      {priv ? 'Los seguimientos privados no salen en el muro.' : showOnWall ? 'Aparecerá en el muro de Inicio para la familia.' : 'No aparece en el muro de Inicio.'}
-    </p>
+    <section class="visibility-box" aria-label="Privacidad y muro">
+      <h4>Privacidad y muro</h4>
+      <div class="visibility-row">
+        <div>
+          <strong>Privacidad</strong>
+          <small>{priv ? 'Solo tú ves este seguimiento y sus fotos.' : 'Visible para toda la familia.'}</small>
+        </div>
+        <PrivacyToggle value={priv} onchange={(v) => (priv = v)} disabled={!canChangePrivacy} ariaLabel="Privacidad del seguimiento" />
+      </div>
+      {#if !canChangePrivacy}<p class="hint visibility-note">Solo quien lo creó puede cambiar su privacidad.</p>{/if}
+      <div class="visibility-row" class:is-disabled={priv}>
+        <div>
+          <strong>Mostrar en el muro</strong>
+          <small>{priv ? 'No disponible en elementos privados.' : showOnWall ? 'Aparecerá en el muro de Inicio para la familia.' : 'No aparece en el muro de Inicio.'}</small>
+        </div>
+        <input type="checkbox" bind:checked={showOnWall} disabled={priv} aria-label="Mostrar en el muro" />
+      </div>
+    </section>
 
     <div class="photos-section">
       <div class="photos-head">
@@ -428,13 +441,6 @@ label {
   color: #fff;
 }
 
-.privacy-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  font-size: 0.85rem;
-}
 
 .photos-section {
   display: flex;

@@ -57,7 +57,10 @@ def _migrate() -> None:
         "appointment": {"show_on_wall": "BOOLEAN NOT NULL DEFAULT 0"},
         "medicalentry": {"show_on_wall": "BOOLEAN NOT NULL DEFAULT 0"},
         "medicalstudy": {"show_on_wall": "BOOLEAN NOT NULL DEFAULT 0"},
-        "followup": {"show_on_wall": "BOOLEAN NOT NULL DEFAULT 0"},
+        "followup": {
+            "show_on_wall": "BOOLEAN NOT NULL DEFAULT 0",
+            "status": "VARCHAR NOT NULL DEFAULT 'pending'",
+        },
     }
     with engine.connect() as conn:
         for table, cols in added.items():

@@ -44,8 +44,8 @@
 
  const STATUS_OPTIONS = [
   { key: 'scheduled', label: 'Programada' },
-  { key: 'done', label: 'Completada' },
-  { key: 'cancelled', label: 'Cancelada' },
+  { key: 'done', label: 'Asistida / completada' },
+  { key: 'cancelled', label: 'No asistida / cancelada' },
  ];
 
  // Libera las vistas previas temporales al cerrar el modal.
@@ -245,23 +245,24 @@
  <input type="text" placeholder="Lugar (opcional)" aria-label="Lugar (opcional)" bind:value={place} />
  <textarea rows="2" placeholder="Notas (síntomas, indicaciones…)" aria-label="Notas (síntomas, indicaciones…)" bind:value={notes}></textarea>
 
- <div class="privacy-row">
-  <span>Privacidad</span>
-  <PrivacyToggle value={priv} onchange={(v) => (priv = v)} disabled={!canChangePrivacy} ariaLabel="Privacidad de la cita" />
- </div>
- {#if !canChangePrivacy}<p class="hint">Solo quien la creó puede cambiar su privacidad.</p>{/if}
- <p class="hint">
-  {priv
-   ? 'Privada: solo tú verás esta cita, sus fotos y sus recordatorios.'
-   : 'Compartida: toda la familia puede verla.'}
- </p>
- <label class="wall-option">
-  <input type="checkbox" bind:checked={showOnWall} disabled={priv} />
-  Mostrar en el muro
- </label>
- <p class="hint">
-  {priv ? 'Las citas privadas no salen en el muro.' : showOnWall ? 'Aparecerá en el muro de Inicio para la familia.' : 'No aparece en el muro de Inicio.'}
- </p>
+ <section class="visibility-box" aria-label="Privacidad y muro">
+   <h4>Privacidad y muro</h4>
+   <div class="visibility-row">
+     <div>
+       <strong>Privacidad</strong>
+       <small>{priv ? 'Solo tú ves esta cita, sus fotos y sus recordatorios.' : 'Visible para toda la familia.'}</small>
+     </div>
+     <PrivacyToggle value={priv} onchange={(v) => (priv = v)} disabled={!canChangePrivacy} ariaLabel="Privacidad de la cita" />
+   </div>
+   {#if !canChangePrivacy}<p class="hint visibility-note">Solo quien lo creó puede cambiar su privacidad.</p>{/if}
+   <div class="visibility-row" class:is-disabled={priv}>
+     <div>
+       <strong>Mostrar en el muro</strong>
+       <small>{priv ? 'No disponible en elementos privados.' : showOnWall ? 'Aparecerá en el muro de Inicio para la familia.' : 'No aparece en el muro de Inicio.'}</small>
+     </div>
+     <input type="checkbox" bind:checked={showOnWall} disabled={priv} aria-label="Mostrar en el muro" />
+   </div>
+ </section>
 
  <div class="photos-section">
  <div class="photos-head">
@@ -519,12 +520,5 @@
  .photo-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
  }
-}
-.privacy-row {
- display: flex;
- align-items: center;
- justify-content: space-between;
- gap: 0.5rem;
- font-size: 0.85rem;
 }
 </style>

@@ -140,3 +140,40 @@ def test_appointment_entry_and_comments_on_wall(client, admin, member):
     )
     assert r.status_code == 200
     assert f"medicalentry-{eid}" not in _feed(client, admin)
+
+
+def test_followup_status(client, admin):
+    r = client.post(
+        "/api/medical/followups",
+        headers=admin,
+        json={"member_id": 1, "kind": "consulta", "title": "Revisión"},
+    )
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["status"] == "pending" and data["status_label"] == "Pendiente"
+    fid = data["id"]
+
+    r = client.patch(
+        f"/api/medical/followups/{fid}",
+        headers=admin,
+        json={
+            "member_id": 1,
+            "kind": "consulta",
+            "title": "Revisión",
+            "status": "done",
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "done" and r.json()["status_label"] == "Completada"
+
+    r = client.patch(
+        f"/api/medical/followups/{fid}",
+        headers=admin,
+        json={
+            "member_id": 1,
+            "kind": "consulta",
+            "title": "Revisión",
+            "status": "inventado",
+        },
+    )
+    assert r.status_code == 422

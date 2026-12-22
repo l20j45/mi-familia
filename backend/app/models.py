@@ -326,6 +326,7 @@ class FollowUp(SQLModel, table=True):
     day: date = Field(default_factory=date.today)
     notes: str = ""
     next_date: Optional[date] = None  # siguiente cita / control
+    status: str = "pending"  # pending | done | cancelled
     private: bool = False
     show_on_wall: bool = False  # publicar en el muro de Inicio
     created_by: int = Field(foreign_key="member.id")

@@ -97,9 +97,15 @@
       control: 'Control',
       otro: 'Otro',
     }[body.kind] ?? 'Otro';
+    const STATUS_LABELS = {
+      pending: 'Pendiente',
+      done: 'Completada',
+      cancelled: 'Cancelada',
+    };
+    const statusLabel = STATUS_LABELS[body.status] ?? 'Pendiente';
     if (existing?.id) {
       const before = { ...existing, photos: existing.photos ?? [] };
-      upsert({ ...before, ...body, ...who, kind_label: kindLabel });
+      upsert({ ...before, ...body, ...who, kind_label: kindLabel, status_label: statusLabel });
       try {
         const saved = await api.patch(`/api/medical/followups/${existing.id}`, body);
         upsert(saved);
@@ -114,6 +120,7 @@
       ...body,
       ...who,
       kind_label: kindLabel,
+      status_label: statusLabel,
       icon: 'clipboard',
       photos: [],
     };
@@ -225,6 +232,7 @@
               <span class="title-line">
                 <strong>{#if f.private}<span class="priv" title="Privado: solo tú lo ves"><Lock size={12} strokeWidth={1.5} /></span>{/if}{f.title}</strong>
                 <span class="kind">{f.kind_label}</span>
+                {#if f.status && f.status !== 'pending'}<span class="status-badge {f.status}">{f.status_label || f.status}</span>{/if}
               </span>
               <small class="muted">{f.member_name}{f.doctor ? ` · ${f.doctor}` : ''}{f.place ? ` · ${f.place}` : ''}</small>
               {#if f.notes}<small class="notes">{f.notes}</small>{/if}
@@ -253,6 +261,7 @@
             <span class="title-line">
               <strong>{#if f.private}<span class="priv" title="Privado: solo tú lo ves"><Lock size={12} strokeWidth={1.5} /></span>{/if}{f.title}</strong>
               <span class="kind">{f.kind_label}</span>
+              {#if f.status && f.status !== 'pending'}<span class="status-badge {f.status}">{f.status_label || f.status}</span>{/if}
             </span>
             <small class="muted">
               {f.member_name}{f.doctor ? ` · ${f.doctor}` : ''}{f.place ? ` · ${f.place}` : ''}
@@ -407,6 +416,24 @@
   align-items: center;
   gap: 0.4rem;
   flex-wrap: wrap;
+}
+
+.status-badge {
+  font-size: 0.68rem;
+  border-radius: 999px;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.status-badge.done {
+  color: #3fb950;
+  border-color: #3fb95055;
+}
+
+.status-badge.cancelled {
+  color: #e5534b;
+  border-color: #e5534b55;
 }
 
 .kind {
