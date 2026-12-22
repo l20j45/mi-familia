@@ -102,8 +102,16 @@ echo "== Commit, push y tag =="
 git add -A
 git commit -m "Publicar versión $VERSION"
 git tag "v$VERSION"
-git push origin main
-git push origin "v$VERSION"
+REPO_URL="$(git remote get-url origin)"
+REPO_PATH="$(printf '%s' "$REPO_URL" | sed -E 's#^https://github.com/##; s#^git@github.com:##; s#\.git$##')"
+GH_TOKEN="$(gh auth token 2>/dev/null || true)"
+if [ -n "$GH_TOKEN" ] && [ -n "$REPO_PATH" ]; then
+  # Evita que el credential helper del sistema (osxkeychain) se quede esperando.
+  GIT_TERMINAL_PROMPT=0 git -c credential.helper= push "https://x-access-token:${GH_TOKEN}@github.com/${REPO_PATH}.git" main "v$VERSION"
+else
+  GIT_TERMINAL_PROMPT=0 git push origin main
+  GIT_TERMINAL_PROMPT=0 git push origin "v$VERSION"
+fi
 
 if [ "${SKIP_DEPLOY:-0}" != "1" ]; then
   echo "== Despliegue en $HOST =="
