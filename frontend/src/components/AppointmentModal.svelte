@@ -33,6 +33,8 @@
  let notes = $state(appt?.notes ?? '');
  // svelte-ignore state_referenced_locally
  let priv = $state(!!appt?.private);
+ // svelte-ignore state_referenced_locally
+ let showOnWall = $state(!!appt?.show_on_wall);
  let error = $state('');
  let busy = $state(false);
  // svelte-ignore state_referenced_locally
@@ -159,6 +161,7 @@
    status,
    notes: notes.trim(),
    private: priv,
+   show_on_wall: showOnWall && !priv,
   };
   const pending = pendingPhotos.map((p) => ({
    file: p.file,
@@ -251,6 +254,13 @@
   {priv
    ? 'Privada: solo tú verás esta cita, sus fotos y sus recordatorios.'
    : 'Compartida: toda la familia puede verla.'}
+ </p>
+ <label class="wall-option">
+  <input type="checkbox" bind:checked={showOnWall} disabled={priv} />
+  Mostrar en el muro
+ </label>
+ <p class="hint">
+  {priv ? 'Las citas privadas no salen en el muro.' : showOnWall ? 'Aparecerá en el muro de Inicio para la familia.' : 'No aparece en el muro de Inicio.'}
  </p>
 
  <div class="photos-section">

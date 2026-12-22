@@ -211,3 +211,22 @@ test('apariencia Tauri: barra lateral plegable en ventana estrecha', async ({ pa
   expect(await page.locator('.rail').evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(250);
   await expect(page.locator('.group-head').first()).toBeVisible();
 });
+
+
+test('salud: marcar un seguimiento para que salga en el muro', async ({ page }) => {
+  await login(page);
+  await page.goto('/#seguimiento');
+  await page.getByRole('button', { name: '+ Seguimiento' }).click();
+  await page.getByLabel('Título del seguimiento').fill('Receta visible en el muro');
+  await page.locator('.kind-chip', { hasText: 'Receta' }).click();
+  const wallCheck = page.getByLabel('Mostrar en el muro');
+  await expect(wallCheck).toBeVisible();
+  await wallCheck.check();
+  await page.getByRole('button', { name: 'Crear seguimiento' }).click();
+
+  await page.goto('/#dashboard');
+  const post = page.locator('.post', { hasText: 'Receta visible en el muro' });
+  await expect(post).toBeVisible();
+  await expect(post).toContainText('receta médica');
+  await expect(post.getByRole('button', { name: 'Ver en Salud' })).toBeVisible();
+});

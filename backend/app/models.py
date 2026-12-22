@@ -217,6 +217,7 @@ class Appointment(SQLModel, table=True):
     status: str = "scheduled"  # "scheduled" | "done" | "cancelled"
     notes: str = ""
     private: bool = False  # solo lo ve quien lo creó
+    show_on_wall: bool = False  # publicar en el muro de Inicio
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -245,6 +246,7 @@ class MedicalEntry(SQLModel, table=True):
     frequency: str = ""  # medicación: pauta (Ej. cada 8 h)
     end_date: Optional[date] = None  # fin del tratamiento / próxima dosis
     private: bool = False  # solo lo ve quien lo creó
+    show_on_wall: bool = False  # publicar en el muro de Inicio
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -281,6 +283,7 @@ class MedicalStudy(SQLModel, table=True):
     papra_id: str = ""  # id del documento en Papra
     filename: str = ""  # nombre original del archivo
     private: bool = False  # solo lo ve quien lo creó
+    show_on_wall: bool = False  # publicar en el muro de Inicio
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -324,6 +327,7 @@ class FollowUp(SQLModel, table=True):
     notes: str = ""
     next_date: Optional[date] = None  # siguiente cita / control
     private: bool = False
+    show_on_wall: bool = False  # publicar en el muro de Inicio
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
 

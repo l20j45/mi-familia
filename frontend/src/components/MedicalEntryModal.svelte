@@ -32,6 +32,8 @@
  let endDate = $state(entry?.end_date ?? '');
  // svelte-ignore state_referenced_locally
  let priv = $state(!!entry?.private);
+ // svelte-ignore state_referenced_locally
+ let showOnWall = $state(!!entry?.show_on_wall);
  let error = $state('');
  let busy = $state(false);
 
@@ -53,6 +55,7 @@
  frequency: showMedFields ? frequency.trim(): '',
  end_date: showMedFields ? endDate || null: null,
  private: priv,
+ show_on_wall: showOnWall && !priv,
  };
  // Con el padre al mando el modal se cierra ya; la petición viaja por detrás.
  if (onsave) {
@@ -145,6 +148,13 @@
  {priv
  ? 'Privada: solo tú verás esta entrada en el expediente.'
  : 'Compartida: toda la familia puede verla en el expediente.'}
+ </p>
+ <label class="wall-option">
+ <input type="checkbox" bind:checked={showOnWall} disabled={priv} />
+ Mostrar en el muro
+ </label>
+ <p class="hint">
+ {priv ? 'Las entradas privadas no salen en el muro.' : showOnWall ? 'Aparecerá en el muro de Inicio para la familia.' : 'No aparece en el muro de Inicio.'}
  </p>
 
  {#if error}<p class="error">{error}</p>{/if}

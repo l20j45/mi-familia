@@ -276,6 +276,7 @@
  papra_id: null,
  url: '',
  private: !!p.private,
+ show_on_wall: !!p.show_on_wall,
  created_by: session.member?.id ?? null,
  };
  studies.unshift(tmp);

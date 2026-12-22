@@ -86,6 +86,7 @@
  { id: 'debt', label: 'Deudas', types: ['debt', 'debt_payment'] },
  { id: 'list', label: 'Listas', types: ['list_item', 'list_created'] },
  { id: 'recipe', label: 'Recetas', types: ['recipe'] },
+ { id: 'medical', label: 'Salud', types: ['medical'] },
  { id: 'pantry', label: 'Despensa', types: ['pantry'] },
  { id: 'schedule', label: 'Horario', types: ['schedule'] },
  { id: 'location', label: 'Ubicación', types: ['location'] },
@@ -108,6 +109,9 @@
  item.member_name,
  item.title,
  item.text,
+ item.patient_name,
+ item.doctor,
+ item.provider,
  item.caption,
  item.label,
  item.list_name,
@@ -426,6 +430,37 @@
  return `creó la lista «${item.list_name}»`;
  case 'recipe':
  return `añadió la receta «${item.title}»`;
+ case 'medical': {
+ const who =
+ item.patient_name && item.patient_name !== item.member_name
+ ? ` para ${item.patient_name}`
+ : '';
+ if (item.medical_kind === 'appointment') {
+ const when = item.at ? fmtEventDate(item.at) : '';
+ const verb =
+ item.status === 'done'
+ ? 'registró la cita médica'
+ : item.status === 'cancelled'
+ ? 'canceló la cita médica'
+ : 'agendó la cita médica';
+ return `${verb} «${item.title}»${who}${when ? ` · ${when}` : ''}${item.doctor ? ` · ${item.doctor}` : ''}`;
+ }
+ if (item.medical_kind === 'followup') {
+ const label =
+ item.kind === 'receta'
+ ? 'la receta médica'
+ : item.kind === 'tratamiento'
+ ? 'el tratamiento'
+ : item.kind === 'control'
+ ? 'el control'
+ : 'el seguimiento';
+ return `compartió ${label} «${item.title}»${who}${item.day ? ` · ${fmtEventDate(item.day)}` : ''}`;
+ }
+ if (item.medical_kind === 'study') {
+ return `compartió el estudio «${item.title}»${who}${item.provider ? ` · ${item.provider}` : ''}`;
+ }
+ return `añadió «${item.title}» al expediente${who}`;
+ }
  case 'pantry':
  return `añadió «${item.name}» a ${item.location}`;
  case 'schedule': {
@@ -888,6 +923,21 @@
  <button type="button" class="link inline-link" onclick={() => goto('lists')}>Ver lista</button>
  {:else if item.type === 'recipe'}
  <button type="button" class="link inline-link" onclick={() => goto('meals', { section: 'recetas' })}>Ver recetas</button>
+ {:else if item.type === 'medical'}
+ <button
+ type="button"
+ class="link inline-link"
+ onclick={() =>
+ goto('salud', {
+ tab:
+ item.medical_kind === 'appointment'
+ ? 'appointments'
+ : item.medical_kind === 'followup'
+ ? 'followups'
+ : 'records',
+ })
+ }
+ >Ver en Salud</button>
  {/if}
  </p>
  </div>

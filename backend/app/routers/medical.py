@@ -75,6 +75,7 @@ class AppointmentInput(BaseModel):
     status: str = "scheduled"
     notes: str = ""
     private: bool = False
+    show_on_wall: bool = False
 
     @field_validator("status")
     @classmethod
@@ -98,6 +99,7 @@ class MedicalEntryInput(BaseModel):
     frequency: str = ""
     end_date: date | None = None
     private: bool = False
+    show_on_wall: bool = False
 
     @field_validator("kind")
     @classmethod
@@ -152,6 +154,7 @@ class FollowUpInput(BaseModel):
     notes: str = ""
     next_date: date | None = None
     private: bool = False
+    show_on_wall: bool = False
 
     @field_validator("kind")
     @classmethod
@@ -300,6 +303,7 @@ def _serialize_appt(a: Appointment, session: SessionDep) -> dict:
         "status": a.status,
         "notes": a.notes,
         "private": bool(a.private),
+        "show_on_wall": bool(a.show_on_wall),
         "created_by": a.created_by,
         "photos": [_serialize_appt_photo(p, session) for p in photos],
     }
@@ -325,6 +329,7 @@ def _serialize_entry(e: MedicalEntry, session: SessionDep) -> dict:
         "end_date": e.end_date.isoformat() if e.end_date else None,
         "active": active,
         "private": bool(e.private),
+        "show_on_wall": bool(e.show_on_wall),
         "created_by": e.created_by,
     }
 
@@ -375,6 +380,7 @@ def _serialize_study(s: MedicalStudy, session: SessionDep) -> dict:
         "papra_id": s.papra_id,
         "url": f"/api/papra/documents/{s.papra_id}/file" if s.papra_id else "",
         "private": bool(s.private),
+        "show_on_wall": bool(s.show_on_wall),
         "created_by": s.created_by,
     }
 
@@ -413,6 +419,7 @@ def _serialize_followup(f: FollowUp, session: SessionDep) -> dict:
         "notes": f.notes,
         "next_date": f.next_date.isoformat() if f.next_date else None,
         "private": bool(f.private),
+        "show_on_wall": bool(f.show_on_wall),
         "created_by": f.created_by,
         "photos": [_serialize_followup_photo(p, session) for p in photos],
     }
@@ -485,6 +492,7 @@ async def create_appointment(
         status=body.status,
         notes=body.notes.strip(),
         private=body.private,
+        show_on_wall=body.show_on_wall and not body.private,
         created_by=member.id,
     )
     session.add(appt)
@@ -622,6 +630,7 @@ async def update_appointment(
     appt.status = body.status
     appt.notes = body.notes.strip()
     appt.private = body.private
+    appt.show_on_wall = body.show_on_wall and not body.private
     session.add(appt)
     session.commit()
     session.refresh(appt)
@@ -688,6 +697,7 @@ async def create_record(
         frequency=body.frequency.strip(),
         end_date=body.end_date,
         private=body.private,
+        show_on_wall=body.show_on_wall and not body.private,
         created_by=member.id,
     )
     session.add(entry)
@@ -719,6 +729,7 @@ async def update_record(
     entry.frequency = body.frequency.strip()
     entry.end_date = body.end_date
     entry.private = body.private
+    entry.show_on_wall = body.show_on_wall and not body.private
     session.add(entry)
     session.commit()
     session.refresh(entry)
@@ -1073,6 +1084,7 @@ async def upload_study(
     provider: str = Form(""),
     notes: str = Form(""),
     private: bool = Form(False),
+    show_on_wall: bool = Form(False),
 ) -> dict:
     """Sube el estudio a Papra (tags: family, estudio, salud-<miembro>) y guarda
     los metadatos para listarlo en el expediente."""
@@ -1110,6 +1122,7 @@ async def upload_study(
         papra_id=uploaded["id"],
         filename=file.filename or "",
         private=private,
+        show_on_wall=show_on_wall and not private,
         created_by=member.id,
     )
     session.add(study)
@@ -1177,6 +1190,7 @@ async def create_followup(
         notes=body.notes.strip(),
         next_date=body.next_date,
         private=body.private,
+        show_on_wall=body.show_on_wall and not body.private,
         created_by=member.id,
     )
     session.add(followup)
@@ -1313,6 +1327,7 @@ async def update_followup(
     followup.notes = body.notes.strip()
     followup.next_date = body.next_date
     followup.private = body.private
+    followup.show_on_wall = body.show_on_wall and not body.private
     session.add(followup)
     session.commit()
     session.refresh(followup)

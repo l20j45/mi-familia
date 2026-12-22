@@ -284,3 +284,17 @@ a:focus-visible {
     animation: none;
   }
 }
+
+/* Opción «Mostrar en el muro» en modales médicos */
+.wall-option {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.wall-option input {
+  width: auto;
+  min-width: 0;
+}

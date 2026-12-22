@@ -112,6 +112,7 @@
  'Citas médicas, expediente (alergias, medicación, condiciones y vacunas), signos vitales con gráficas, estudios médicos escaneados, seguimientos, botiquín y dieta.',
  'En Dieta eliges el tipo de dieta de cada miembro, ves pautas básicas y puedes subir la dieta que manda el bariatra (PDF o foto) para abrirla rápido desde el botón Ver. Con un ingrediente (o uno de la despensa) sugiere ideas de comida compatibles y recetas del recetario que lo usan. Si el servidor tiene un LLM configurado, también propone recetas adaptadas a la dieta. Las sugerencias son orientativas.',
  'Los estudios se guardan en Documentos. Un registro privado (cita, entrada, estudio o medición) solo lo ve quien lo creó, y solo esa persona puede cambiarlo a compartido.',
+ 'En citas, expediente, estudios y seguimientos puedes marcar «Mostrar en el muro» para publicar ese elemento en el muro de Inicio; si es privado nunca sale en el muro.',
  ],
  },
  {

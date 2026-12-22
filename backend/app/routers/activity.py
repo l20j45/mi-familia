@@ -8,12 +8,16 @@ from app.deps import CurrentMember, SessionDep
 from app.media import media_url
 from app.models import (
     ActivityComment,
+    Appointment,
     Debt,
     DebtPayment,
     DebtPerson,
     Event,
     Expense,
+    FollowUp,
     ListItem,
+    MedicalEntry,
+    MedicalStudy,
     Member,
     MemberLocation,
     PantryItem,
@@ -97,6 +101,18 @@ def _activity_owner_id(key: str, session: SessionDep) -> int | None:
     if kind == "schedule":
         row = session.get(ScheduleEntry, value)
         return (row.created_by or row.member_id) if row else None
+    if kind == "followup":
+        row = session.get(FollowUp, value)
+        return row.created_by if row else None
+    if kind == "appointment":
+        row = session.get(Appointment, value)
+        return row.created_by if row else None
+    if kind == "medicalentry":
+        row = session.get(MedicalEntry, value)
+        return row.created_by if row else None
+    if kind == "medicalstudy":
+        row = session.get(MedicalStudy, value)
+        return row.created_by if row else None
     return None
 
 
@@ -341,6 +357,104 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
             "member_id": s.created_by,
             **actor(s.created_by),
             "created_at": _iso(s.created_at),
+        })
+
+    # Salud: solo lo que se marcó como «Mostrar en el muro» y no es privado.
+    def patient_fields(member_id: int) -> dict:
+        patient = members.get(member_id)
+        return {
+            "patient_name": full_name(patient) if patient else "",
+            "patient_color": patient.color if patient else "#64748b",
+        }
+
+    for f in session.exec(
+        select(FollowUp)
+        .where(FollowUp.show_on_wall == True)  # noqa: E712
+        .order_by(FollowUp.id.desc())
+        .limit(limit)
+    ).all():
+        if f.private:
+            continue
+        items.append({
+            "type": "medical",
+            "medical_kind": "followup",
+            "id": f"followup-{f.id}",
+            "kind": f.kind,
+            "title": f.title,
+            "doctor": f.doctor,
+            "place": f.place,
+            "day": f.day.isoformat() if f.day else None,
+            "next_date": f.next_date.isoformat() if f.next_date else None,
+            "member_id": f.created_by,
+            **patient_fields(f.member_id),
+            **actor(f.created_by),
+            "created_at": _iso(f.created_at),
+        })
+
+    for a in session.exec(
+        select(Appointment)
+        .where(Appointment.show_on_wall == True)  # noqa: E712
+        .order_by(Appointment.id.desc())
+        .limit(limit)
+    ).all():
+        if a.private:
+            continue
+        items.append({
+            "type": "medical",
+            "medical_kind": "appointment",
+            "id": f"appointment-{a.id}",
+            "title": a.title,
+            "doctor": a.doctor,
+            "place": a.place,
+            "at": a.at.isoformat(),
+            "status": a.status,
+            "member_id": a.created_by,
+            **patient_fields(a.member_id),
+            **actor(a.created_by),
+            "created_at": _iso(a.created_at),
+        })
+
+    for e in session.exec(
+        select(MedicalEntry)
+        .where(MedicalEntry.show_on_wall == True)  # noqa: E712
+        .order_by(MedicalEntry.id.desc())
+        .limit(limit)
+    ).all():
+        if e.private:
+            continue
+        items.append({
+            "type": "medical",
+            "medical_kind": "entry",
+            "id": f"medicalentry-{e.id}",
+            "kind": e.kind,
+            "title": e.title,
+            "day": e.day.isoformat() if e.day else None,
+            "member_id": e.created_by,
+            **patient_fields(e.member_id),
+            **actor(e.created_by),
+            "created_at": _iso(e.created_at),
+        })
+
+    for st in session.exec(
+        select(MedicalStudy)
+        .where(MedicalStudy.show_on_wall == True)  # noqa: E712
+        .order_by(MedicalStudy.id.desc())
+        .limit(limit)
+    ).all():
+        if st.private:
+            continue
+        items.append({
+            "type": "medical",
+            "medical_kind": "study",
+            "id": f"medicalstudy-{st.id}",
+            "kind": st.kind,
+            "title": st.title,
+            "day": st.day.isoformat() if st.day else None,
+            "provider": st.provider,
+            "member_id": st.created_by,
+            **patient_fields(st.member_id),
+            **actor(st.created_by),
+            "created_at": _iso(st.created_at),
         })
 
     items.sort(key=lambda x: x.get("created_at") or "", reverse=True)

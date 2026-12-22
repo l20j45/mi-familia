@@ -20,6 +20,7 @@
  let provider = $state('');
  let notes = $state('');
  let priv = $state(false);
+ let showOnWall = $state(false);
  let file = $state(null);
  let fileInput = $state(null);
  let error = $state('');
@@ -46,9 +47,10 @@
  form.append('provider', provider.trim());
  form.append('notes', notes.trim());
  form.append('private', priv ? 'true' : 'false');
+ form.append('show_on_wall', showOnWall && !priv ? 'true' : 'false');
  // Con el padre al mando el modal se cierra ya; la subida viaja por detrás.
  if (onsave) {
- onsave({ form, file, kind, title: title.trim(), day: day || null, provider: provider.trim(), notes: notes.trim(), private: priv });
+ onsave({ form, file, kind, title: title.trim(), day: day || null, provider: provider.trim(), notes: notes.trim(), private: priv, show_on_wall: showOnWall && !priv });
  onclose();
  return;
  }
@@ -111,6 +113,13 @@
  {priv
  ? 'Privada: solo tú verás este estudio en el expediente y en Documentos.'
  : 'Compartida: toda la familia puede verlo en el expediente y en Documentos.'}
+ </p>
+ <label class="wall-option">
+ <input type="checkbox" bind:checked={showOnWall} disabled={priv} />
+ Mostrar en el muro
+ </label>
+ <p class="hint">
+ {priv ? 'Los estudios privados no salen en el muro.' : showOnWall ? 'Aparecerá en el muro de Inicio para la familia.' : 'No aparece en el muro de Inicio.'}
  </p>
 
  {#if error}<p class="error">{error}</p>{/if}

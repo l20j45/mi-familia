@@ -50,6 +50,10 @@ def _migrate() -> None:
         },
         "photo": {"thumb": "VARCHAR"},
         "memberlocation": {"place": "VARCHAR NOT NULL DEFAULT ''"},
+        "appointment": {"show_on_wall": "BOOLEAN NOT NULL DEFAULT 0"},
+        "medicalentry": {"show_on_wall": "BOOLEAN NOT NULL DEFAULT 0"},
+        "medicalstudy": {"show_on_wall": "BOOLEAN NOT NULL DEFAULT 0"},
+        "followup": {"show_on_wall": "BOOLEAN NOT NULL DEFAULT 0"},
     }
     with engine.connect() as conn:
         for table, cols in added.items():

@@ -50,6 +50,8 @@
   let notes = $state(followup?.notes ?? '');
   // svelte-ignore state_referenced_locally
   let priv = $state(!!followup?.private);
+  // svelte-ignore state_referenced_locally
+  let showOnWall = $state(!!followup?.show_on_wall);
   let error = $state('');
   let busy = $state(false);
   // svelte-ignore state_referenced_locally
@@ -173,6 +175,7 @@
       notes: notes.trim(),
       next_date: nextDate || null,
       private: priv,
+      show_on_wall: showOnWall && !priv,
     };
     const pending = pendingPhotos.map((p) => ({ file: p.file, caption: (p.caption ?? '').trim() }));
     // Con el padre al mando el modal se cierra ya; la petición viaja por detrás.
@@ -277,6 +280,13 @@
       {priv
         ? 'Privado: solo tú verás este seguimiento y sus fotos.'
         : 'Compartido: toda la familia puede verlo.'}
+    </p>
+    <label class="wall-option">
+      <input type="checkbox" bind:checked={showOnWall} disabled={priv} />
+      Mostrar en el muro
+    </label>
+    <p class="hint">
+      {priv ? 'Los seguimientos privados no salen en el muro.' : showOnWall ? 'Aparecerá en el muro de Inicio para la familia.' : 'No aparece en el muro de Inicio.'}
     </p>
 
     <div class="photos-section">
