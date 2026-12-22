@@ -21,7 +21,12 @@
  let uploading = $state(false);
  let error = $state('');
  let viewerUid = $state(null);
+ let viewerZoomed = $state(false);
  let reloadTimer = null;
+
+ $effect(() => {
+  if (!viewerUid) viewerZoomed = false;
+ });
 
  let chips = $derived.by(() => {
   const present = new Set(photos.map((p) => p.source ?? 'galeria'));
@@ -327,7 +332,15 @@
  <track kind="captions" src="data:text/vtt;charset=utf-8,WEBVTT%0A" label="Sin subtítulos" />
  </video>
    {:else}
-    <img src={mediaUrl(photo.url)} alt={photo.caption || 'Foto familiar'} />
+    <button
+     type="button"
+     class="viewer-zoom"
+     onclick={() => (viewerZoomed = !viewerZoomed)}
+     title={viewerZoomed ? 'Reducir foto' : 'Ampliar foto'}
+     aria-label={viewerZoomed ? 'Reducir foto' : 'Ampliar foto'}
+    >
+     <img class:zoomed={viewerZoomed} src={mediaUrl(photo.url)} alt={photo.caption || 'Foto familiar'} />
+    </button>
    {/if}
    <div class="viewer-bar">
     <span class="who">
@@ -547,6 +560,18 @@
  min-width: 0;
 }
 
+.viewer-zoom {
+ display: block;
+ padding: 0;
+ border: 0;
+ background: none;
+ border-radius: 10px;
+ overflow: hidden;
+ max-width: 100%;
+ max-height: 78dvh;
+ cursor: zoom-in;
+}
+
 .viewer img,
 .viewer video {
  max-width: 100%;
@@ -555,6 +580,28 @@
  object-fit: contain;
  display: block;
  margin: 0 auto;
+}
+
+.viewer img {
+ transition: transform 0.28s cubic-bezier(0.22, 0.61, 0.36, 1);
+ transform-origin: center center;
+ animation: viewerZoomIn 0.26s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.viewer img.zoomed {
+ transform: scale(1.8);
+ cursor: zoom-out;
+}
+
+@keyframes viewerZoomIn {
+ from {
+  opacity: 0;
+  transform: scale(0.86);
+ }
+ to {
+  opacity: 1;
+  transform: scale(1);
+ }
 }
 
 .viewer-bar {

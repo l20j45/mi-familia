@@ -9,6 +9,7 @@
  import MemberHealth from './MemberHealth.svelte';
  import Seguimiento from './Seguimiento.svelte';
  import Dieta from './Dieta.svelte';
+ import { openPhotos } from '../lib/photoZoom.svelte.js';
 
  let { members = [], initialTab = null } = $props();
 
@@ -19,6 +20,16 @@
  { key: 'followups', label: ' Seguimientos' },
  { key: 'diet', label: ' Dieta' },
  ];
+ function openApptPhotos(a, index = 0) {
+ openPhotos(
+ (a.photos ?? []).map((p) => ({
+ src: mediaUrl(p.url),
+ alt: p.caption || 'Foto de la cita',
+ })),
+ index
+ );
+ }
+
  const VITAL_KINDS = [
  { key: 'peso', label: 'Peso', unit: 'kg', icon: 'scale', two: false },
  { key: 'talla', label: 'Talla', unit: 'cm', icon: 'ruler', two: false },
@@ -416,20 +427,22 @@
  <section class="card">
  <h3>Próximas</h3>
  {#each upcoming as a (a.id)}
- <button class="row" onclick={() => (editingAppt = a)}>
+ <div class="row">
  <span class="dot" style={`background:${a.member_color}`}></span>
  {#if a.photos?.length}
- <span class="thumb-wrap">
- <img class="thumb" src={mediaUrl(a.photos[0].url)} alt={a.photos[0].caption || 'Foto de la cita'} loading="lazy" />
+ <button type="button" class="thumb-wrap" onclick={() => openApptPhotos(a)} title="Ver foto" aria-label={`Ver fotos de ${a.title}`}>
+ <img class="thumb" src={mediaUrl(a.photos[0].url)} alt={a.photos[0].caption || 'Foto de la cita'} />
  {#if a.photos.length > 1}<span class="thumb-more">+{a.photos.length - 1}</span>{/if}
- </span>
+ </button>
  {/if}
+ <button type="button" class="row-main" onclick={() => (editingAppt = a)}>
  <span class="txt">
  <strong>{#if a.private}<span class="priv" title="Cita privada: solo tú la ves"><Lock size={12} strokeWidth={1.5} /></span>{/if}{a.title}</strong>
  <small class="muted">{a.member_name}{a.doctor ? ` · ${a.doctor}`: ''}{a.place ? ` · ${a.place}`: ''}</small>
  </span>
  <span class="when">{fmtWhen(a.at)}</span>
  </button>
+ </div>
  {:else}
  <p class="empty">Sin citas programadas</p>
  {/each}
@@ -439,20 +452,22 @@
  <section class="card">
  <h3>Historial</h3>
  {#each past as a (a.id)}
- <button class="row muted-row" onclick={() => (editingAppt = a)}>
+ <div class="row muted-row">
  <span class="dot" style={`background:${a.member_color}`}></span>
  {#if a.photos?.length}
- <span class="thumb-wrap">
- <img class="thumb" src={mediaUrl(a.photos[0].url)} alt={a.photos[0].caption || 'Foto de la cita'} loading="lazy" />
+ <button type="button" class="thumb-wrap" onclick={() => openApptPhotos(a)} title="Ver foto" aria-label={`Ver fotos de ${a.title}`}>
+ <img class="thumb" src={mediaUrl(a.photos[0].url)} alt={a.photos[0].caption || 'Foto de la cita'} />
  {#if a.photos.length > 1}<span class="thumb-more">+{a.photos.length - 1}</span>{/if}
- </span>
+ </button>
  {/if}
+ <button type="button" class="row-main" onclick={() => (editingAppt = a)}>
  <span class="txt">
  <strong>{#if a.private}<span class="priv" title="Cita privada: solo tú la ves"><Lock size={12} strokeWidth={1.5} /></span>{/if}{a.title}</strong>
  <small class="muted">{a.member_name}{statusLabel(a.status) ? ` · ${statusLabel(a.status)}`: ''}</small>
  </span>
  <span class="when">{fmtWhen(a.at)}</span>
  </button>
+ </div>
  {/each}
  </section>
  {/if}
@@ -612,14 +627,22 @@
  gap: 0.6rem;
  padding: 0.45rem 0;
  border-bottom: 1px solid var(--border);
- background: none;
- border-left: none;
- border-right: none;
- border-top: none;
  width: 100%;
+ }
+
+.row-main {
+ display: flex;
+ align-items: center;
+ gap: 0.6rem;
+ flex: 1;
+ min-width: 0;
+ padding: 0;
+ border: none;
+ background: none;
+ color: var(--text);
+ font: inherit;
  text-align: left;
  cursor: pointer;
- color: var(--text);
  }
 
 .row:last-of-type {
@@ -657,13 +680,22 @@
 .thumb-wrap {
  position: relative;
  flex-shrink: 0;
- width: 40px;
- height: 40px;
+ width: 44px;
+ height: 44px;
+ padding: 0;
+ border: none;
+ background: none;
+ border-radius: 8px;
+ cursor: zoom-in;
+ }
+
+.thumb-wrap:hover .thumb {
+ border-color: var(--primary);
  }
 
 .thumb {
- width: 40px;
- height: 40px;
+ width: 44px;
+ height: 44px;
  object-fit: cover;
  border-radius: 8px;
  border: 1px solid var(--border);

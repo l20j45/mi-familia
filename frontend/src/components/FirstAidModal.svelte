@@ -4,6 +4,7 @@
   import { api } from '../lib/api.svelte.js';
   import { isTemp } from '../lib/optimistic.js';
   import { prepareImage } from '../lib/image.js';
+  import { openPhoto } from '../lib/photoZoom.svelte.js';
 
   let { item = null, onclose, onsave = null, onremove = null, onupdated = null } = $props();
 
@@ -256,7 +257,9 @@
     <div class="photo-row">
       {#if pendingPreview || photoUrl}
         <div class="photo-preview">
-          <img src={pendingPreview || photoUrl} alt="Foto del elemento" />
+          <button type="button" class="preview-zoom" onclick={() => openPhoto(pendingPreview || photoUrl, 'Foto del elemento')} title="Ver foto ampliada" aria-label="Ver foto ampliada">
+            <img src={pendingPreview || photoUrl} alt="Foto del elemento" />
+          </button>
           <button type="button" class="remove-photo" onclick={removePhoto} title="Quitar foto" aria-label="Quitar foto" disabled={busy}>
             <Icon name="trash" size={13} />
           </button>
@@ -448,7 +451,16 @@ label {
   border-style: solid;
 }
 
-.photo-preview img {
+.preview-zoom {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+
+.preview-zoom img {
   width: 100%;
   height: 100%;
   object-fit: cover;

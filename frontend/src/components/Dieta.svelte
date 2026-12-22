@@ -4,6 +4,7 @@
   import { on } from '../lib/realtime.js';
   import { tempId, reconcile } from '../lib/optimistic.js';
   import { prepareImage } from '../lib/image.js';
+  import { openPhoto } from '../lib/photoZoom.svelte.js';
 
   let { members = [], embedded = false } = $props();
 
@@ -269,6 +270,13 @@
     }
   }
 
+  function isDietImage(f) {
+    const name = (f.original_name || '').toLowerCase();
+    if (/\.(pdf)$/.test(name)) return false;
+    if ((f.mime || '').toLowerCase() === 'application/pdf') return false;
+    return /\.(jpe?g|png|webp|gif|bmp)$/.test(name) || /^image\/(jpeg|png|webp|gif|bmp)/.test((f.mime || '').toLowerCase());
+  }
+
   function fmtSize(bytes) {
     const n = Number(bytes) || 0;
     if (n < 1024) return `${n} B`;
@@ -401,7 +409,11 @@
               {#if f.local}
                 <span class="muted small">Subiendo…</span>
               {:else}
-                <a class="btn-view" href={mediaUrl(f.url)} target="_blank" rel="noopener" title="Abrir dieta">Ver</a>
+                {#if isDietImage(f)}
+                  <button type="button" class="btn-view" onclick={() => openPhoto(mediaUrl(f.url), f.title || f.original_name)} title="Ver imagen ampliada">Ver</button>
+                {:else}
+                  <a class="btn-view" href={mediaUrl(f.url)} target="_blank" rel="noopener" title="Abrir dieta">Ver</a>
+                {/if}
                 <button type="button" class="ghost danger" onclick={() => removeDietFile(f)} title="Eliminar archivo" aria-label={`Eliminar ${f.title || f.original_name}`}>
                   <Icon name="trash" size={15} />
                 </button>
@@ -767,8 +779,10 @@
     border-radius: 999px;
     padding: 0.28rem 0.7rem;
     font-size: 0.8rem;
+    font-family: inherit;
     text-decoration: none;
     flex-shrink: 0;
+    cursor: pointer;
   }
 
   .btn-view:hover {

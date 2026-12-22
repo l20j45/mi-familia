@@ -58,6 +58,10 @@
  let draft = $state('');
  let posting = $state(false);
  let viewer = $state(null); // photo url for lightbox
+ let viewerZoom = $state(false);
+ $effect(() => {
+  if (viewer) viewerZoom = false;
+ });
  let recorder = createRecorder();
  let recording = $state(false);
  let transcribing = $state(false);
@@ -900,7 +904,7 @@
  type="button"
  class="media-btn"
  aria-label={item.caption || 'Ver foto'}
- onclick={() => (viewer = mediaUrl(item.url))}
+ onclick={() => { viewerZoom = false; viewer = mediaUrl(item.url); }}
  >
  <img src={mediaUrl(item.thumb)} alt={item.caption || 'Foto'} class="media" loading="lazy" />
  </button>
@@ -1272,7 +1276,7 @@
  </header>
  <div class="photo-strip">
  {#each recentPhotos as p (p.uid ?? p.id)}
- <button class="photo-thumb" onclick={() => (viewer = mediaUrl(p.thumb || p.url))} title={p.caption || 'Foto'}>
+ <button class="photo-thumb" onclick={() => { viewerZoom = false; viewer = mediaUrl(p.thumb || p.url); }} title={p.caption || 'Foto'}>
  <img src={mediaUrl(p.thumb || p.url)} alt={p.caption || 'Foto'} loading="lazy" />
  </button>
  {/each}
@@ -1301,7 +1305,15 @@
 {#if viewer}
  <!-- unslop-anything-ignore clickable-div -->
  <div class="lightbox" use:backguard={() => (viewer = null)} role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.target === e.currentTarget && (viewer = null)} onkeydown={(e) => e.key === 'Escape' && (viewer = null)}>
- <img src={viewer} alt="Foto ampliada" />
+ <button
+ type="button"
+ class="lightbox-zoom"
+ onclick={() => (viewerZoom = !viewerZoom)}
+ title={viewerZoom ? 'Reducir foto' : 'Ampliar foto'}
+ aria-label={viewerZoom ? 'Reducir foto' : 'Ampliar foto'}
+ >
+ <img class:zoomed={viewerZoom} src={viewer} alt="Foto ampliada" />
+ </button>
  <button class="ghost close" onclick={() => (viewer = null)}>✕</button>
  </div>
 {/if}
@@ -2001,6 +2013,44 @@
 
 .lg-row.lg-won .lg-score {
  color: var(--primary);
+}
+
+.lightbox-zoom {
+ padding: 0;
+ border: 0;
+ background: none;
+ border-radius: 12px;
+ overflow: hidden;
+ max-width: 94vw;
+ max-height: 86dvh;
+ display: flex;
+ cursor: zoom-in;
+}
+
+.lightbox-zoom img {
+ max-width: 94vw;
+ max-height: 86dvh;
+ border-radius: 12px;
+ display: block;
+ transition: transform 0.28s cubic-bezier(0.22, 0.61, 0.36, 1);
+ transform-origin: center center;
+ animation: dashZoomIn 0.26s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.lightbox-zoom img.zoomed {
+ transform: scale(1.8);
+ cursor: zoom-out;
+}
+
+@keyframes dashZoomIn {
+ from {
+  opacity: 0;
+  transform: scale(0.86);
+ }
+ to {
+  opacity: 1;
+  transform: scale(1);
+ }
 }
 
 .lightbox {

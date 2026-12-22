@@ -35,6 +35,7 @@
  import Dashboard from './components/Dashboard.svelte';
  import Kiosk from './components/Kiosk.svelte';
  import Search from './components/Search.svelte';
+ import ImageZoom from './components/ImageZoom.svelte';
  import Login from './components/Login.svelte';
  import ServerSetup from './components/ServerSetup.svelte';
  import { isNativeApp, isDesktopApp, getServerBase } from './lib/server.js';
@@ -70,7 +71,11 @@
  let listKind = $state(null); // 'shopping' | 'todo' from the Lists submenu
  let saludTab = $state(null); // 'appointments' | 'records' from the Salud submenu
  let mealSection = $state(null); // 'plan' | 'recetas' from the Comidas submenu
- const storedRail = localStorage.getItem('fw_rail_collapsed') ?? (window.innerWidth < 760 ? '1': '0');
+ const desktopApp = isDesktopApp();
+ // En la app de escritorio siempre mostramos la barra lateral (nunca drawer móvil);
+ // en ventanas estrechas arranca plegada a iconos.
+ // svelte-ignore state_referenced_locally
+ const storedRail = localStorage.getItem('fw_rail_collapsed') ?? ((desktopApp ? window.innerWidth < 1024 : window.innerWidth < 760) ? '1': '0');
  let railCollapsed = $state(storedRail === '1');
  let mobileMenu = $state(false);
  let releaseMenu = null;
@@ -92,7 +97,7 @@
  }
 
  function toggleRail() {
- if (window.innerWidth <= 900) {
+ if (!desktopApp && window.innerWidth <= 900) {
  mobileMenu ? closeMenu() : openMenu();
  return;
  }
@@ -231,15 +236,18 @@ let errorToastTimer = null;
  function mainLabel(key) {
  return key === 'casa' ? 'Casa — todo': MENU_LABELS[key];
  }
- const isNarrow = () => typeof window !== 'undefined' && window.innerWidth <= 900;
+ const isNarrow = () => typeof window !== 'undefined' && !desktopApp && window.innerWidth <= 900;
  const GROUP_DEFAULTS = () =>
  isNarrow()
  ? { 'Día a día': false, Finanzas: false, Hogar: false, Salud: false, 'Más': false }
  : { 'Día a día': true, Finanzas: true, Hogar: true, Salud: true, 'Más': true };
 
- let openGroups = $state(
- { ...GROUP_DEFAULTS(), ...(JSON.parse(localStorage.getItem('fw_groups_v2') ?? 'null') ?? {}) }
- );
+ const storedGroups = JSON.parse(localStorage.getItem('fw_groups_v2') ?? 'null') ?? {};
+ const allGroupsClosed = Object.values(storedGroups).length > 0 && Object.values(storedGroups).every((v) => !v);
+ let openGroups = $state({
+ ...GROUP_DEFAULTS(),
+ ...(desktopApp && allGroupsClosed ? {} : storedGroups),
+ });
 
  function toggleGroup(label) {
  const next = { ...openGroups, [label]: !openGroups[label] };
@@ -252,14 +260,10 @@ let errorToastTimer = null;
  }
 
  // per-parent submenu collapse (Listas, Casa, Salud, Comidas…)
- let openSubs = $state(
- JSON.parse(localStorage.getItem('fw_subs_v2') ?? 'null') ?? {
- casa: !isNarrow(),
- lists: !isNarrow(),
- meals: !isNarrow(),
- salud: !isNarrow(),
- }
- );
+ const subDefaults = { casa: !isNarrow(), lists: !isNarrow(), meals: !isNarrow(), salud: !isNarrow() };
+ const storedSubs = JSON.parse(localStorage.getItem('fw_subs_v2') ?? 'null');
+ const allSubsClosed = storedSubs && Object.keys(storedSubs).length > 0 && Object.values(storedSubs).every((v) => !v);
+ let openSubs = $state(desktopApp && allSubsClosed ? subDefaults : (storedSubs ?? subDefaults));
 
  function toggleSub(key) {
  openSubs = {...openSubs, [key]: !openSubs[key] };
@@ -672,7 +676,7 @@ let errorToastTimer = null;
 {:else if !session.member}
  <Login />
 {:else}
- <div class="layout" class:collapsed={railCollapsed} class:menu-open={mobileMenu}>
+ <div class="layout" class:desktop={desktopApp} class:collapsed={railCollapsed} class:menu-open={mobileMenu}>
     <button class="menu-toggle" onclick={() => (mobileMenu ? closeMenu() : openMenu())} aria-label={mobileMenu ? 'Cerrar menú': 'Abrir menú'} aria-expanded={mobileMenu} title="Menú">
       {#if mobileMenu}<X size={18} strokeWidth={1.5} />{:else}<Menu size={18} strokeWidth={1.5} />{/if}
     </button>
@@ -931,6 +935,7 @@ let errorToastTimer = null;
  {#if searchOpen}
  <Search onclose={() => (searchOpen = false)} goto={switchView} />
  {/if}
+ <ImageZoom />
 {/if}
 
 <style>
@@ -1358,6 +1363,53 @@ nav.compact :global(svg) {
  }
 
  /* Collapsed rail: icons only */
+.collapsed .rail {
+ width: 76px;
+ padding: 0.9rem 0.5rem;
+ }
+
+.collapsed .family-name,
+.collapsed nav button .label,
+.collapsed .who {
+ display: none;
+ }
+
+.collapsed .logo-row {
+ justify-content: center;
+ padding: 0;
+ gap: 0.15rem;
+ }
+
+.collapsed nav button {
+ justify-content: center;
+ padding: 7px 0;
+ }
+
+.collapsed .compact-toggle {
+ padding: 4px 0;
+ }
+
+.collapsed .rail-user {
+ align-items: center;
+ gap: 0.45rem;
+ padding: 0.7rem 0 0;
+ }
+
+.collapsed .search-btn {
+ justify-content: center;
+ padding: 0.55rem 0;
+ }
+
+.collapsed .user-row {
+ justify-content: center;
+ padding: 0;
+ gap: 0;
+ }
+
+.collapsed main {
+ margin-left: 76px;
+ }
+
  /* en modo colapsado la firma no cabe: se marca con el fondo del activo */
 .collapsed nav > button.active::after {
  display: none;
@@ -1614,4 +1666,103 @@ nav.compact :global(svg) {
  display: none;
  }
  }
+
+/* App de escritorio Tauri: barra lateral fija y plegable aunque la ventana sea estrecha */
+@media (max-width: 900px) {
+ .layout.desktop .menu-toggle,
+ .layout.desktop .scrim,
+ .layout.desktop .bottom-nav {
+ display: none;
+ }
+
+ .layout.desktop .rail {
+ position: fixed;
+ top: 0;
+ left: 0;
+ bottom: 0;
+ width: 312px;
+ max-width: none;
+ visibility: visible;
+ transform: none !important;
+ transition: none;
+ box-shadow: none;
+ z-index: 30;
+ padding: 0.9rem 0.85rem;
+ }
+
+ .layout.desktop.collapsed .rail {
+ width: 76px;
+ padding: 0.9rem 0.5rem;
+ }
+
+ .layout.desktop main {
+ margin-left: 312px;
+ padding: 1.5rem 2rem 3rem;
+ }
+
+ .layout.desktop.collapsed main {
+ margin-left: 76px;
+ }
+
+ .layout.desktop .notices {
+ bottom: calc(1rem + env(safe-area-inset-bottom));
+ }
+
+ .layout.desktop .rail nav > button,
+ .layout.desktop .rail .group-items button {
+ min-height: 0;
+ padding: 6px 8px;
+ }
+
+ .layout.desktop .rail .group-head {
+ min-height: 0;
+ padding: 8px 8px 3px;
+ }
+
+ .layout.desktop .rail .sub-toggle {
+ min-width: 0;
+ min-height: 0;
+ padding: 0.3rem 0.25rem;
+ }
+
+ .layout.desktop .rail .subitems button {
+ min-height: 0;
+ padding: 3px 8px 3px 34px;
+ }
+
+ .layout.desktop .rail .search-btn {
+ min-height: 0;
+ }
+
+ .layout.desktop .rail .avatar {
+ width: 38px;
+ height: 38px;
+ min-width: 38px;
+ }
+}
+
+@media (max-width: 899px) {
+ .layout.desktop .rail .rail-user {
+ align-items: center;
+ gap: 0.45rem;
+ padding: 0.7rem 0 0;
+ }
+
+ .layout.desktop .rail .rail-user .search-btn {
+ width: 100%;
+ justify-content: center;
+ }
+
+ .layout.desktop .rail .rail-user .user-row {
+ flex-direction: column;
+ align-items: center;
+ gap: 0.3rem;
+ padding-top: 0;
+ border-top: none;
+ }
+
+ .layout.desktop .rail .rail-user .who {
+ display: none;
+ }
+}
 </style>

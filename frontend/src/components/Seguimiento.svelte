@@ -5,6 +5,7 @@
   import { on } from '../lib/realtime.js';
   import { tempId, reconcile, takeById, insertAt, isTemp } from '../lib/optimistic.js';
   import FollowUpModal from './FollowUpModal.svelte';
+  import { openPhotos } from '../lib/photoZoom.svelte.js';
 
   let { members = [], embedded = false } = $props();
 
@@ -15,6 +16,14 @@
   let loaded = $state(false);
 
   const todayIso = new Date().toISOString().slice(0, 10);
+
+  function openFollowupPhotos(f, index = 0) {
+    const items = (f.photos ?? []).map((p) => ({
+      src: mediaUrl(p.url),
+      alt: p.caption || 'Foto del seguimiento',
+    }));
+    openPhotos(items, index);
+  }
 
   async function load() {
     try {
@@ -203,24 +212,26 @@
     <section class="card">
       <h3><Icon name="calendar" size={15} /> Próximas citas y controles</h3>
       {#each upcoming as f (f.id)}
-        <button class="row" onclick={() => (editing = f)}>
+        <div class="row">
           <span class="dot" style={`background:${f.member_color}`}></span>
           {#if f.photos?.length}
-            <span class="thumb-wrap">
-              <img class="thumb" src={mediaUrl(f.photos[0].url)} alt={f.photos[0].caption || 'Foto del seguimiento'} loading="lazy" />
+            <button type="button" class="thumb-wrap" onclick={() => openFollowupPhotos(f)} title="Ver foto" aria-label={`Ver fotos de ${f.title}`}>
+              <img class="thumb" src={mediaUrl(f.photos[0].url)} alt={f.photos[0].caption || 'Foto del seguimiento'} />
               {#if f.photos.length > 1}<span class="thumb-more">+{f.photos.length - 1}</span>{/if}
-            </span>
+            </button>
           {/if}
-          <span class="txt">
-            <span class="title-line">
-              <strong>{#if f.private}<span class="priv" title="Privado: solo tú lo ves"><Lock size={12} strokeWidth={1.5} /></span>{/if}{f.title}</strong>
-              <span class="kind">{f.kind_label}</span>
+          <button type="button" class="row-main" onclick={() => (editing = f)}>
+            <span class="txt">
+              <span class="title-line">
+                <strong>{#if f.private}<span class="priv" title="Privado: solo tú lo ves"><Lock size={12} strokeWidth={1.5} /></span>{/if}{f.title}</strong>
+                <span class="kind">{f.kind_label}</span>
+              </span>
+              <small class="muted">{f.member_name}{f.doctor ? ` · ${f.doctor}` : ''}{f.place ? ` · ${f.place}` : ''}</small>
+              {#if f.notes}<small class="notes">{f.notes}</small>{/if}
             </span>
-            <small class="muted">{f.member_name}{f.doctor ? ` · ${f.doctor}` : ''}{f.place ? ` · ${f.place}` : ''}</small>
-            {#if f.notes}<small class="notes">{f.notes}</small>{/if}
-          </span>
-          <span class="when next">{fmtDate(f.next_date)}</span>
-        </button>
+            <span class="when next">{fmtDate(f.next_date)}</span>
+          </button>
+        </div>
       {/each}
     </section>
   {/if}
@@ -229,27 +240,29 @@
   <section class="card">
     <h3>Registros</h3>
     {#each past as f (f.id)}
-      <button class="row" onclick={() => (editing = f)}>
+      <div class="row">
         <span class="dot" style={`background:${f.member_color}`}></span>
         {#if f.photos?.length}
-          <span class="thumb-wrap">
-            <img class="thumb" src={mediaUrl(f.photos[0].url)} alt={f.photos[0].caption || 'Foto del seguimiento'} loading="lazy" />
+          <button type="button" class="thumb-wrap" onclick={() => openFollowupPhotos(f)} title="Ver foto" aria-label={`Ver fotos de ${f.title}`}>
+            <img class="thumb" src={mediaUrl(f.photos[0].url)} alt={f.photos[0].caption || 'Foto del seguimiento'} />
             {#if f.photos.length > 1}<span class="thumb-more">+{f.photos.length - 1}</span>{/if}
-          </span>
+          </button>
         {/if}
-        <span class="txt">
-          <span class="title-line">
-            <strong>{#if f.private}<span class="priv" title="Privado: solo tú lo ves"><Lock size={12} strokeWidth={1.5} /></span>{/if}{f.title}</strong>
-            <span class="kind">{f.kind_label}</span>
+        <button type="button" class="row-main" onclick={() => (editing = f)}>
+          <span class="txt">
+            <span class="title-line">
+              <strong>{#if f.private}<span class="priv" title="Privado: solo tú lo ves"><Lock size={12} strokeWidth={1.5} /></span>{/if}{f.title}</strong>
+              <span class="kind">{f.kind_label}</span>
+            </span>
+            <small class="muted">
+              {f.member_name}{f.doctor ? ` · ${f.doctor}` : ''}{f.place ? ` · ${f.place}` : ''}
+            </small>
+            {#if f.notes}<small class="notes">{f.notes}</small>{/if}
+            {#if f.next_date}<small class="next-line">Siguiente cita: {fmtDate(f.next_date)}</small>{/if}
           </span>
-          <small class="muted">
-            {f.member_name}{f.doctor ? ` · ${f.doctor}` : ''}{f.place ? ` · ${f.place}` : ''}
-          </small>
-          {#if f.notes}<small class="notes">{f.notes}</small>{/if}
-          {#if f.next_date}<small class="next-line">Siguiente cita: {fmtDate(f.next_date)}</small>{/if}
-        </span>
-        <span class="when">{fmtDate(f.day)}</span>
-      </button>
+          <span class="when">{fmtDate(f.day)}</span>
+        </button>
+      </div>
     {/each}
   </section>
   {:else if !upcoming.length}
@@ -352,14 +365,22 @@
   gap: 0.6rem;
   padding: 0.5rem 0;
   border-bottom: 1px solid var(--border);
-  background: none;
-  border-left: none;
-  border-right: none;
-  border-top: none;
   width: 100%;
+}
+
+.row-main {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
   text-align: left;
   cursor: pointer;
-  color: var(--text);
 }
 
 .row:last-of-type {
@@ -426,13 +447,22 @@
 .thumb-wrap {
   position: relative;
   flex-shrink: 0;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  border-radius: 8px;
+  cursor: zoom-in;
+}
+
+.thumb-wrap:hover .thumb {
+  border-color: var(--primary);
 }
 
 .thumb {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   object-fit: cover;
   border-radius: 8px;
   border: 1px solid var(--border);

@@ -5,6 +5,7 @@
   import { tempId, isTemp } from '../lib/optimistic.js';
   import { prepareImage } from '../lib/image.js';
   import PrivacyToggle from './PrivacyToggle.svelte';
+  import { openPhotos } from '../lib/photoZoom.svelte.js';
 
   let {
     followup = null,
@@ -69,6 +70,16 @@
 
   function syncParent(data) {
     if (data && data.id != null) onupdated?.(data);
+  }
+
+  function openFollowupPhotos(list, index = 0) {
+    openPhotos(
+      list.map((p) => ({
+        src: typeof p.url === 'string' ? mediaUrl(p.url) : p.preview || p.url || '',
+        alt: p.caption || 'Foto del seguimiento',
+      })),
+      index
+    );
   }
 
   async function onFilesChange(e) {
@@ -282,9 +293,11 @@
           <p class="hint">Añade fotos de la receta, indicaciones o resultados.</p>
         {:else}
           <div class="photo-grid">
-            {#each photos as photo (photo.id)}
+            {#each photos as photo, i (photo.id)}
               <div class="photo-card">
-                <img src={mediaUrl(photo.url)} alt={photo.caption || 'Foto del seguimiento'} loading="lazy" />
+                <button type="button" class="photo-zoom" onclick={() => openFollowupPhotos(photos, i)} title="Ver foto ampliada" aria-label="Ver foto ampliada">
+                  <img src={mediaUrl(photo.url)} alt={photo.caption || 'Foto del seguimiento'} />
+                </button>
                 <button type="button" class="remove-photo" onclick={() => removePhoto(photo)} title="Quitar foto" aria-label="Quitar foto">
                   <Icon name="trash" size={13} />
                 </button>
@@ -306,9 +319,11 @@
           <p class="hint">Las fotos se subirán al crear el seguimiento.</p>
         {:else}
           <div class="photo-grid">
-            {#each pendingPhotos as p (p.key)}
+            {#each pendingPhotos as p, i (p.key)}
               <div class="photo-card">
-                <img src={p.preview} alt="Vista previa de la foto" />
+                <button type="button" class="photo-zoom" onclick={() => openFollowupPhotos(pendingPhotos, i)} title="Ver foto ampliada" aria-label="Ver foto ampliada">
+                  <img src={p.preview} alt="Vista previa de la foto" />
+                </button>
                 <button type="button" class="remove-photo" onclick={() => removePending(p.key)} title="Quitar foto" aria-label="Quitar foto">
                   <Icon name="trash" size={13} />
                 </button>
@@ -462,6 +477,20 @@ label {
   background: var(--surface);
 }
 
+.photo-zoom {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+  border-radius: 6px;
+}
+
+.photo-zoom:hover img {
+  box-shadow: 0 0 0 2px var(--primary);
+}
+
 .photo-card img {
   width: 100%;
   aspect-ratio: 4 / 3;
@@ -469,6 +498,7 @@ label {
   border-radius: 6px;
   display: block;
   background: var(--bg);
+  transition: box-shadow 0.15s ease;
 }
 
 .remove-photo {

@@ -20,8 +20,16 @@ async function token(page) {
   return page.evaluate(() => localStorage.getItem('fw_token'));
 }
 
-test('inicio de sesión y navegación a Listas', async ({ page }) => {
+test('inicio de sesión, menú plegable y navegación a Listas', async ({ page }) => {
   await login(page);
+  await expect(page.locator('.layout')).not.toHaveClass(/collapsed/);
+  await page.locator('.logo-row').click();
+  await expect(page.locator('.layout')).toHaveClass(/collapsed/);
+  expect(await page.locator('.rail').evaluate((el) => el.getBoundingClientRect().width)).toBeLessThan(100);
+  await page.locator('.logo-row').click();
+  await expect(page.locator('.layout')).not.toHaveClass(/collapsed/);
+  expect(await page.locator('.rail').evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(250);
+
   await page.goto('/#lists');
   await expect(page.getByRole('button', { name: '+ Lista' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Compras/ }).first()).toBeVisible();
@@ -142,4 +150,63 @@ test('botiquín: autocompletar para qué sirve con IA', async ({ page }) => {
   await expect(page.getByLabel('¿Para qué sirve?')).toHaveValue(
     'Alivia el dolor y baja la fiebre.'
   );
+});
+
+
+test('seguimiento: subir foto, verla y ampliarla con zoom', async ({ page }) => {
+  await login(page);
+  await page.goto('/#salud');
+  await page.locator('.salud .tabs button', { hasText: 'Seguimientos' }).click();
+  await page.getByRole('button', { name: '+ Seguimiento' }).click();
+
+  await page.getByLabel('Título del seguimiento').fill('Revisión con foto');
+  // PNG 1x1 válido: el navegador lo convierte a JPEG antes de subirlo.
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64'
+  );
+  await page.locator('.modal input[type="file"][accept="image/*"]').setInputFiles({
+    name: 'receta.png',
+    mimeType: 'image/png',
+    buffer: png,
+  });
+  await expect(page.getByAltText('Vista previa de la foto')).toBeVisible();
+  await page.getByRole('button', { name: 'Crear seguimiento' }).click();
+
+  const thumb = page.getByRole('button', { name: 'Ver fotos de Revisión con foto' });
+  await expect(thumb).toBeVisible();
+  await expect(thumb.locator('img')).toHaveJSProperty('complete', true);
+  expect(await thumb.locator('img').evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
+
+  await thumb.click();
+  await expect(page.locator('.zoom-overlay')).toBeVisible();
+  await expect(page.locator('.zoom-overlay img')).toHaveJSProperty('complete', true);
+  expect(await page.locator('.zoom-overlay img').evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Ampliar foto' }).click();
+  await expect(page.getByRole('button', { name: 'Reducir foto' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cerrar visor' }).click();
+  await expect(page.locator('.zoom-overlay')).toHaveCount(0);
+});
+
+
+test('apariencia Tauri: barra lateral plegable en ventana estrecha', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__TAURI_INTERNALS__ = {};
+    try {
+      localStorage.setItem('fw_server', location.origin);
+    } catch {
+      /* sin almacenamiento */
+    }
+  });
+  await page.setViewportSize({ width: 820, height: 700 });
+  await login(page);
+  await expect(page.locator('.layout')).toHaveClass(/desktop/);
+  await expect(page.locator('.layout')).toHaveClass(/collapsed/);
+  await expect(page.locator('.bottom-nav')).toBeHidden();
+  await expect(page.locator('.menu-toggle')).toBeHidden();
+  expect(await page.locator('.rail').evaluate((el) => el.getBoundingClientRect().width)).toBeLessThan(100);
+  await page.locator('.logo-row').click();
+  await expect(page.locator('.layout')).not.toHaveClass(/collapsed/);
+  expect(await page.locator('.rail').evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(250);
+  await expect(page.locator('.group-head').first()).toBeVisible();
 });
