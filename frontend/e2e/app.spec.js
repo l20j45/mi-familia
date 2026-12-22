@@ -113,6 +113,7 @@ test('dieta: subir dieta del bariatra y guardar receta IA', async ({ page }) => 
     mimeType: 'application/pdf',
     buffer: Buffer.from('%PDF-1.4 dieta de prueba'),
   });
+  await expect(page.getByText('dieta-bariatra')).toHaveCount(1);
   await expect(page.getByText('dieta-bariatra')).toBeVisible();
   const view = page.getByRole('link', { name: 'Ver' }).first();
   await expect(view).toHaveAttribute('href', /\/api\/medical\/diet-files\/.*token=/);

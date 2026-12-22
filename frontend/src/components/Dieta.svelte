@@ -247,6 +247,13 @@
       form.append('file', toSend, toSend.name || file.name);
       const saved = await api.postForm('/api/medical/diets/files', form);
       reconcile(files, tempIdValue, saved);
+      // Si el WebSocket llegó antes que la respuesta HTTP puede haber duplicado por id.
+      const seen = new Set();
+      files = files.filter((f) => {
+        if (seen.has(f.id)) return false;
+        seen.add(f.id);
+        return true;
+      });
       if (preview) URL.revokeObjectURL(preview);
     } catch (err) {
       files = files.filter((f) => f.id !== tempIdValue);
