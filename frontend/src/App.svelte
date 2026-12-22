@@ -188,6 +188,7 @@ let errorToastTimer = null;
  { tab: 'records', icon: ClipboardList, label: 'Expediente' },
  { tab: 'followups', icon: NotebookPen, label: 'Seguimientos' },
  { tab: 'diet', icon: Salad, label: 'Dieta' },
+ { tab: 'pending', icon: ListTodo, label: 'Pendientes' },
  ];
 
  // Categorías de listas dinámicas: Compras/Tareas + las que el usuario cree

@@ -31,6 +31,7 @@ from app.models import (
     MedicalDiet,
     MedicalDietFile,
     MedicalEntry,
+    MedicalPending,
     MedicalStudy,
     MedicalVital,
     Recipe,
@@ -147,6 +148,11 @@ FOLLOWUP_STATUSES = {
     "cancelled": "Cancelada",
 }
 
+PENDING_KINDS = {
+    "cita": "Cita pendiente",
+    "tema": "Tema médico",
+}
+
 FIRSTAID_CATEGORIES = {
     "medicamento": {"label": "Medicamento", "icon": "pill"},
     "material": {"label": "Material de curación", "icon": "shield"},
@@ -180,6 +186,23 @@ class FollowUpInput(BaseModel):
     def valid_followup_status(cls, v: str) -> str:
         if v not in FOLLOWUP_STATUSES:
             raise ValueError("Estado inválido")
+        return v
+
+
+class PendingInput(BaseModel):
+    member_id: int
+    kind: str = "tema"
+    title: str
+    doctor: str = ""
+    place: str = ""
+    notes: str = ""
+    done: bool = False
+
+    @field_validator("kind")
+    @classmethod
+    def valid_pending_kind(cls, v: str) -> str:
+        if v not in PENDING_KINDS:
+            raise ValueError("Tipo inválido")
         return v
 
 
@@ -443,6 +466,26 @@ def _serialize_followup(f: FollowUp, session: SessionDep) -> dict:
         "show_on_wall": bool(f.show_on_wall),
         "created_by": f.created_by,
         "photos": [_serialize_followup_photo(p, session) for p in photos],
+    }
+
+
+def _serialize_pending(p: MedicalPending, session: SessionDep) -> dict:
+    member = session.get(Member, p.member_id)
+    return {
+        "id": p.id,
+        "member_id": p.member_id,
+        "member_name": full_name(member) if member else "?",
+        "member_color": member.color if member else "#64748b",
+        "kind": p.kind,
+        "kind_label": PENDING_KINDS.get(p.kind, "Tema médico"),
+        "title": p.title,
+        "doctor": p.doctor,
+        "place": p.place,
+        "notes": p.notes,
+        "done": bool(p.done),
+        "created_by": p.created_by,
+        "created_at": p.created_at.isoformat() if p.created_at else None,
+        "done_at": p.done_at.isoformat() if p.done_at else None,
     }
 
 
@@ -1391,6 +1434,91 @@ async def delete_followup(
         only_member_id=created_by if was_private else None,
     )
     await remove_source_event(session, "followup", followup_id)
+    return {"ok": True}
+
+
+# ---------- Pendientes médicos (citas sin fecha y temas por resolver) ----------
+@router.get("/pending")
+def list_pending(
+    session: SessionDep,
+    member: CurrentMember,
+    member_id: int | None = None,
+    kind: str | None = None,
+) -> list[dict]:
+    q = select(MedicalPending)
+    if member_id is not None:
+        q = q.where(MedicalPending.member_id == member_id)
+    if kind:
+        q = q.where(MedicalPending.kind == kind)
+    rows = session.exec(q.order_by(MedicalPending.done, MedicalPending.id.desc())).all()
+    return [_serialize_pending(p, session) for p in rows]
+
+
+@router.post("/pending")
+async def create_pending(
+    body: PendingInput, session: SessionDep, member: CurrentMember
+) -> dict:
+    if not body.title.strip():
+        raise HTTPException(status_code=422, detail="El título es obligatorio")
+    if session.get(Member, body.member_id) is None:
+        raise HTTPException(status_code=404, detail="Miembro no encontrado")
+    item = MedicalPending(
+        member_id=body.member_id,
+        kind=body.kind,
+        title=body.title.strip(),
+        doctor=body.doctor.strip() if body.kind == "cita" else "",
+        place=body.place.strip() if body.kind == "cita" else "",
+        notes=body.notes.strip(),
+        done=body.done,
+        done_at=utcnow() if body.done else None,
+        created_by=member.id,
+    )
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    data = _serialize_pending(item, session)
+    await manager.broadcast("medical.pending", data)
+    return data
+
+
+@router.patch("/pending/{pending_id}")
+async def update_pending(
+    pending_id: int, body: PendingInput, session: SessionDep, member: CurrentMember
+) -> dict:
+    item = session.get(MedicalPending, pending_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Pendiente no encontrado")
+    if not body.title.strip():
+        raise HTTPException(status_code=422, detail="El título es obligatorio")
+    if session.get(Member, body.member_id) is None:
+        raise HTTPException(status_code=404, detail="Miembro no encontrado")
+    item.member_id = body.member_id
+    item.kind = body.kind
+    item.title = body.title.strip()
+    item.doctor = body.doctor.strip() if body.kind == "cita" else ""
+    item.place = body.place.strip() if body.kind == "cita" else ""
+    item.notes = body.notes.strip()
+    if bool(body.done) != bool(item.done):
+        item.done_at = utcnow() if body.done else None
+    item.done = body.done
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    data = _serialize_pending(item, session)
+    await manager.broadcast("medical.pending", data)
+    return data
+
+
+@router.delete("/pending/{pending_id}")
+async def delete_pending(
+    pending_id: int, session: SessionDep, member: CurrentMember
+) -> dict:
+    item = session.get(MedicalPending, pending_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Pendiente no encontrado")
+    session.delete(item)
+    session.commit()
+    await manager.broadcast("medical.pending", {"id": pending_id, "deleted": True})
     return {"ok": True}
 
 

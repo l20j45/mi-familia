@@ -5,14 +5,16 @@ from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
 from app.models import (
-    Appointment, Contact, Debt, Event, Expense, FamilyFile, FirstAidItem, FollowUp,
-    HomeItem, ListItem, MaintenanceItem, MedicalEntry, Message, PantryItem, Photo,
-    Recipe, TaskList,
+    Appointment, Contact, Member, Debt, Event, Expense, FamilyFile, FirstAidItem, FollowUp,
+    HomeItem, ListItem, MaintenanceItem, MedicalEntry, MedicalPending, Message,
+    PantryItem, Photo, Recipe, TaskList,
 )
 
 router = APIRouter(prefix="/api/search", tags=["search"])
 
 LIMIT_PER_TYPE = 5
+
+PENDING_KIND_SEARCH = {"cita": "Cita pendiente sin fecha", "tema": "Tema médico pendiente"}
 
 
 @router.get("")
@@ -23,8 +25,13 @@ def global_search(
     like = f"%{q}%"
     results: list[dict] = []
 
-    def add(view: str, type_: str, icon: str, label: str, sub: str = ""):
-        results.append({"view": view, "type": type_, "icon": icon, "label": label, "sub": sub})
+    def add(
+        view: str, type_: str, icon: str, label: str, sub: str = "", tab: str = ""
+    ):
+        item = {"view": view, "type": type_, "icon": icon, "label": label, "sub": sub}
+        if tab:
+            item["tab"] = tab
+        results.append(item)
 
     for e in session.exec(
         select(Event).where(Event.title.like(like)).order_by(Event.start_at.desc()).limit(LIMIT_PER_TYPE)
@@ -102,7 +109,7 @@ def global_search(
             ),
         ).order_by(Appointment.at.desc()).limit(LIMIT_PER_TYPE)
     ).all():
-        add("salud", "appointment", "stethoscope", a.title, f"Cita médica · {a.at:%d/%m/%Y}")
+        add("salud", "appointment", "stethoscope", a.title, f"Cita médica · {a.at:%d/%m/%Y}", tab="appointments")
 
     for e in session.exec(
         select(MedicalEntry).where(
@@ -113,7 +120,7 @@ def global_search(
             ),
         ).limit(LIMIT_PER_TYPE)
     ).all():
-        add("salud", "record", "clipboard", e.title, "Expediente médico")
+        add("salud", "record", "clipboard", e.title, "Expediente médico", tab="records")
 
     for f in session.exec(
         select(FollowUp).where(
@@ -124,7 +131,29 @@ def global_search(
             ),
         ).order_by(FollowUp.day.desc()).limit(LIMIT_PER_TYPE)
     ).all():
-        add("seguimiento", "followup", "clipboard", f.title, f"Seguimiento médico · {f.day:%d/%m/%Y}")
+        add("salud", "followup", "clipboard", f.title, f"Seguimiento médico · {f.day:%d/%m/%Y}", tab="followups")
+
+    for p in session.exec(
+        select(MedicalPending).where(
+            or_(
+                MedicalPending.title.like(like),
+                MedicalPending.notes.like(like),
+                MedicalPending.doctor.like(like),
+                MedicalPending.place.like(like),
+            )
+        ).order_by(MedicalPending.id.desc()).limit(LIMIT_PER_TYPE)
+    ).all():
+        patient = session.get(Member, p.member_id) if p.member_id else None
+        label = PENDING_KIND_SEARCH.get(p.kind, "Pendiente médico")
+        state = "resuelto" if p.done else "pendiente"
+        add(
+            "salud",
+            "medical_pending",
+            "clipboard",
+            p.title,
+            f"{label} · {state}" + (f" · {patient.name}" if patient else ""),
+            tab="pending",
+        )
 
     for fa in session.exec(
         select(FirstAidItem).where(

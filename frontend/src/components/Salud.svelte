@@ -9,6 +9,7 @@
  import MemberHealth from './MemberHealth.svelte';
  import Seguimiento from './Seguimiento.svelte';
  import Dieta from './Dieta.svelte';
+ import Pendientes from './Pendientes.svelte';
  import { openPhotos } from '../lib/photoZoom.svelte.js';
 
  let { members = [], initialTab = null } = $props();
@@ -19,6 +20,7 @@
  { key: 'vitals', label: ' Signos vitales' },
  { key: 'followups', label: ' Seguimientos' },
  { key: 'diet', label: ' Dieta' },
+ { key: 'pending', label: ' Pendientes' },
  ];
  function openApptPhotos(a, index = 0) {
  openPhotos(
@@ -569,6 +571,8 @@
  <Seguimiento {members} embedded />
  {:else if tab === 'diet'}
  <Dieta {members} embedded />
+ {:else if tab === 'pending'}
+ <Pendientes {members} embedded />
  {/if}
  </div>
 {/if}

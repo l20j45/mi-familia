@@ -54,7 +54,7 @@
  return;
  }
  onclose();
- goto(r.view);
+ goto(r.view, r.tab ? { tab: r.tab } : undefined);
  }
 </script>
 

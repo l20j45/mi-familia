@@ -256,3 +256,25 @@ test('seguimiento con siguiente cita crea evento y Ajustes muestra enlace ICS fi
   const ics = icsForm.locator('input[readonly]');
   await expect(ics).toHaveValue(new RegExp(`calendar\\.ics\\?token=${calToken}`));
 });
+
+
+test('salud: pendientes médicos (cita sin fecha y tema) y marcar resuelto', async ({ page }) => {
+  await login(page);
+  await page.goto('/#salud');
+  await page.locator('.salud .tabs button', { hasText: 'Pendientes' }).click();
+
+  await page.getByRole('button', { name: '+ Pendiente' }).click();
+  await page.getByRole('button', { name: 'Cita pendiente sin fecha' }).click();
+  await page.getByLabel('Título de la cita pendiente').fill('Pedir cita con el dentista');
+  await page.getByRole('button', { name: 'Añadir pendiente' }).click();
+  await expect(page.getByText('Pedir cita con el dentista').first()).toBeVisible();
+
+  await page.getByRole('button', { name: '+ Pendiente' }).click();
+  await page.getByLabel('Tema médico pendiente').fill('Duda sobre análisis');
+  await page.getByLabel('Notas').fill('Preguntar al médico');
+  await page.getByRole('button', { name: 'Añadir pendiente' }).click();
+  await expect(page.getByText('Duda sobre análisis').first()).toBeVisible();
+
+  await page.getByRole('button', { name: 'Marcar como resuelto: Duda sobre análisis' }).click();
+  await expect(page.locator('.resolved-card')).toContainText('Duda sobre análisis');
+});

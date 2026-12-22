@@ -314,6 +314,22 @@ class MedicalDietFile(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class MedicalPending(SQLModel, table=True):
+    """Cita pendiente sin fecha o tema médico por resolver (para preguntar/buscar)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    member_id: int = Field(foreign_key="member.id", index=True)
+    kind: str = "tema"  # cita | tema
+    title: str
+    doctor: str = ""
+    place: str = ""
+    notes: str = ""
+    done: bool = False
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+    done_at: Optional[datetime] = None
+
+
 class FollowUp(SQLModel, table=True):
     """Seguimiento médico: consulta, receta, tratamiento o control."""
 
