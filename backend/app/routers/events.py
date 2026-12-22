@@ -74,6 +74,8 @@ def _serialize_occurrence(event: Event, start: datetime, session: SessionDep) ->
         "member_id": event.member_id,
         "member_name": full_name(member) if member else None,
         "member_color": member.color if member else "#475569",  # family events: slate
+        "source_type": event.source_type,
+        "source_id": event.source_id,
     }
     return data
 

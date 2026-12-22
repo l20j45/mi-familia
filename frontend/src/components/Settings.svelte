@@ -79,12 +79,19 @@ const desktop = isDesktopApp();
  let papraStatus = $state(null);
  let adminBusy = $state(false);
  let adminErr = $state('');
+ let calendarToken = $state('');
 
  onMount(async () => {
   const info = await getNativeAppInfo();
   if (info) {
    appVersion = info.version;
    appBuild = info.build;
+  }
+  try {
+   const res = await api.get('/api/calendar/token');
+   calendarToken = res?.token ?? '';
+  } catch {
+   /* se usa el token de sesión como respaldo */
   }
   if (desktop) {
    desktopVersion = await getDesktopAppVersion();
@@ -433,7 +440,9 @@ const desktop = isDesktopApp();
 
  // --- ICS calendar subscription ---
  let icsUrl = $derived(
- session.member ? `${getServerBase() || location.origin}/api/calendar.ics?token=${session.token}`: ''
+ session.member
+ ? `${getServerBase() || location.origin}/api/calendar.ics?token=${calendarToken || session.token}`
+ : ''
 );
 
  async function changeServer() {
@@ -591,10 +600,16 @@ const desktop = isDesktopApp();
  </form>
 
  <form class="card" onsubmit={(e) => { e.preventDefault(); copyIcs(); }}>
- <h3>Calendario en tu móvil</h3>
+ <h3>Sincronizar con Google Calendar</h3>
  <p class="hint">
- Suscribe este enlace en Google Calendar / Apple Calendar / Outlook y tu
- calendario familiar aparecerá en el móvil, con eventos y repeticiones.
+ Suscribe este enlace en Google Calendar (Otros calendarios → + → Suscribirse a
+ un calendario → Desde URL), Apple Calendar u Outlook. Incluye eventos,
+ repeticiones, citas médicas y seguimientos con siguiente cita.
+ </p>
+ <p class="hint">
+ Google Calendar se actualiza solo cada pocas horas. La sincronización es en un
+ solo sentido: lo que crees en Mi Familia aparece en Google; los cambios hechos
+ en Google no vuelven a la app. El enlace es fijo y no caduca.
  </p>
  <input type="text" readonly value={icsUrl} onclick={(e) => e.currentTarget.select()} />
  <button class="primary" type="submit"> Copiar enlace de suscripción</button>

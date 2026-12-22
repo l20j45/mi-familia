@@ -1,12 +1,14 @@
 """ICS export: subscribe the family calendar from any phone / Google Calendar."""
+import secrets
 from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Query, Response
 from sqlmodel import select
 
 from app.database import get_session
-from app.models import Event, Setting
-from app.routers.events import _advance, _expand, _serialize_occurrence  # reuse expansion
+from app.deps import CurrentMember, SessionDep
+from app.models import Event, Member, Setting
+from app.routers.events import _expand  # reuse expansion
 from app.routers.push import require_token
 
 router = APIRouter(tags=["ics"])
@@ -18,9 +20,40 @@ def _ics_dt(dt: datetime, all_day: bool) -> str:
     return dt.strftime("%Y%m%dT%H%M%S")
 
 
+def _ics_escape(value: str) -> str:
+    return (
+        str(value or "")
+        .replace("\\", "\\\\")
+        .replace("\r", "")
+        .replace("\n", "\\n")
+        .replace(";", "\\;")
+        .replace(",", "\\,")
+    )
+
+
+@router.get("/api/calendar/token")
+def calendar_token(session: SessionDep, member: CurrentMember) -> dict:
+    """Token fijo del miembro para suscribir el calendario (no caduca)."""
+    if not member.calendar_token:
+        member.calendar_token = secrets.token_urlsafe(32)
+        session.add(member)
+        session.commit()
+        session.refresh(member)
+    return {"token": member.calendar_token}
+
+
 @router.get("/api/calendar.ics")
 def calendar_ics(token: str = Query("")) -> Response:
-    member_id = require_token(token)
+    member_id = None
+    if token:
+        with next(get_session()) as session:
+            found = session.exec(
+                select(Member).where(Member.calendar_token == token)
+            ).first()
+            if found is not None:
+                member_id = found.id
+    if member_id is None:
+        member_id = require_token(token)
     if member_id is None:
         return Response("Sesión inválida", status_code=401)
 
@@ -38,7 +71,7 @@ def calendar_ics(token: str = Query("")) -> Response:
         "VERSION:2.0",
         "PRODID:-//Mi Familia//Self-hosted//ES",
         "CALSCALE:GREGORIAN",
-        f"X-WR-CALNAME:{family_name}",
+        f"X-WR-CALNAME:{_ics_escape(family_name)}",
         "X-WR-TIMEZONE:local",
     ]
     with next(get_session()) as session:
@@ -51,7 +84,7 @@ def calendar_ics(token: str = Query("")) -> Response:
                     "BEGIN:VEVENT",
                     f"UID:{uid}",
                     f"DTSTAMP:{datetime.now().strftime('%Y%m%dT%H%M%S')}",
-                    f"SUMMARY:{occ['title'].replace(chr(10), ' ')}",
+                    f"SUMMARY:{_ics_escape(occ['title'].replace(chr(10), ' '))}",
                 ]
                 if occ["all_day"]:
                     lines.append(f"DTSTART;VALUE=DATE:{_ics_dt(dt_start, True)}")
@@ -70,7 +103,7 @@ def calendar_ics(token: str = Query("")) -> Response:
                     }
                     lines.append(f"RRULE:{mapping[occ['recurrence']]}")
                 if occ.get("notes"):
-                    lines.append(f"DESCRIPTION:{occ['notes'].replace(chr(10), chr(92)+'n')}")
+                    lines.append(f"DESCRIPTION:{_ics_escape(occ['notes'])}")
                 lines.append("END:VEVENT")
     lines.append("END:VCALENDAR")
 

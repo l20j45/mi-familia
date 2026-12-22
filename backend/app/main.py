@@ -17,6 +17,7 @@ from app.routers import (
     schedule, map as map_router, reminders,
     push, recipes, search, settings, transcribe,
 )
+from app.medical_calendar import sync_all_medical_events
 from app.reminders import check_reminders
 from app.ws import manager
 
@@ -35,6 +36,10 @@ async def _reminder_loop() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    try:
+        await sync_all_medical_events()
+    except Exception:
+        pass  # el calendario no debe impedir que arranque la app
     task = asyncio.create_task(_reminder_loop())
     try:
         yield

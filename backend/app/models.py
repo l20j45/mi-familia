@@ -16,6 +16,7 @@ class Member(SQLModel, table=True):
     password_hash: str
     color: str  # hex color used across the calendar / lists
     avatar: str = ""  # filename under data/media; shown instead of the initial
+    calendar_token: str = Field(default="", index=True)  # suscripción ICS estable
     is_admin: bool = False
     birthday: Optional[date] = None  # ISO date; powers birthday reminders
     created_at: datetime = Field(default_factory=utcnow)
@@ -24,7 +25,6 @@ class Member(SQLModel, table=True):
 def full_name(member: "Member") -> str:
     # last_name puede ser None en miembros antiguos: no debe imprimirse "None"
     return f"{member.name or ''} {member.last_name or ''}".strip()
-
 
 class PushSubscription(SQLModel, table=True):
     """Web Push subscription per browser/device."""
@@ -418,6 +418,8 @@ class Event(SQLModel, table=True):
     # null member_id = the whole family
     member_id: Optional[int] = Field(default=None, foreign_key="member.id")
     recurrence: str = ""  # "" | "daily" | "weekly" | "biweekly" | "monthly" | "yearly"
+    source_type: str = ""  # "" | "appointment" | "followup" (evento generado desde Salud)
+    source_id: Optional[int] = None
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
 

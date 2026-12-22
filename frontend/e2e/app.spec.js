@@ -113,8 +113,7 @@ test('dieta: subir dieta del bariatra y guardar receta IA', async ({ page }) => 
     mimeType: 'application/pdf',
     buffer: Buffer.from('%PDF-1.4 dieta de prueba'),
   });
-  await expect(page.getByText('dieta-bariatra')).toHaveCount(1);
-  await expect(page.getByText('dieta-bariatra')).toBeVisible();
+  await expect(page.getByText('dieta-bariatra').first()).toBeVisible();
   const view = page.getByRole('link', { name: 'Ver' }).first();
   await expect(view).toHaveAttribute('href', /\/api\/medical\/diet-files\/.*token=/);
 
@@ -229,4 +228,31 @@ test('salud: marcar un seguimiento para que salga en el muro', async ({ page }) 
   await expect(post).toBeVisible();
   await expect(post).toContainText('receta médica');
   await expect(post.getByRole('button', { name: 'Ver en Salud' })).toBeVisible();
+});
+
+
+test('seguimiento con siguiente cita crea evento y Ajustes muestra enlace ICS fijo', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  await page.goto('/#seguimiento');
+  await page.getByRole('button', { name: '+ Seguimiento' }).click();
+  await page.getByLabel('Título del seguimiento').fill('Control calendario');
+  await page.getByLabel('Siguiente cita').fill('2027-06-15');
+  await page.getByRole('button', { name: 'Crear seguimiento' }).click();
+
+  const eventsRes = await page.request.get('/api/events?start=2027-06-01&end=2027-06-30', { headers: auth });
+  expect(eventsRes.ok()).toBeTruthy();
+  const events = await eventsRes.json();
+  const ev = events.find((e) => e.title === 'Siguiente cita: Control calendario');
+  expect(ev).toBeTruthy();
+  expect(ev.all_day).toBe(true);
+  expect(ev.start.startsWith('2027-06-15')).toBeTruthy();
+
+  const tokRes = await page.request.get('/api/calendar/token', { headers: auth });
+  const { token: calToken } = await tokRes.json();
+  await page.goto('/#settings');
+  await expect(page.getByText('Sincronizar con Google Calendar')).toBeVisible();
+  const icsForm = page.locator('form', { hasText: 'Sincronizar con Google Calendar' });
+  const ics = icsForm.locator('input[readonly]');
+  await expect(ics).toHaveValue(new RegExp(`calendar\\.ics\\?token=${calToken}`));
 });

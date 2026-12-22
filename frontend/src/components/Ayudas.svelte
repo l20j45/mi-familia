@@ -23,7 +23,8 @@
  id: 'calendario',
  title: 'Calendario y horario',
  paragraphs: [
- 'Calendario muestra los eventos de todos. Cada evento puede ser de todo el día, tener hora, asignarse a un miembro y repetirse (diaria, semanal, quincenal, mensual o anual).',
+ 'Calendario muestra los eventos de todos. Cada evento puede ser de todo el día, tener hora, asignarse a un miembro y repetirse (diaria, semanal, quincenal, mensual o anual). Las citas médicas y los seguimientos con siguiente cita crean su evento automáticamente.',
+ 'En Ajustes puedes copiar el enlace ICS para suscribir el calendario en Google Calendar (Otros calendarios → Suscribirse a un calendario → Desde URL); se actualiza solo cada pocas horas en un solo sentido.',
  'Horario muestra la semana de la familia con turnos de semana A y semana B.',
  ],
  },

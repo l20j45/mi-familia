@@ -16,6 +16,11 @@ from app.database import DATA_DIR
 from app.deps import CurrentMember, SessionDep
 from app.diet import DIET_KEYS, diet_catalog, diet_info, INGREDIENT_LABELS, suggest as diet_suggest
 from app.media import media_url
+from app.medical_calendar import (
+    remove_source_event,
+    sync_appointment_event,
+    sync_followup_event,
+)
 from app.models import (
     Appointment,
     AppointmentPhoto,
@@ -509,6 +514,7 @@ async def create_appointment(
             f"{data['member_name']}: {appt.title} — {appt.at:%d/%m %H:%M}",
             area="salud",
         )
+    await sync_appointment_event(session, appt)
     return data
 
 
@@ -638,6 +644,7 @@ async def update_appointment(
     await _broadcast_visibility(
         "appointment.updated", data, appt, was_private, "appointment.deleted"
     )
+    await sync_appointment_event(session, appt)
     return data
 
 
@@ -663,6 +670,7 @@ async def delete_appointment(
         "appointment.deleted", {"id": appt_id},
         only_member_id=appt.created_by if was_private else None,
     )
+    await remove_source_event(session, "appointment", appt_id)
     return {"ok": True}
 
 
@@ -1209,6 +1217,7 @@ async def create_followup(
             f"{data['member_name']}: {followup.title}",
             area="salud",
         )
+    await sync_followup_event(session, followup)
     return data
 
 
@@ -1335,6 +1344,7 @@ async def update_followup(
     await _broadcast_visibility(
         "followup.updated", data, followup, was_private, "followup.deleted"
     )
+    await sync_followup_event(session, followup)
     return data
 
 
@@ -1362,6 +1372,7 @@ async def delete_followup(
         {"id": followup_id},
         only_member_id=created_by if was_private else None,
     )
+    await remove_source_event(session, "followup", followup_id)
     return {"ok": True}
 
 

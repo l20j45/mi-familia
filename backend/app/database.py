@@ -40,7 +40,11 @@ def init_db() -> None:
 def _migrate() -> None:
     """Lightweight column additions for tables created by older versions."""
     added = {
-        "event": {"recurrence": "VARCHAR"},
+        "event": {
+            "recurrence": "VARCHAR",
+            "source_type": "VARCHAR NOT NULL DEFAULT ''",
+            "source_id": "INTEGER",
+        },
         "tasklist": {
             "rotates": "BOOLEAN",
             "rotation_index": "INTEGER",
@@ -101,6 +105,10 @@ def _migrate() -> None:
                 conn.exec_driver_sql("ALTER TABLE member ADD COLUMN last_name VARCHAR")
             if "avatar" not in member_cols:
                 conn.exec_driver_sql("ALTER TABLE member ADD COLUMN avatar VARCHAR")
+            if "calendar_token" not in member_cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE member ADD COLUMN calendar_token VARCHAR NOT NULL DEFAULT ''"
+                )
         # message.to_id (chat directo)
         message_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(message)")}
         if message_cols and "to_id" not in message_cols:

@@ -221,11 +221,16 @@
  {#if event?.recurrence}
  <p class="hint"> Evento repetitivo: los cambios y borrados afectan a todas las repeticiones.</p>
  {/if}
+ {#if event?.source_type}
+ <p class="hint">
+  Este evento viene de Salud ({event.source_type === 'appointment' ? 'cita médica' : 'seguimiento'}). Se actualiza al cambiar la cita o el seguimiento en Salud.
+ </p>
+ {/if}
 
  {#if error}<p class="error">{error}</p>{/if}
 
  <div class="actions">
- {#if event}
+ {#if event && !event?.source_type}
  <button type="button" class="danger" onclick={remove} disabled={busy}><Icon name="trash" size={15} /></button>
  {/if}
  <span class="spacer"></span>
