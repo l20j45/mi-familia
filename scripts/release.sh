@@ -129,12 +129,15 @@ if [ "$(uname -s)" = "Darwin" ]; then
     APP_SRC="frontend/src-tauri/target/release/bundle/macos/Mi Familia.app"
     DMG_SRC="frontend/src-tauri/target/release/bundle/dmg/MiFamilia-$VERSION-$MAC_ARCH.dmg"
     if [ -d "$APP_SRC" ]; then
-      DMG_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/mifamilia-dmg-XXXXXX")"
+      DMG_TMP="$(mktemp -d /private/tmp/mifamilia-dmg-XXXXXX)"
+      DMG_STAGE="$DMG_TMP/root"
+      mkdir "$DMG_STAGE"
       cp -R "$APP_SRC" "$DMG_STAGE/Mi Familia.app"
       ln -s /Applications "$DMG_STAGE/Applications"
       rm -f "$DMG_SRC"
-      hdiutil create -volname "Mi Familia" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_SRC" >/dev/null
-      rm -rf "$DMG_STAGE"
+      hdiutil makehybrid -quiet -hfs -hfs-volume-name "Mi Familia" -o "$DMG_TMP/raw.dmg" "$DMG_STAGE"
+      hdiutil convert "$DMG_TMP/raw.dmg" -format UDZO -o "$DMG_SRC" >/dev/null 2>&1
+      rm -rf "$DMG_TMP"
     else
       DMG_SRC=""
     fi
