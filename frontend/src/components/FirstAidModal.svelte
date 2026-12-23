@@ -421,7 +421,7 @@ label {
 .kind-chip.active {
   background: var(--primary);
   border-color: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
 }
 
 .photo-row {

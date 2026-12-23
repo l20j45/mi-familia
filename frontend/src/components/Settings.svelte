@@ -1014,7 +1014,7 @@ const desktop = isDesktopApp();
  }
 
 .ok {
- color: #4ade80;
+ color: var(--ok);
  font-size: 0.9rem;
  margin: 0;
  }

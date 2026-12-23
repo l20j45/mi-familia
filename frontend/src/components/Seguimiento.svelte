@@ -350,7 +350,7 @@
 .chips-filter button.active {
   background: var(--primary);
   border-color: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
 }
 
 .card {
@@ -427,8 +427,8 @@
 }
 
 .status-badge.done {
-  color: #3fb950;
-  border-color: #3fb95055;
+  color: var(--ok);
+  border-color: rgb(0 217 146 / 0.35);
 }
 
 .status-badge.cancelled {

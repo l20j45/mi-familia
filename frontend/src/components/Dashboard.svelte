@@ -2057,8 +2057,8 @@
  }
 
 .badge {
- background: #fef3c7;
- color: #92400e;
+ background: rgb(232 163 61 / 0.16);
+ color: var(--warn);
  font-size: 0.72rem;
  font-weight: 600;
  padding: 0.12rem 0.5rem;

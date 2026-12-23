@@ -504,7 +504,7 @@
   .tabs button.active {
     background: var(--primary);
     border-color: var(--primary);
-    color: #fff;
+    color: var(--on-primary);
   }
 
   .group {
@@ -565,8 +565,8 @@
     font-weight: 600;
     padding: 0.12rem 0.45rem;
     border-radius: 999px;
-    background: #fde68a;
-    color: #92400e;
+    background: rgb(232 163 61 / 0.16);
+    color: var(--warn);
   }
 
   .exp-badge.expired {

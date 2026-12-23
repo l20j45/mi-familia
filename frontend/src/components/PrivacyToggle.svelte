@@ -62,7 +62,7 @@
 
   button.active {
     background: var(--primary);
-    color: #fff;
+    color: var(--on-primary);
   }
 
   button:disabled {

@@ -633,7 +633,7 @@
   .chips-filter button.active {
     background: var(--primary);
     border-color: var(--primary);
-    color: #fff;
+    color: var(--on-primary);
   }
 
   .chip-btn:hover {
@@ -701,7 +701,7 @@
   }
 
   .ok {
-    color: #3fb950;
+    color: var(--ok);
     font-size: 0.82rem;
   }
 

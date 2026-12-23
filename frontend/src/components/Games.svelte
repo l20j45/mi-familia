@@ -1820,12 +1820,8 @@
   .chips button.active {
     background: var(--primary);
     border-color: var(--primary);
-    color: #0e1116;
-    font-weight: 500;
-  }
-
-  :root[data-theme='light'] .chips button.active {
-    color: #fff;
+    color: var(--on-primary);
+    font-weight: 600;
   }
 
   .game-grid {

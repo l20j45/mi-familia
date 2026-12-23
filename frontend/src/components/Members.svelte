@@ -614,7 +614,7 @@
  }
 
 .ok {
- color: #4ade80;
+ color: var(--ok);
  font-size: 0.85rem;
  margin: 0;
  }

@@ -229,7 +229,7 @@
   .weeks button.active {
     background: var(--primary);
     border-color: var(--primary);
-    color: #0e1116;
+    color: var(--on-primary);
   }
 
   .board {

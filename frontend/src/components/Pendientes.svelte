@@ -322,7 +322,7 @@
   .chips-filter button.active {
     background: var(--primary);
     border-color: var(--primary);
-    color: #fff;
+    color: var(--on-primary);
   }
 
   .card {
@@ -389,13 +389,14 @@
     align-items: center;
     justify-content: center;
     font-size: 0.78rem;
-    color: #fff;
+    color: var(--muted);
     background: var(--bg);
   }
 
   .check-btn.checked .box {
     background: var(--primary);
     border-color: var(--primary);
+    color: var(--on-primary);
   }
 
   .row-main {

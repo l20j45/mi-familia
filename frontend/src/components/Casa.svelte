@@ -362,7 +362,7 @@
 .chips button.active {
  background: var(--primary);
  border-color: var(--primary);
- color: #fff;
+ color: var(--on-primary);
  }
 
 .grid {
@@ -466,7 +466,7 @@
  }
 
 .pill.red { background: rgb(239 68 68 / 0.9); color: #fff; }
-.pill.amber { background: #fde68a; color: #92400e; }
+.pill.amber { background: rgb(232 163 61 / 0.16); color: var(--warn); }
 
 .meta {
  display: flex;

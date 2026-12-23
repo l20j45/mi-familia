@@ -52,11 +52,12 @@ HOME_LABELS = {
     "mascota": "Mascota",
 }
 
-INK = (28, 33, 40)
-MUTED = (104, 112, 124)
-ACCENT = (32, 74, 128)
-LINE = (220, 224, 230)
-SOFT = (245, 246, 248)
+# Paleta del informe: tinta VoltAgent sobre papel blanco (legible al imprimir).
+INK = (16, 16, 16)
+MUTED = (111, 113, 117)
+ACCENT = (16, 185, 129)  # primary-deep #10b981
+LINE = (224, 224, 224)
+SOFT = (245, 245, 245)
 
 
 class ReportError(ValueError):
