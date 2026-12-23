@@ -3,38 +3,13 @@
   import PasswordModal from './PasswordModal.svelte';
  import { api, session, settings, updateSessionMember } from '../lib/api.svelte.js';
  import { prepareImage } from '../lib/image.js';
- import { tempId } from '../lib/optimistic.js';
  import { on } from '../lib/realtime.js';
  import { Award } from 'lucide-svelte';
 
  let { members, onadded, onremoved, goto = null } = $props();
 
- let name = $state('');
- let username = $state('');
- let password = $state('');
  let error = $state('');
  let pwdMember = $state(null);
- let busy = $state(false);
- let regError = $state('');
- let regBusy = $state(false);
-
- // El admin abre o cierra las inscripciones: abiertas, cada persona crea su
- // cuenta; cerradas, solo él añade miembros desde el formulario de abajo.
- async function toggleRegistration() {
-  regError = '';
-  regBusy = true;
-  const next = !settings.allow_registration;
-  settings.allow_registration = next; // optimista
-  try {
-  const data = await api.patch('/api/settings', { allow_registration: next });
-  settings.allow_registration = data.allow_registration;
-  } catch (err) {
-  settings.allow_registration = !next;
-  regError = err.message;
-  } finally {
-  regBusy = false;
-  }
- }
 
  // --- mis puntos (Fase 1) ---
  let myPoints = $state(null);
@@ -66,6 +41,26 @@
  const d = new Date(iso);
  if (Number.isNaN(d.getTime())) return '';
  return d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+ }
+
+ // --- contraseña propia ---
+ let pwdCurrent = $state('');
+ let pwdNew = $state('');
+ let pwdRepeat = $state('');
+ let pwdMsg = $state('');
+
+ async function changePassword(e) {
+ e.preventDefault();
+ pwdMsg = '';
+ if (pwdNew.length < 8) { pwdMsg = 'Mínimo 8 caracteres.'; return; }
+ if (pwdNew !== pwdRepeat) { pwdMsg = 'Las contraseñas no coinciden.'; return; }
+ try {
+ await api.post('/api/auth/password', { current_password: pwdCurrent, new_password: pwdNew });
+ pwdCurrent = pwdNew = pwdRepeat = '';
+ pwdMsg = 'Contraseña cambiada';
+ } catch (err) {
+ pwdMsg = err.message;
+ }
  }
 
  // --- own profile ---
@@ -165,43 +160,6 @@
  return list;
  });
 
- async function addMember(e) {
- e.preventDefault();
- error = '';
- busy = true;
- // Optimista: aparece ya en la familia
- const tmp = {
- id: tempId('m'),
- name: name.trim(),
- username: username.trim().toLowerCase(),
- color: '#94a3b8',
- is_admin: false,
- birthday: null,
- avatar: '',
- };
- const typedName = name;
- const typedUser = username;
- const typedPwd = password;
- onadded(tmp);
- name = username = password = '';
- try {
- const created = await api.post('/api/auth/members', {
- name: tmp.name,
- username: tmp.username,
- password: typedPwd,
- });
- onremoved(tmp.id);
- onadded(created);
- } catch (err) {
- onremoved(tmp.id);
- name = typedName;
- username = typedUser;
- error = err.message;
- } finally {
- busy = false;
- }
- }
-
  async function removeMember(m) {
  if (!confirm(`¿Quitar a ${m.name} de la familia? Sus eventos pasarán a ser de toda la familia.`)) return;
  error = '';
@@ -230,9 +188,10 @@
 <div class="family">
  <h2>Tu familia</h2>
 
- <!-- Own profile -->
+ <!-- Mi cuenta: perfil y contraseña -->
+ <div class="account-grid">
  <form class="card profile" onsubmit={saveProfile}>
- <h3>Mi perfil</h3>
+ <h3><Icon name="users" size={17} /> Mi perfil</h3>
  <div class="profile-row">
  <div class="avatar-big" style={session.member.avatar ? '': `background:${session.member.color}`}>
  {#if session.member.avatar}
@@ -264,6 +223,27 @@
  {#if profileError}<p class="error" role="alert">{profileError}</p>{/if}
  <p class="hint">Tu foto y nombre aparecen en el menú, el chat y el muro.</p>
  </form>
+
+ <form class="card password-card" onsubmit={changePassword}>
+ <h3><Icon name="lock" size={17} /> Contraseña</h3>
+ <label>
+ Contraseña actual
+ <input type="password" bind:value={pwdCurrent} autocomplete="current-password" required />
+ </label>
+ <label>
+ Nueva contraseña
+ <input type="password" bind:value={pwdNew} autocomplete="new-password" required />
+ </label>
+ <label>
+ Repite la nueva
+ <input type="password" bind:value={pwdRepeat} autocomplete="new-password" required />
+ </label>
+ {#if pwdMsg}<p class={pwdMsg === 'Contraseña cambiada' ? 'ok' : 'error'}>{pwdMsg}</p>{/if}
+ <div class="pwd-actions">
+ <button class="primary" type="submit">Cambiar contraseña</button>
+ </div>
+ </form>
+ </div>
 
  <section class="card my-points" aria-label="Mis puntos">
  <header class="mp-head">
@@ -322,34 +302,6 @@
  {/each}
  </div>
 
- {#if session.member.is_admin}
- <div class="card inscriptions">
- <div class="reg-row">
- <div class="reg-text">
- <h3>Inscripciones {settings.allow_registration ? 'abiertas' : 'cerradas'}</h3>
- <p class="hint">
- {settings.allow_registration
- ? 'Quien tenga el enlace puede crear su cuenta de miembro. No tienes que añadir a nadie.'
- : 'Solo tú puedes añadir miembros. Ábrelas si prefieres que cada persona cree su cuenta.'}
- </p>
- </div>
- <button
- type="button"
- class="switch"
- class:on={settings.allow_registration}
- role="switch"
- aria-checked={settings.allow_registration}
- aria-label="Permitir que las personas nuevas se registren solas"
- onclick={toggleRegistration}
- disabled={regBusy}
- >
- <span class="knob"></span>
- </button>
- </div>
- {#if regError}<p class="error">{regError}</p>{/if}
- </div>
- {/if}
-
  {#if birthdays.length}
  <div class="card bdays">
  <h3> Próximos cumpleaños</h3>
@@ -368,20 +320,6 @@
  {/if}
 
  {#if session.member.is_admin}
- <form class="add card" onsubmit={addMember}>
- <h3>Añadir miembro</h3>
- <div class="fields">
- <label>Nombre <input type="text" bind:value={name} required placeholder="Ej. Marta" aria-label="Ej. Marta" /></label>
- <label>Usuario <input type="text" bind:value={username} required placeholder="martita" aria-label="martita" /></label>
- <label>Contraseña <input type="password" bind:value={password} required minlength="4" /></label>
- </div>
- {#if error}<p class="error">{error}</p>{/if}
- <button class="primary" type="submit" disabled={busy}>
- {busy ? 'Añadiendo…': '+ Añadir a la familia'}
- </button>
- <p class="hint">Cada miembro entra en la app con su usuario y contraseña, y tendrá su propio color en el calendario.</p>
- </form>
-
  <div class="card bday-edit">
  <h3> Fechas de nacimiento</h3>
  {#each members as m (m.id)}
@@ -409,8 +347,46 @@
  display: flex;
  flex-direction: column;
  gap: 1rem;
- max-width: 640px;
+ max-width: 880px;
  }
+
+.account-grid {
+ display: grid;
+ grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+ gap: 1rem;
+ align-items: start;
+ }
+
+@media (max-width: 760px) {
+ .account-grid {
+ grid-template-columns: 1fr;
+ }
+}
+
+.password-card {
+ display: flex;
+ flex-direction: column;
+ gap: 0.6rem;
+}
+
+.password-card h3 {
+ display: flex;
+ align-items: center;
+ gap: 0.4rem;
+ margin: 0;
+ font-size: 0.95rem;
+ font-weight: 600;
+}
+
+.pwd-actions {
+ display: flex;
+ justify-content: flex-end;
+ margin-top: 0.15rem;
+}
+
+.pwd-actions button {
+ margin-top: 0;
+}
 
  h2,
  h3 {
@@ -431,57 +407,13 @@
  gap: 0.6rem;
  }
 
-.inscriptions .reg-row {
- display: flex;
- align-items: flex-start;
- gap: 1rem;
- }
 
-.reg-text {
- flex: 1;
- min-width: 0;
- }
 
-.reg-text .hint {
- margin: 0.25rem 0 0;
- }
 
-.switch {
- flex-shrink: 0;
- width: 48px;
- height: 28px;
- padding: 2px;
- border-radius: 999px;
- border: 1px solid var(--border-strong);
- background: var(--surface-2);
- display: inline-flex;
- align-items: center;
- cursor: pointer;
- transition: background 0.15s ease, border-color 0.15s ease;
- }
 
-.switch .knob {
- width: 22px;
- height: 22px;
- border-radius: 50%;
- background: var(--muted);
- transition: transform 0.15s ease, background 0.15s ease;
- }
 
-.switch.on {
- background: var(--primary);
- border-color: var(--primary);
- }
 
-.switch.on .knob {
- transform: translateX(20px);
- background: #fff;
- }
 
-.switch:disabled {
- opacity: 0.6;
- cursor: default;
- }
 
 .member {
  display: flex;
@@ -527,17 +459,7 @@
  border-radius: 999px;
  }
 
-.add {
- display: flex;
- flex-direction: column;
- gap: 0.6rem;
- }
 
-.fields {
- display: grid;
- grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
- gap: 0.6rem;
- }
 
  label {
  display: flex;

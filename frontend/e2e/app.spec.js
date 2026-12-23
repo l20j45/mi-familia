@@ -564,3 +564,28 @@ test('despensa: descarga plantilla CSV e importa productos', async ({ page }) =>
   await page.locator('.import-foot button').click();
   await expect(modal).toHaveCount(0);
 });
+
+test('perfil y ajustes: contraseña en el perfil y alta de miembro en Ajustes', async ({ page }) => {
+  await login(page);
+  await page.goto('/#family');
+  const pwdCard = page.locator('.password-card');
+  await expect(pwdCard.getByRole('heading', { name: 'Contraseña' })).toBeVisible();
+  await pwdCard.getByLabel('Contraseña actual').fill('actual12345');
+  await pwdCard.getByLabel('Nueva contraseña').fill('clave12345');
+  await pwdCard.getByLabel('Repite la nueva').fill('otra12345');
+  await pwdCard.getByRole('button', { name: 'Cambiar contraseña' }).click();
+  await expect(pwdCard.locator('.error')).toContainText('no coinciden');
+
+  await page.goto('/#settings');
+  await expect(page.getByRole('heading', { name: 'Contraseña' })).toHaveCount(0);
+  await expect(page.getByText('Permitir que personas nuevas se registren solas')).toBeVisible();
+  const add = page.locator('form', { hasText: 'Añadir miembro' });
+  await add.getByLabel('Nombre').fill('Marta E2E');
+  await add.getByLabel('Usuario').fill('martae2e');
+  await add.getByLabel('Contraseña').fill('clave1234');
+  await add.getByRole('button', { name: '+ Añadir a la familia' }).click();
+  await expect(add.locator('.ok')).toContainText('Marta E2E ya forma parte de la familia.');
+
+  await page.goto('/#family');
+  await expect(page.locator('.member', { hasText: 'Marta E2E' })).toBeVisible();
+});

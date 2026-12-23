@@ -4,6 +4,7 @@
  import { on } from '../lib/realtime.js';
  import { isNativeApp, isDesktopApp, getServerBase } from '../lib/server.js';
  import Icon from './Icon.svelte';
+ import { tempId } from '../lib/optimistic.js';
  import {
   enable as enableAutostart,
   disable as disableAutostart,
@@ -24,6 +25,8 @@
   checkDesktopUpdate,
   installDesktopUpdate,
  } from '../lib/desktopUpdate.js';
+
+ let { onadded = null, onremoved = null } = $props();
 
  const CURRENCIES = [
  { symbol: '$', label: '$ Peso (MXN, ARS, COP, CLP…)' },
@@ -350,11 +353,6 @@ const desktop = isDesktopApp();
  }
  }
 
- let pwdCurrent = $state('');
- let pwdNew = $state('');
- let pwdRepeat = $state('');
- let pwdMsg = $state('');
-
 
  async function testReminders() {
  reminderMsg = '';
@@ -363,6 +361,62 @@ const desktop = isDesktopApp();
  reminderMsg = `Avisos enviados: ${r.sent}`;
  } catch (err) {
  reminderMsg = err.message;
+ }
+ }
+
+ // --- Añadir miembro (admin) ---
+ let newName = $state('');
+ let newUsername = $state('');
+ let newPassword = $state('');
+ let memberError = $state('');
+ let memberMsg = $state('');
+ let memberBusy = $state(false);
+
+ async function addMember(e) {
+ e.preventDefault();
+ memberError = '';
+ memberMsg = '';
+ const name = newName.trim();
+ const username = newUsername.trim().toLowerCase();
+ if (!name || !username) {
+ memberError = 'Escribe el nombre y el usuario.';
+ return;
+ }
+ if (newPassword.length < 8) {
+ memberError = 'La contraseña debe tener al menos 8 caracteres.';
+ return;
+ }
+ memberBusy = true;
+ const typed = { name: newName, username: newUsername, password: newPassword };
+ const tmp = {
+ id: tempId('m'),
+ name,
+ username,
+ color: '#94a3b8',
+ is_admin: false,
+ birthday: null,
+ avatar: '',
+ };
+ onadded?.(tmp); // optimista: ya está en la familia
+ newName = newUsername = newPassword = '';
+ try {
+ const created = await api.post('/api/auth/members', {
+ name,
+ username,
+ password: typed.password,
+ });
+ onremoved?.(tmp.id);
+ onadded?.(created);
+ memberMsg = `${created.name ?? name} ya forma parte de la familia.`;
+ setTimeout(() => (memberMsg = ''), 4000);
+ } catch (err) {
+ onremoved?.(tmp.id);
+ newName = typed.name;
+ newUsername = typed.username;
+ newPassword = typed.password;
+ memberError = err.message;
+ } finally {
+ memberBusy = false;
  }
  }
 
@@ -393,20 +447,6 @@ const desktop = isDesktopApp();
   reportBusy = false;
  }
  }
- async function changePassword(e) {
- e.preventDefault();
- pwdMsg = '';
- if (pwdNew.length < 8) { pwdMsg = 'Mínimo 8 caracteres.'; return; }
- if (pwdNew !== pwdRepeat) { pwdMsg = 'Las contraseñas no coinciden.'; return; }
- try {
- await api.post('/api/auth/password', { current_password: pwdCurrent, new_password: pwdNew });
- pwdCurrent = pwdNew = pwdRepeat = '';
- pwdMsg = 'Contraseña cambiada';
- } catch (err) {
- pwdMsg = err.message;
- }
- }
-
  $effect(() => {
  familyName = settings.family_name;
  currency = settings.currency;
@@ -529,13 +569,14 @@ const desktop = isDesktopApp();
 <div class="wrap">
   <header class="page-head">
     <h2>Ajustes</h2>
-    <p class="sub">Familia, avisos, cuenta y este dispositivo.</p>
+    <p class="sub">Familia, avisos, datos y este dispositivo.</p>
   </header>
 
   {#if session.member.is_admin}
     <section class="section">
       <h3 class="section-title">Familia</h3>
-      <form class="card" onsubmit={save}>
+      <div class="grid">
+      <form class="card span-2" onsubmit={save}>
         <div class="card-head">
           <Icon name="users" size={17} />
           <h3>Datos de la familia</h3>
@@ -621,6 +662,40 @@ const desktop = isDesktopApp();
           <button class="primary" type="submit" disabled={busy}>Guardar cambios</button>
         </div>
       </form>
+
+      <form class="card span-2" onsubmit={addMember}>
+        <div class="card-head">
+          <Icon name="users" size={17} />
+          <h3>Añadir miembro</h3>
+        </div>
+        <div class="fields cols-3">
+          <label>
+            Nombre
+            <input type="text" bind:value={newName} required placeholder="Ej. Marta" />
+          </label>
+          <label>
+            Usuario
+            <input type="text" bind:value={newUsername} required placeholder="martita" autocomplete="off" />
+          </label>
+          <label>
+            Contraseña
+            <input type="password" bind:value={newPassword} required minlength="8" autocomplete="new-password" />
+          </label>
+        </div>
+        {#if memberError}<p class="error">{memberError}</p>{/if}
+        <div class="form-foot">
+          {#if memberMsg}<p class="ok">{memberMsg}</p>{/if}
+          <button class="primary" type="submit" disabled={memberBusy}>
+            {memberBusy ? 'Añadiendo…' : '+ Añadir a la familia'}
+          </button>
+        </div>
+        <p class="hint">
+          Cada miembro entra con su usuario y contraseña y tendrá su propio color en
+          el calendario. También puedes abrir las inscripciones arriba para que se
+          registren solos.
+        </p>
+      </form>
+      </div>
     </section>
   {/if}
 
@@ -715,31 +790,8 @@ const desktop = isDesktopApp();
   </section>
 
   <section class="section">
-    <h3 class="section-title">Cuenta</h3>
+    <h3 class="section-title">Datos y calendario</h3>
     <div class="grid">
-      <form class="card" onsubmit={changePassword}>
-        <div class="card-head">
-          <Icon name="lock" size={17} />
-          <h3>Contraseña</h3>
-        </div>
-        <label>
-          Contraseña actual
-          <input type="password" bind:value={pwdCurrent} autocomplete="current-password" required />
-        </label>
-        <label>
-          Nueva contraseña
-          <input type="password" bind:value={pwdNew} autocomplete="new-password" required />
-        </label>
-        <label>
-          Repite la nueva
-          <input type="password" bind:value={pwdRepeat} autocomplete="new-password" required />
-        </label>
-        {#if pwdMsg}<p class={pwdMsg === 'Contraseña cambiada' ? 'ok' : 'error'}>{pwdMsg}</p>{/if}
-        <div class="form-foot">
-          <button class="primary" type="submit">Cambiar contraseña</button>
-        </div>
-      </form>
-
       <div class="card">
         <div class="card-head">
           <Icon name="file" size={17} />
@@ -762,12 +814,8 @@ const desktop = isDesktopApp();
           </button>
         </div>
       </div>
-    </div>
-  </section>
 
-  <section class="section">
-    <h3 class="section-title">Calendario</h3>
-    <form class="card" onsubmit={(e) => { e.preventDefault(); copyIcs(); }}>
+      <form class="card" onsubmit={(e) => { e.preventDefault(); copyIcs(); }}>
       <div class="card-head">
         <Icon name="calendar" size={17} />
         <h3>Sincronizar con Google Calendar</h3>
@@ -787,7 +835,8 @@ const desktop = isDesktopApp();
         <button class="primary" type="submit">Copiar enlace de suscripción</button>
       </div>
       {#if calendarMsg}<p class="ok">{calendarMsg}</p>{/if}
-    </form>
+      </form>
+    </div>
   </section>
 
   {#if native || desktop}
@@ -1102,6 +1151,10 @@ const desktop = isDesktopApp();
     align-items: start;
   }
 
+  .fields.cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   .field {
     display: flex;
     flex-direction: column;
@@ -1277,7 +1330,8 @@ const desktop = isDesktopApp();
 
   @media (max-width: 760px) {
     .grid,
-    .fields {
+    .fields,
+    .fields.cols-3 {
       grid-template-columns: 1fr;
     }
 

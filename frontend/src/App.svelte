@@ -862,7 +862,10 @@ let errorToastTimer = null;
  {:else if view === 'ayudas'}
  <Ayudas />
  {:else if view === 'settings'}
- <Settings />
+ <Settings
+ onadded={(m) => (members = members.some((x) => x.id === m.id) ? members: [...members, m])}
+ onremoved={(id) => (members = members.filter((m) => m.id !== id))}
+ />
  {:else}
  <Members
  {members}

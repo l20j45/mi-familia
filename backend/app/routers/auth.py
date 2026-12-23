@@ -311,7 +311,7 @@ async def delete_profile_photo(session: SessionDep, member: CurrentMember) -> Me
 
 
 @router.post("/members", response_model=MemberPublic)
-def create_member(
+async def create_member(
     body: NewMemberInput, session: SessionDep, admin: CurrentMember
 ) -> MemberPublic:
     """Admin creates additional family members."""
@@ -331,7 +331,9 @@ def create_member(
     session.add(member)
     session.commit()
     session.refresh(member)
-    return to_public(member)
+    data = to_public(member)
+    await manager.broadcast("members.updated", {})
+    return data
 
 
 @router.get("/members", response_model=list[MemberPublic])
