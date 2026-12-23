@@ -115,7 +115,7 @@ if [ "$(uname -s)" = "Darwin" ]; then
   if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
     echo "Aviso: sin TAURI_SIGNING_PRIVATE_KEY; se omite la app de macOS." >&2
   else
-    ( cd frontend && pnpm tauri build )
+    ( cd frontend && pnpm tauri build --bundles app )
     ARCH="$(uname -m)"
     if [ "$ARCH" = "arm64" ]; then
       MAC_ARCH="arm64"
@@ -124,7 +124,20 @@ if [ "$(uname -s)" = "Darwin" ]; then
       MAC_ARCH="x64"
       MAC_PLATFORM="darwin-x86_64"
     fi
-    DMG_SRC="$(ls -t frontend/src-tauri/target/release/bundle/dmg/*.dmg 2>/dev/null | head -1 || true)"
+    # DMG propio sin montar el volumen: bundle_dmg.sh (Tauri) falla al desmontar
+    # con hdiutil en las versiones recientes de macOS.
+    APP_SRC="frontend/src-tauri/target/release/bundle/macos/Mi Familia.app"
+    DMG_SRC="frontend/src-tauri/target/release/bundle/dmg/MiFamilia-$VERSION-$MAC_ARCH.dmg"
+    if [ -d "$APP_SRC" ]; then
+      DMG_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/mifamilia-dmg-XXXXXX")"
+      cp -R "$APP_SRC" "$DMG_STAGE/Mi Familia.app"
+      ln -s /Applications "$DMG_STAGE/Applications"
+      rm -f "$DMG_SRC"
+      hdiutil create -volname "Mi Familia" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_SRC" >/dev/null
+      rm -rf "$DMG_STAGE"
+    else
+      DMG_SRC=""
+    fi
     UPD_SRC="frontend/src-tauri/target/release/bundle/macos/Mi Familia.app.tar.gz"
     SIG_SRC="$UPD_SRC.sig"
     if [ -n "$DMG_SRC" ] && [ -f "$DMG_SRC" ] && [ -f "$UPD_SRC" ] && [ -f "$SIG_SRC" ]; then
