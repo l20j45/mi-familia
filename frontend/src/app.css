@@ -115,7 +115,7 @@ textarea {
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text);
-  transition: border-color 0.12s ease;
+  transition: border-color 0.12s ease, background-color 0.12s ease, box-shadow 0.12s ease;
 }
 
 input:focus-visible,
@@ -143,8 +143,12 @@ button {
   color: var(--text);
   padding: 8px 14px;
   font-weight: 500;
-  transition: background 0.12s ease, border-color 0.12s ease;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, filter 0.08s ease;
   touch-action: manipulation;
+}
+
+button:not(:disabled):active {
+  filter: brightness(0.9);
 }
 
 button:hover {
@@ -230,6 +234,7 @@ a:focus-visible {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  transition: border-color 0.16s ease, background-color 0.16s ease;
 }
 
 .muted {
@@ -251,6 +256,83 @@ a:focus-visible {
   background: var(--border-strong);
   border-radius: 8px;
   border: 3px solid var(--bg);
+}
+
+
+/* Movimiento: entradas suaves y discretas para modales, vistas y avisos. */
+@keyframes fw-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fw-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fw-view-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fw-toast-in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+.overlay {
+  animation: fw-fade-in 0.16s ease-out both;
+}
+
+.overlay > * {
+  animation: fw-modal-in 0.22s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+.page > * {
+  animation: fw-view-in 0.18s ease-out both;
+}
+
+.toast,
+.notice {
+  animation: fw-toast-in 0.2s ease-out both;
+}
+
+.login-wrap .card {
+  animation: fw-modal-in 0.26s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+.kiosk {
+  animation: fw-fade-in 0.22s ease-out both;
+}
+
+.kiosk .cols,
+.kiosk .bedroom-hero {
+  animation: fw-view-in 0.2s ease-out both;
+}
+
+.lightbox,
+.viewer,
+.scrim {
+  animation: fw-fade-in 0.18s ease-out both;
 }
 
 .spin {

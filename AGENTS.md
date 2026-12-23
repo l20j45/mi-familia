@@ -250,6 +250,8 @@ nunca hex, px o fuentes sueltas.
   Casa, tipos de estudio, tipos de deuda), nunca en la navegación ni en títulos.
 - **Copy**: sentence case (salvo eyebrows), sin exclamaciones ni emojis
   decorativos, títulos de contexto (la fecha en el muro) en vez de saludos.
+- **Movimiento**: entradas suaves y breves (modales, vistas, avisos, kiosco)
+  definidas en `app.css`; siempre respetar `prefers-reduced-motion`.
 
 ### Design system (getdesign.md)
 
