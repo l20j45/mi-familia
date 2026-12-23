@@ -485,3 +485,48 @@ test('gamificación: logros, retos editables y regalo de puntos en el muro', asy
   await expect(page.locator('.post', { hasText: 'regaló 5 pts a Maria Regalos' })).toBeVisible();
   await expect(page.locator('.post', { hasText: 'desbloqueó el logro «Detalle»' })).toHaveCount(0);
 });
+
+test('kiosco: modos por tablet con modo recordado por dispositivo', async ({ page }) => {
+  await login(page);
+  await page.goto('/#kiosk');
+  const kiosk = page.locator('.kiosk');
+  await expect(kiosk).toBeVisible();
+  const cocina = kiosk.getByRole('button', { name: 'Cocina' });
+  const finanzas = kiosk.getByRole('button', { name: 'Finanzas' });
+  await expect(cocina).toHaveAttribute('aria-pressed', 'true');
+  await expect(kiosk.getByText('Hoy', { exact: true }).first()).toBeVisible();
+
+  // Cambiar de modo filtra los paneles y se guarda en el dispositivo.
+  await finanzas.click();
+  await expect(finanzas).toHaveAttribute('aria-pressed', 'true');
+  await expect(kiosk.getByText(/Resumen de .* ·|Resumen de /).first()).toBeVisible();
+  await expect(kiosk.getByRole('heading', { name: 'Deudas pendientes' })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('fw_kiosk_mode'))).toBe('finanzas');
+
+  // Al recargar, la tablet recuerda su modo.
+  await page.reload();
+  await expect(page.locator('.kiosk').getByRole('button', { name: 'Finanzas' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.kiosk').getByRole('heading', { name: 'Deudas pendientes' })).toBeVisible();
+
+  // Dormitorio muestra el reloj grande y el día de mañana.
+  await page.locator('.kiosk').getByRole('button', { name: 'Dormitorio' }).click();
+  await expect(page.locator('.kiosk .hero-time')).toBeVisible();
+  await expect(page.locator('.kiosk').getByText('Comidas de mañana')).toBeVisible();
+});
+
+test('ajustes: descarga el informe mensual en PDF', async ({ page }) => {
+  await login(page);
+  await page.goto('/#settings');
+  const card = page.locator('.card', { hasText: 'Informe mensual' });
+  await expect(card).toBeVisible();
+  await card.locator('input[type="month"]').fill('2026-01');
+  const downloadPromise = page.waitForEvent('download');
+  await card.getByRole('button', { name: 'Descargar informe PDF' }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('informe-2026-01.pdf');
+  const fs = await import('node:fs/promises');
+  const path = await download.path();
+  const head = (await fs.readFile(path)).subarray(0, 5).toString('latin1');
+  expect(head).toBe('%PDF-');
+  await expect(card.locator('.ok')).toContainText('informe-2026-01.pdf');
+});

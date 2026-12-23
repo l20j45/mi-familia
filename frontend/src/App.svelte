@@ -165,7 +165,7 @@ let errorToastTimer = null;
  dashboard: 'Inicio', calendar: 'Calendario', schedule: 'Horario', map: 'Mapa', lists: 'Listas', meals: 'Comidas', games: 'Juegos',
  chat: 'Chat', gallery: 'Fotos', budget: 'Gastos', debts: 'Deudas',
  pantry: 'Despensa', casa: 'Casa', maintenance: 'Mantenim.', salud: 'Salud', seguimiento: 'Seguimiento', botiquin: 'Botiquín', documents: 'Documentos',
- contacts: 'Contactos', family: 'Familia', points: 'Puntos', kiosk: 'Cocina', ayudas: 'Ayudas', settings: 'Ajustes',
+ contacts: 'Contactos', family: 'Familia', points: 'Puntos', kiosk: 'Kiosco', ayudas: 'Ayudas', settings: 'Ajustes',
  };
  const MENU_GROUPS = [
  { label: 'Día a día', items: ['calendar', 'schedule', 'lists', 'meals', 'games', 'chat', 'gallery'] },

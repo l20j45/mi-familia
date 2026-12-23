@@ -14,7 +14,7 @@ from app.deps import ws_current_member
 from app.routers import (
     activity, admin, app_update, auth, budget, calendar, chat, contacts, coupons, debts, documents,
     events, finance, gallery, games, gamification, home, lists, maintenance, medical, pantry, plan,
-    papra, points, schedule, map as map_router, reminders,
+    papra, points, reports as reports_router, schedule, map as map_router, reminders,
     push, recipes, search, settings, transcribe,
 )
 from app.medical_calendar import sync_all_medical_events
@@ -100,6 +100,7 @@ app.include_router(papra.router)
 app.include_router(schedule.router)
 app.include_router(map_router.router)
 app.include_router(reminders.router)
+app.include_router(reports_router.router)
 
 # Las fotos de citas médicas solo se sirven desde /api/medical/photos (con comprobación).
 @app.get("/api/media/appointments/{path:path}")

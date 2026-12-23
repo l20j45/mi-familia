@@ -8,7 +8,7 @@ import {
   HandCoins, FolderOpen, Contact, Monitor, Settings, UtensilsCrossed,
   BookOpen, CircleDot, Sun, Moon, Bell, Smartphone, Palette, Globe, Lock,
   Download, Camera, Check, Clock, TrendingUp, TrendingDown, MoonStar, X, Pencil, Trash2, Plus, Send, Search, LogOut, Dices,
-  Bandage, BriefcaseMedical, NotebookPen, Salad, Leaf,
+  Bandage, BriefcaseMedical, NotebookPen, Salad, Leaf, Target,
 } from 'lucide-svelte';
 
 export const ICONS = {
@@ -90,6 +90,7 @@ export const ICONS = {
   send: Send,
   search: Search,
   'log-out': LogOut,
+  target: Target,
 };
 
 export function iconComponent(name) {

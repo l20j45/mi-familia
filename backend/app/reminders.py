@@ -4,6 +4,7 @@ Cada ejecucion revisa lo que vence dentro de `reminder_days` (configurable en
 Ajustes) y avisa una sola vez por elemento y fecha, guardando la marca en
 NotificationLog.
 """
+import calendar
 from datetime import date, datetime, timedelta, timezone
 
 from sqlmodel import select
@@ -11,9 +12,12 @@ from sqlmodel import select
 from app.database import get_session
 from app.models import (
     Appointment,
+    Debt,
+    DebtPayment,
     FirstAidItem,
     HomeItem,
     ListItem,
+    MaintenanceItem,
     Member,
     NotificationLog,
     PantryItem,
@@ -64,6 +68,86 @@ def _idle_days(stamp, now: datetime) -> int:
     if stamp.tzinfo is None:
         stamp = stamp.replace(tzinfo=timezone.utc)
     return max(0, (now - stamp).days)
+
+
+def _add_months(day: date, months: int) -> date:
+    y = day.year + (day.month - 1 + months) // 12
+    m = (day.month - 1 + months) % 12 + 1
+    return date(y, m, min(day.day, calendar.monthrange(y, m)[1]))
+
+
+def _warranty_end(item: HomeItem) -> date | None:
+    if item.category == "poliza" and item.day_start and item.warranty_months:
+        return _add_months(item.day_start, int(item.warranty_months))
+    return None
+
+
+def _next_subscription_renewal(item: HomeItem, today: date) -> date | None:
+    months = {"mensual": 1, "trimestral": 3, "anual": 12}.get(item.cycle)
+    if item.category != "suscripcion" or not item.day_start or not months:
+        return None
+    k = 0
+    while k <= 600:
+        candidate = _add_months(item.day_start, months * k)
+        if candidate >= today:
+            return candidate
+        k += 1
+    return None
+
+
+def _maintenance_due(item: MaintenanceItem) -> date | None:
+    if not item.last_done:
+        return None
+    return item.last_done + timedelta(days=max(1, int(item.interval_days or 30)))
+
+
+def _home_expiries(session, today: date, limit: date) -> list[dict]:
+    """Vencimientos del hogar dentro de la ventana: seguros, renovaciones
+    recurrentes, garantías/pólizas y fin de garantía."""
+    out: list[dict] = []
+    for item in session.exec(select(HomeItem)).all():
+        seen: set[date] = set()
+        if item.day_expires and today <= item.day_expires <= limit:
+            out.append({
+                "key": f"home:{item.id}:{item.day_expires.isoformat()}",
+                "title": item.title,
+                "day": item.day_expires,
+                "verb": "Vence",
+                "provider": item.provider,
+            })
+            seen.add(item.day_expires)
+        end = _warranty_end(item)
+        if end and today <= end <= limit and end not in seen:
+            out.append({
+                "key": f"home:{item.id}:{end.isoformat()}",
+                "title": item.title,
+                "day": end,
+                "verb": "Garantía o póliza termina",
+                "provider": item.provider,
+            })
+            seen.add(end)
+        if item.category == "suscripcion" and not item.day_expires:
+            renewal = _next_subscription_renewal(item, today)
+            if renewal and today <= renewal <= limit and renewal not in seen:
+                out.append({
+                    "key": f"home:{item.id}:{renewal.isoformat()}",
+                    "title": item.title,
+                    "day": renewal,
+                    "verb": "Suscripción renueva",
+                    "provider": item.provider,
+                })
+                seen.add(renewal)
+    return out
+
+
+def _debt_remaining(debt_id: int, amount: float, session) -> float:
+    paid = sum(
+        float(p.amount or 0)
+        for p in session.exec(
+            select(DebtPayment).where(DebtPayment.debt_id == debt_id)
+        ).all()
+    )
+    return max(0.0, round(float(amount or 0) - paid, 2))
 
 
 def _check_idle_shopping(session, today: date) -> int:
@@ -123,20 +207,67 @@ def check_reminders() -> dict:
         limit = today + timedelta(days=days)
         everyone = [m.id for m in session.exec(select(Member)).all()]
 
-        for item in session.exec(select(HomeItem)).all():
-            if not item.day_expires:
+        for row in _home_expiries(session, today, limit):
+            if _already_sent(session, row["key"]):
                 continue
-            if not (today <= item.day_expires <= limit):
+            left = (row["day"] - today).days
+            body = f"{row['title']} — {row['day']:%d/%m/%Y}"
+            if row["provider"]:
+                body = f"{body} · {row['provider']}"
+            push_utils.notify(
+                everyone,
+                f"{row['verb']} {_when_text(left)}",
+                body,
+                area="reminders",
+            )
+            _mark(session, row["key"])
+            sent += 1
+
+        # mantenimiento recurrente: siguiente vencimiento = última vez + intervalo
+        for item in session.exec(select(MaintenanceItem)).all():
+            due = _maintenance_due(item)
+            if not due or not (today <= due <= limit):
                 continue
-            key = f"home:{item.id}:{item.day_expires.isoformat()}"
+            key = f"maintenance:{item.id}:{due.isoformat()}"
             if _already_sent(session, key):
                 continue
-            left = (item.day_expires - today).days
-            body = f"{item.title} — {item.day_expires:%d/%m/%Y}"
+            left = (due - today).days
+            body = f"{item.title} — {due:%d/%m/%Y}"
             if item.provider:
                 body = f"{body} · {item.provider}"
             push_utils.notify(
-                everyone, f"Vence {_when_text(left)}", body, area="reminders"
+                everyone,
+                f"Mantenimiento: vence {_when_text(left)}",
+                body,
+                area="reminders",
+            )
+            _mark(session, key)
+            sent += 1
+
+        # deudas con fecha de vencimiento (pendientes de saldar)
+        for debt in session.exec(
+            select(Debt).where(Debt.settled == False)  # noqa: E712
+        ).all():
+            if not debt.due_date or not (today <= debt.due_date <= limit):
+                continue
+            key = f"debt:{debt.id}:{debt.due_date.isoformat()}"
+            if _already_sent(session, key):
+                continue
+            left = (debt.due_date - today).days
+            remaining = _debt_remaining(debt.id, debt.amount, session)
+            label = (debt.description or "").strip() or "Deuda"
+            body = f"{label} — {debt.due_date:%d/%m/%Y} · quedan {remaining:.2f}"
+            targets = sorted({
+                mid for mid in (debt.lender_id, debt.debtor_id, debt.created_by)
+                if mid is not None
+            })
+            if not targets:
+                targets = everyone
+            push_utils.notify(
+                targets,
+                f"Deuda: vence {_when_text(left)}",
+                body,
+                area="reminders",
             )
             _mark(session, key)
             sent += 1
@@ -219,13 +350,34 @@ def pending_reminders(member_id: int | None = None) -> list[dict]:
     with next(get_session()) as session:
         days = _days_ahead(session)
         limit = today + timedelta(days=days)
-        for item in session.exec(select(HomeItem)).all():
-            if item.day_expires and today <= item.day_expires <= limit:
+        for row in _home_expiries(session, today, limit):
+            out.append({
+                "kind": "hogar",
+                "title": row["title"],
+                "detail": row["verb"],
+                "day": row["day"].isoformat(),
+                "days_left": (row["day"] - today).days,
+            })
+        for item in session.exec(select(MaintenanceItem)).all():
+            due = _maintenance_due(item)
+            if due and today <= due <= limit:
                 out.append({
-                    "kind": "hogar",
+                    "kind": "mantenimiento",
                     "title": item.title,
-                    "day": item.day_expires.isoformat(),
-                    "days_left": (item.day_expires - today).days,
+                    "detail": item.provider or "",
+                    "day": due.isoformat(),
+                    "days_left": (due - today).days,
+                })
+        for debt in session.exec(
+            select(Debt).where(Debt.settled == False)  # noqa: E712
+        ).all():
+            if debt.due_date and today <= debt.due_date <= limit:
+                out.append({
+                    "kind": "deuda",
+                    "title": (debt.description or "").strip() or "Deuda",
+                    "detail": "",
+                    "day": debt.due_date.isoformat(),
+                    "days_left": (debt.due_date - today).days,
                 })
         for item in session.exec(select(FirstAidItem)).all():
             if item.expires_at and today <= item.expires_at <= limit:

@@ -177,6 +177,40 @@ export const api = {
     return sendForm('PATCH', path, form);
   },
 
+  // Descarga autenticada (PDF, exporter…). Devuelve el nombre del archivo.
+  async download(path, fallbackName = 'descarga') {
+    let res;
+    try {
+      res = await fetch(apiUrl(path), {
+        headers: session.token ? { Authorization: `Bearer ${session.token}` } : {},
+      });
+    } catch {
+      reportError('No se logró: sin conexión con el servidor');
+      throw new Error('Sin conexión con el servidor');
+    }
+    if (res.status === 401) {
+      clearSession();
+      throw new Error('Sesión expirada');
+    }
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      const message = errorFromResponse(res, body);
+      reportError(`No se logró: ${message}`);
+      throw new Error(message);
+    }
+    const blob = await res.blob();
+    const disposition = res.headers.get('Content-Disposition') ?? '';
+    const match = /filename="?([^";]+)"?/i.exec(disposition);
+    const name = match ? decodeURIComponent(match[1]) : fallbackName;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+    return name;
+  },
+
   async login(username, password) {
     const form = new URLSearchParams({ username, password });
     const res = await fetch(apiUrl("/api/auth/token"), {

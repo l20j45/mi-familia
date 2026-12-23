@@ -364,6 +364,31 @@ const desktop = isDesktopApp();
  reminderMsg = err.message;
  }
  }
+
+ let reportMonth = $state(new Date().toISOString().slice(0, 7));
+ let reportBusy = $state(false);
+ let reportMsg = $state('');
+ let reportErr = $state('');
+
+ async function downloadReport() {
+ reportMsg = reportErr = '';
+ if (!reportMonth) {
+  reportErr = 'Elige un mes.';
+  return;
+ }
+ reportBusy = true;
+ try {
+  const name = await api.download(
+   `/api/reports/monthly?month=${encodeURIComponent(reportMonth)}`,
+   `informe-${reportMonth}.pdf`
+  );
+  reportMsg = `Descargado: ${name}`;
+ } catch (err) {
+  reportErr = err.message;
+ } finally {
+  reportBusy = false;
+ }
+ }
  async function changePassword(e) {
  e.preventDefault();
  pwdMsg = '';
@@ -580,6 +605,24 @@ const desktop = isDesktopApp();
  <p class="hint">Solo el administrador puede modificar los ajustes.</p>
  {/if}
  </form>
+
+ <div class="card">
+ <h3>Informe mensual</h3>
+ <p class="hint">
+ Descarga en PDF el resumen del mes: gastos e ingresos, presupuesto por
+ categoría, tareas completadas, puntos, logros, retos, cupones, regalos,
+ mantenimiento, vencimientos del hogar y citas médicas.
+ </p>
+ <label>
+ Mes del informe
+ <input type="month" bind:value={reportMonth} />
+ </label>
+ {#if reportErr}<p class="error">{reportErr}</p>{/if}
+ {#if reportMsg}<p class="ok">{reportMsg}</p>{/if}
+ <button type="button" class="primary" onclick={downloadReport} disabled={reportBusy}>
+  {reportBusy ? 'Generando PDF…' : 'Descargar informe PDF'}
+ </button>
+ </div>
 
  <form class="card" onsubmit={changePassword}>
  <h3>Contraseña</h3>

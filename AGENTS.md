@@ -147,6 +147,19 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   histórico; API BGG con `BGG_API_TOKEN` (sin token se añade a mano).
 - Deudas con personas externas y tipos tarjeta de crédito / meses sin intereses
   (pago mensual y progreso).
+- Informe mensual en PDF (`app/reports.py`, `routers/reports.py`,
+  `GET /api/reports/monthly?month=AAAA-MM`): resumen de finanzas, presupuesto
+  por categoría, tareas, puntos/logros/retos/cupones/regalos, mantenimiento,
+  vencimientos del hogar, citas médicas y abonos de deudas; respeta la
+  privacidad (listas, citas y seguimientos privados solo para su autor). Se
+  descarga desde Ajustes → Informe mensual (`api.download`). Usa `fpdf2`.
+- Recordatorios push (`app/reminders.py`): además de pólizas, botiquín,
+  despensa, citas y compra parada, avisa de suscripciones recurrentes, fin de
+  garantía/póliza calculado, mantenimiento recurrente y deudas con fecha de
+  vencimiento (solo a los miembros implicados). `pending_reminders` los lista.
+- Modo kiosco por tablet (`Kiosk.svelte`): modos Cocina, Recibidor, Dormitorio,
+  Salud, Finanzas y Puntos; cada tablet recuerda su modo (`fw_kiosk_mode`),
+  refresco por WS y wake lock. Etiqueta de menú: «Kiosco».
 - Gamificación (`app/gamification.py`, `routers/gamification.py`):
   puntos por tareas (`points.py`), cupones con catálogo y reembolsos
   (`coupons.py`), logros automáticos con recompensa única, retos familiares
@@ -185,8 +198,9 @@ docker compose up -d --build     # app en :9040, SQLite en volumen backend-data
 ## Roadmap
 
 7. Completada: horario semanal (semana A/B) y mapa con ubicaciones compartidas.
-8. Ideas abiertas: reportes mensuales en PDF, recordatorios push de vencimientos
-   del hogar, modos kiosco por tablet.
+8. Completada: informe mensual en PDF, recordatorios push de vencimientos del
+   hogar (suscripciones, garantías, mantenimiento y deudas) y modos kiosco por
+   tablet.
 
 <!-- graphicle:start (added by graphicle setup; graphicle disconnect removes it) -->
 ## Graphicle

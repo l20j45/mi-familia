@@ -149,9 +149,10 @@
  },
  {
  id: 'cocina',
- title: 'Cocina (modo tablet)',
+ title: 'Kiosco (modo tablet)',
  paragraphs: [
- 'Pantalla a pantalla completa pensada para una tablet en la cocina: el día, las comidas y la compra. Para salir pulsa el botón de volver.',
+ 'Pantalla a pantalla completa pensada para dejar una tablet siempre encendida. Cada tablet elige su modo: Cocina (día, comidas y compra), Recibidor (agenda, vencimientos y cumpleaños), Dormitorio (reloj y el día de mañana), Salud (citas, seguimientos, pendientes y botiquín), Finanzas (resumen del mes, presupuesto y deudas) o Puntos (clasificación familiar y retos activos).',
+ 'El modo elegido se recuerda en cada tablet. La pantalla se mantiene encendida mientras el kiosco está abierto y los datos se actualizan solos. Para salir pulsa el botón de volver o la X.',
  ],
  },
  {

@@ -6,6 +6,7 @@ python-multipart==0.0.21
 pywebpush==2.0.1
 httpx==0.28.1
 Pillow==12.1.0
+fpdf2==2.9.0
 faster-whisper==1.2.1
 # PyAV 17+ eliminó metadata_errors que usa faster-whisper 1.2.1 al decodificar audio
 av==16.1.0
