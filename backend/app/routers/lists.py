@@ -7,6 +7,7 @@ from sqlmodel import select
 from app.deps import CurrentMember, SessionDep
 from app.media import media_url
 from app.models import ListItem, ListItemNote, Member, Setting, TaskList
+from app.points import award_item_points, balance, reverse_item_points
 from app.routers import push as push_utils
 from app.ws import manager
 
@@ -18,11 +19,13 @@ class ListInput(BaseModel):
     kind: str = "todo"  # shopping | todo | categorías libres creadas por el usuario
     rotates: bool = False
     private: bool = False  # solo la ve quien la crea
+    points_enabled: bool | None = None  # por defecto: solo listas de tareas
 
 
 class ItemInput(BaseModel):
     text: str
     member_id: int | None = None
+    points: int | None = None
 
 
 class ItemPatch(BaseModel):
@@ -30,11 +33,13 @@ class ItemPatch(BaseModel):
     done: bool | None = None
     status: str | None = None
     member_id: int | None = None
+    points: int | None = None
 
 
 class ListPatch(BaseModel):
     name: str | None = None
     private: bool | None = None
+    points_enabled: bool | None = None
 
 
 class NoteInput(BaseModel):
@@ -42,10 +47,24 @@ class NoteInput(BaseModel):
 
 
 STATUSES = ("todo", "doing", "done")
+DEFAULT_TASK_POINTS = 5
+MAX_TASK_POINTS = 500
 
 
 class OrderInput(BaseModel):
     ids: list[int]
+
+
+def _validate_points(value: int | None) -> int | None:
+    if value is None:
+        return None
+    points = int(value)
+    if points < 0 or points > MAX_TASK_POINTS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Los puntos deben estar entre 0 y {MAX_TASK_POINTS}",
+        )
+    return points
 
 
 def _touch(lst: TaskList) -> None:
@@ -135,6 +154,7 @@ def _serialize_list(lst: TaskList, session: SessionDep) -> dict:
         "rotates": lst.rotates,
         "position": lst.position,
         "private": bool(lst.private),
+        "points_enabled": bool(lst.points_enabled),
         "created_by": lst.created_by,
         "items": [_serialize_item(i, session) for i in active],
     }
@@ -163,6 +183,7 @@ def _serialize_item(item: ListItem, session: SessionDep) -> dict:
         .where(ListItemNote.item_id == item.id)
         .order_by(ListItemNote.created_at, ListItemNote.id)
     ).all()
+    done_by = session.get(Member, item.done_by) if item.done_by else None
     return {
         "id": item.id,
         "list_id": item.list_id,
@@ -170,6 +191,11 @@ def _serialize_item(item: ListItem, session: SessionDep) -> dict:
         "done": item.done,
         "status": item.status,
         "done_at": item.done_at.isoformat() if item.done_at else None,
+        "points": int(item.points or 0),
+        "awarded_points": int(item.awarded_points or 0),
+        "awarded_to": item.awarded_to,
+        "done_by": item.done_by,
+        "done_by_name": done_by.name if done_by else None,
         "member_id": item.member_id,
         "member_name": member.name if member else None,
         "member_color": member.color if member else None,
@@ -238,11 +264,16 @@ async def create_list(
     if not body.kind.strip() or len(body.kind.strip()) > 24:
         raise HTTPException(status_code=422, detail="Tipo de lista inválido")
     positions = [lst.position for lst in session.exec(select(TaskList)).all()]
+    kind = body.kind.strip().lower()
+    points_enabled = (
+        bool(body.points_enabled) if body.points_enabled is not None else kind == "todo"
+    )
     lst = TaskList(
         name=body.name.strip(),
-        kind=body.kind.strip().lower(),
+        kind=kind,
         rotates=body.rotates,
         private=body.private,
+        points_enabled=points_enabled,
         position=(max(positions) + 1) if positions else 0,
         created_by=member.id,
     )
@@ -297,15 +328,14 @@ async def update_list(
     """Renombrar o cambiar la privacidad de una lista."""
     lst = _get_list(list_id, session, member)
     was_private = bool(lst.private)
+    changed = False
     if body.name is not None:
         name = body.name.strip()
         if not name:
             raise HTTPException(status_code=422, detail="El nombre es obligatorio")
         lst.name = name
         _touch(lst)
-        session.add(lst)
-        session.commit()
-        session.refresh(lst)
+        changed = True
     if body.private is not None and bool(body.private) != was_private:
         if lst.created_by != member.id:
             raise HTTPException(
@@ -313,7 +343,13 @@ async def update_list(
                 detail="Solo quien creó la lista puede cambiar su privacidad",
             )
         lst.private = bool(body.private)
-        lst.updated_at = datetime.now(timezone.utc)
+        _touch(lst)
+        changed = True
+    if body.points_enabled is not None and bool(body.points_enabled) != bool(lst.points_enabled):
+        lst.points_enabled = bool(body.points_enabled)
+        _touch(lst)
+        changed = True
+    if changed:
         session.add(lst)
         session.commit()
         session.refresh(lst)
@@ -364,10 +400,14 @@ async def add_item(
     count = len(
         session.exec(select(ListItem).where(ListItem.list_id == list_id)).all()
     )
+    points = _validate_points(body.points)
+    if points is None:
+        points = DEFAULT_TASK_POINTS if lst.points_enabled else 0
     item = ListItem(
         list_id=list_id,
         text=body.text.strip(),
         member_id=body.member_id,
+        points=points,
         position=count,
         created_by=member.id,
     )
@@ -463,6 +503,7 @@ async def patch_item(
         raise HTTPException(status_code=404, detail="Elemento no encontrado")
     parent = _get_list(item.list_id, session, member)
     now = _now()
+    was_done = bool(item.done)
     if body.text is not None and body.text.strip():
         item.text = body.text.strip()
     if body.status is not None:
@@ -480,8 +521,22 @@ async def patch_item(
             if item.status == "done":
                 item.status = "todo"
             item.done_at = None
+    if body.points is not None:
+        item.points = _validate_points(body.points) or 0
     if body.member_id is not None or "member_id" in body.model_fields_set:
         item.member_id = body.member_id
+    points_events: list[dict] = []
+    is_done = bool(item.done)
+    if is_done and not was_done:
+        item.done_by = member.id
+        entry, _target = award_item_points(session, item, parent, actor_id=member.id)
+        if entry is not None:
+            points_events.append({"member_id": entry.member_id, "delta": entry.delta})
+    elif not is_done and was_done:
+        item.done_by = None
+        entry = reverse_item_points(session, item, actor_id=member.id)
+        if entry is not None:
+            points_events.append({"member_id": entry.member_id, "delta": entry.delta})
     session.add(item)
     _touch(parent)
     session.add(parent)
@@ -489,6 +544,9 @@ async def patch_item(
     session.refresh(item)
     data = _serialize_item(item, session)
     await _publish(parent, "item.updated", data)
+    for event in points_events:
+        event["balance"] = balance(session, event["member_id"])
+        await manager.broadcast("points.updated", event)
     return data
 
 
@@ -529,6 +587,13 @@ async def restore_item(item_id: int, session: SessionDep, member: CurrentMember)
     )
     item.archived_at = None
     item.deleted_at = None
+    if item.done or item.awarded_points:
+        item.done_by = None
+        entry = reverse_item_points(session, item, actor_id=member.id)
+        if entry is not None:
+            session.flush()
+    else:
+        entry = None
     item.done = False
     item.status = "todo"
     item.done_at = None
@@ -540,6 +605,15 @@ async def restore_item(item_id: int, session: SessionDep, member: CurrentMember)
     session.refresh(item)
     data = _serialize_item(item, session)
     await _publish(lst, "item.created", data)
+    if entry is not None:
+        await manager.broadcast(
+            "points.updated",
+            {
+                "member_id": entry.member_id,
+                "delta": entry.delta,
+                "balance": balance(session, entry.member_id),
+            },
+        )
     return data
 
 

@@ -5,7 +5,7 @@
  Contact, Users, Monitor, Settings as SettingsIcon, ChevronsLeft, ChevronsRight, ChevronRight, Search as SearchIcon, LogOut, CalendarClock, Map, Menu, X, WifiOff,
  Minimize2, Maximize2,
  Car, Plug, CreditCard, ShieldCheck, PawPrint, BookOpen, ClipboardList, CircleHelp,
- ShoppingCart, ListTodo, Tag, Dices, NotebookPen, BriefcaseMedical, Salad,
+ ShoppingCart, ListTodo, Tag, Dices, NotebookPen, BriefcaseMedical, Salad, Award,
  } from 'lucide-svelte';
  import { api, session, settings, loadSettings, clearSession, updateSessionMember } from './lib/api.svelte.js';
  import { connectWS, disconnectWS, on, onReconnect } from './lib/realtime.js';
@@ -34,6 +34,7 @@
  import Mapa from './components/Mapa.svelte';
  import Dashboard from './components/Dashboard.svelte';
  import Kiosk from './components/Kiosk.svelte';
+ import Points from './components/Points.svelte';
  import Search from './components/Search.svelte';
  import ImageZoom from './components/ImageZoom.svelte';
  import Login from './components/Login.svelte';
@@ -44,7 +45,7 @@
  import { locationSharing, bindLocationSharingVisibility } from './lib/locationSharing.svelte.js';
  import { untrack } from 'svelte';
 
- const HASH_VIEWS = new Set(['dashboard','calendar','schedule','map','lists','meals','games','chat','gallery','budget','debts','pantry','casa','maintenance','salud','seguimiento','botiquin','documents','contacts','family','kiosk','ayudas','settings']);
+ const HASH_VIEWS = new Set(['dashboard','calendar','schedule','map','lists','meals','games','chat','gallery','budget','debts','pantry','casa','maintenance','salud','seguimiento','botiquin','documents','contacts','family','kiosk','ayudas','points','settings']);
  function initialView() {
  const h = location.hash.replace('#', '');
  return HASH_VIEWS.has(h) ? h : 'dashboard';
@@ -71,6 +72,7 @@
  let listKind = $state(null); // 'shopping' | 'todo' from the Lists submenu
  let saludTab = $state(null); // 'appointments' | 'records' from the Salud submenu
  let mealSection = $state(null); // 'plan' | 'recetas' from the Comidas submenu
+ let pointsTab = $state(null); // 'summary' | 'shop' | … from Inicio / Listas
  const desktopApp = isDesktopApp();
  // En la app de escritorio siempre mostramos la barra lateral (nunca drawer móvil);
  // en ventanas estrechas arranca plegada a iconos.
@@ -157,20 +159,20 @@ let errorToastTimer = null;
  meals: UtensilsCrossed, games: Dices, chat: MessageSquare, gallery: Images, budget: Wallet,
  debts: HandCoins, pantry: Package, casa: House, maintenance: Wrench,
  salud: Stethoscope, seguimiento: NotebookPen, botiquin: BriefcaseMedical, documents: FolderOpen, contacts: Contact, family: Users,
- kiosk: Monitor, ayudas: CircleHelp, settings: SettingsIcon,
+ points: Award, kiosk: Monitor, ayudas: CircleHelp, settings: SettingsIcon,
  };
  const MENU_LABELS = {
  dashboard: 'Inicio', calendar: 'Calendario', schedule: 'Horario', map: 'Mapa', lists: 'Listas', meals: 'Comidas', games: 'Juegos',
  chat: 'Chat', gallery: 'Fotos', budget: 'Gastos', debts: 'Deudas',
  pantry: 'Despensa', casa: 'Casa', maintenance: 'Mantenim.', salud: 'Salud', seguimiento: 'Seguimiento', botiquin: 'Botiquín', documents: 'Documentos',
- contacts: 'Contactos', family: 'Familia', kiosk: 'Cocina', ayudas: 'Ayudas', settings: 'Ajustes',
+ contacts: 'Contactos', family: 'Familia', points: 'Puntos', kiosk: 'Cocina', ayudas: 'Ayudas', settings: 'Ajustes',
  };
  const MENU_GROUPS = [
  { label: 'Día a día', items: ['calendar', 'schedule', 'lists', 'meals', 'games', 'chat', 'gallery'] },
  { label: 'Finanzas', items: ['budget', 'debts'] },
  { label: 'Hogar', items: ['pantry', 'casa', 'maintenance'] },
  { label: 'Salud', items: ['salud', 'seguimiento', 'botiquin'] },
- { label: 'Más', items: ['documents', 'contacts', 'family', 'map', 'kiosk', 'ayudas'] },
+ { label: 'Más', items: ['points', 'documents', 'contacts', 'family', 'map', 'kiosk', 'ayudas'] },
  ];
  const CASA_SUBS = [
  { cat: 'vehiculo', icon: Car, label: 'Vehículos' },
@@ -646,6 +648,7 @@ let errorToastTimer = null;
  if (v === 'lists') listKind = opts?.kind ?? null;
  if (v === 'salud') saludTab = opts?.tab ?? null;
  if (v === 'meals') mealSection = opts?.section ?? null;
+ if (v === 'points') pointsTab = opts?.tab ?? null;
  if (opts && subsFor(v) && !navCompact) ensureSubOpen(v);
  if (v === 'lists' && lists.length === 0) loadLists();
  // auto-open the group that contains the active section
@@ -823,7 +826,7 @@ let errorToastTimer = null;
  {:else if view === 'map'}
  <Mapa />
  {:else if view === 'lists'}
- <Lists {lists} {members} kind={listKind} />
+ <Lists {lists} {members} kind={listKind} goto={switchView} />
  {:else if view === 'meals'}
  <Meals section={mealSection} />
  {:else if view === 'games'}
@@ -854,6 +857,8 @@ let errorToastTimer = null;
  <Botiquin />
  {:else if view === 'kiosk'}
  <Kiosk onexit={() => switchView('dashboard')} />
+ {:else if view === 'points'}
+ <Points initialTab={pointsTab} />
  {:else if view === 'ayudas'}
  <Ayudas />
  {:else if view === 'settings'}
@@ -861,6 +866,7 @@ let errorToastTimer = null;
  {:else}
  <Members
  {members}
+ goto={switchView}
  onadded={(m) => (members = members.some((x) => x.id === m.id) ? members: [...members, m])}
  onremoved={(id) => (members = members.filter((m) => m.id !== id))}
  />

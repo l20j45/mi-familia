@@ -19,12 +19,13 @@
   Lock,
   Archive,
   RotateCcw,
+  Award,
  } from 'lucide-svelte';
  import { onDestroy } from 'svelte';
  import EventModal from './EventModal.svelte';
  import PrivacyToggle from './PrivacyToggle.svelte';
 
- let { lists, members, kind = null } = $props();
+ let { lists, members, kind = null, goto = null } = $props();
 
  let tab = $state(null); // categoría activa (kind)
  let activeListId = $state(null);
@@ -33,12 +34,17 @@
  let newListKindChoice = $state(null); // kind existente o '__new__'
  let newListKindCustom = $state('');
  let newListPrivate = $state(false);
+ let newListPoints = $state(false);
  let creating = $state(false);
  let view = $state('lists'); // 'lists' | 'board'
  let editing = $state(false); // edición del nombre y los elementos de la lista
  let editName = $state('');
  let editPrivate = $state(false);
+ let editPoints = $state(false);
  let editTexts = $state({});
+ let editPointsMap = $state({});
+ let newPoints = $state(5);
+ let lastListId = null;
  let editingItemId = $state(null); // edición rápida de un elemento
  let editingItemText = $state('');
  let drag = $state(null); // tarjeta que se arrastra en el tablero
@@ -180,6 +186,14 @@
  visibleLists.find((l) => l.id === activeListId) ?? visibleLists[0] ?? null
 );
 
+ $effect(() => {
+ const id = activeList?.id ?? null;
+ if (id && id !== lastListId) {
+ lastListId = id;
+ newPoints = activeList.points_enabled ? 5 : 0;
+ }
+ });
+
  const STATUSES = [
  { key: 'todo', label: 'Pendiente' },
  { key: 'doing', label: 'Haciendo' },
@@ -208,16 +222,48 @@
  async function setStatus(item, status) {
  const beforeStatus = item.status;
  const beforeDone = item.done;
+ const beforeAwarded = item.awarded_points ?? 0;
+ const beforeDoneBy = item.done_by ?? null;
+ const wasDone = statusOf(item) === 'done';
+ const willDone = status === 'done';
  item.status = status;
- item.done = status === 'done';
+ item.done = willDone;
+ if (willDone && !wasDone) {
+ const reward = rewardFor(item, status);
+ item.done_by = session.member?.id ?? null;
+ item.awarded_points = reward;
+ pointsToast(reward, item);
+ } else if (!willDone && wasDone) {
+ item.done_by = null;
+ item.awarded_points = 0;
+ }
  error = '';
  try {
  await api.patch(`/api/lists/items/${item.id}`, { status });
  } catch (err) {
  item.status = beforeStatus;
  item.done = beforeDone;
+ item.awarded_points = beforeAwarded;
+ item.done_by = beforeDoneBy;
  error = err.message;
  }
+ }
+
+ function listOfItem(item) {
+ return safeLists.find((l) => l.id === item.list_id) ?? null;
+ }
+
+ function rewardFor(item, status) {
+ const parent = listOfItem(item) || activeList;
+ if (status !== 'done' || !parent?.points_enabled) return 0;
+ return Math.max(0, Number(item.points ?? 0) || 0);
+ }
+
+ function pointsToast(reward, item) {
+ if (!reward) return;
+ const targetId = item.member_id ?? session.member?.id;
+ const target = members.find((m) => m.id === targetId);
+ showToast(`+${reward} pts${target?.name ? ` para ${target.name}` : ''}`);
  }
 
  function toggleDoing(item) {
@@ -244,8 +290,12 @@
  editing = true;
  editName = activeList.name;
  editPrivate = !!activeList.private;
+ editPoints = !!activeList.points_enabled;
  editTexts = Object.fromEntries(
  (activeList.items ?? []).map((i) => [i.id, i.text])
+ );
+ editPointsMap = Object.fromEntries(
+ (activeList.items ?? []).map((i) => [i.id, i.points ?? 0])
  );
  }
 
@@ -253,7 +303,9 @@
  editing = false;
  editName = '';
  editPrivate = false;
+ editPoints = false;
  editTexts = {};
+ editPointsMap = {};
  }
 
  async function saveEdit() {
@@ -266,46 +318,63 @@
  }
  error = '';
 
- // Solo se envían los textos que cambiaron (los temporales aún no existen)
- const changed = (list.items ?? []).filter((i) => {
- if (isTemp(i.id)) return false;
- const next = (editTexts[i.id] ?? i.text).trim();
- return next && next !== i.text;
- });
+ // Solo se envían los textos y puntos que cambiaron (los temporales aún no existen)
+ const updates = [];
+ for (const i of list.items ?? []) {
+ if (isTemp(i.id)) continue;
+ const nextText = (editTexts[i.id] ?? i.text).trim();
+ const nextPts = Math.max(0, Math.min(500, Number(editPointsMap[i.id] ?? i.points ?? 0) || 0));
+ const patch = {};
+ if (nextText && nextText !== i.text) patch.text = nextText;
+ if (nextPts !== (i.points ?? 0)) patch.points = nextPts;
+ if (Object.keys(patch).length) updates.push({ item: i, nextText, nextPts, patch });
+ }
 
  const before = {
  name: list.name,
  private: !!list.private,
- items: (list.items ?? []).map((i) => ({ id: i.id, text: i.text })),
+ points_enabled: !!list.points_enabled,
+ items: (list.items ?? []).map((i) => ({ id: i.id, text: i.text, points: i.points ?? 0 })),
  };
  const privacyChanged = editPrivate !== before.private;
+ const pointsChanged = editPoints !== before.points_enabled;
  list.name = name;
  if (canChangePrivacy) list.private = editPrivate;
- for (const i of changed) i.text = (editTexts[i.id] ?? i.text).trim();
+ list.points_enabled = editPoints;
+ for (const u of updates) {
+ if (u.patch.text !== undefined) u.item.text = u.nextText;
+ if (u.patch.points !== undefined) u.item.points = u.nextPts;
+ }
  editing = false;
  editTexts = {};
+ editPointsMap = {};
 
- if (name === before.name && !privacyChanged && !changed.length) return; // nada que guardar
+ if (name === before.name && !privacyChanged && !pointsChanged && !updates.length) return; // nada que guardar
 
  const listBody = {};
  if (name !== before.name) listBody.name = name;
  if (privacyChanged && canChangePrivacy) listBody.private = editPrivate;
+ if (pointsChanged) listBody.points_enabled = editPoints;
 
  try {
  await Promise.all([
  ...(Object.keys(listBody).length
  ? [api.patch(`/api/lists/${list.id}`, listBody)]
  : []),
- ...changed.map((i) => api.patch(`/api/lists/items/${i.id}`, { text: i.text })),
+ ...updates.map((u) => api.patch(`/api/lists/items/${u.item.id}`, u.patch)),
  ]);
  showToast('Cambios guardados');
  } catch (err) {
  // Rollback: la respuesta del servidor manda
  list.name = before.name;
  list.private = before.private;
+ list.points_enabled = before.points_enabled;
  for (const o of before.items) {
  const it = (list.items ?? []).find((x) => x.id === o.id);
- if (it) it.text = o.text;
+ if (it) {
+ it.text = o.text;
+ it.points = o.points;
+ }
  }
  error = `No se pudo guardar: ${err.message}`;
  }
@@ -565,6 +634,13 @@
  cancelEdit();
  }
 
+ function startNewList() {
+ newListKindChoice = tab ?? kinds[0]?.kind ?? 'shopping';
+ newListPrivate = false;
+ newListPoints = newListKindChoice === 'todo';
+ creating = true;
+ }
+
  async function createList() {
  const name = newListName.trim();
  if (!name) return;
@@ -583,14 +659,17 @@
  // Optimista: la lista aparece antes de que conteste el servidor
  const nextPos = safeLists.reduce((m, l) => Math.max(m, l.position ?? 0), 0) + 1;
  const priv = !!newListPrivate;
+ const pts = !!newListPoints;
  const tmp = {
  id: tempId('list'), name, kind: cat, rotates: false, private: priv,
+ points_enabled: pts,
  created_by: session.member?.id ?? null, position: nextPos, items: [],
  };
  lists.push(tmp);
  newListName = '';
  newListKindCustom = '';
  newListPrivate = false;
+ newListPoints = false;
  creating = false;
  tab = cat;
  activeListId = tmp.id;
@@ -601,7 +680,7 @@
  );
 
  try {
- const data = await api.post('/api/lists', { name, kind: cat, rotates: false, private: priv });
+ const data = await api.post('/api/lists', { name, kind: cat, rotates: false, private: priv, points_enabled: pts });
  reconcile(lists, tmp.id, data);
  if (activeListId === tmp.id) activeListId = data.id;
  } catch (err) {
@@ -609,6 +688,7 @@
  takeById(lists, tmp.id);
  newListName = name;
  newListPrivate = priv;
+ newListPoints = pts;
  creating = true;
  }
  }
@@ -643,6 +723,9 @@
  }
  error = '';
  const text = newText.trim();
+ const points = activeList.points_enabled
+ ? Math.max(0, Math.min(500, Number(newPoints) || 0))
+ : 0;
  newText = '';
  // Optimista: la fila aparece con un id temporal
  const tmp = {
@@ -652,10 +735,12 @@
  done: false,
  member_id: null,
  member_color: null,
+ points,
+ awarded_points: 0,
  };
  activeList.items.push(tmp);
  try {
- const data = await api.post(`/api/lists/${activeList.id}/items`, { text });
+ const data = await api.post(`/api/lists/${activeList.id}/items`, { text, points });
  reconcile(activeList.items, tmp.id, data);
  } catch (err) {
  error = err.message;
@@ -692,7 +777,7 @@
 
  // Optimista: sale de esta lista y aparece en Tareas al instante
  const [moved] = from.items.splice(at, 1);
- const tmp = { ...moved, id: tempId('item'), done: false };
+ const tmp = { ...moved, id: tempId('item'), done: false, awarded_points: 0 };
  target.items.push(tmp);
  showToast(`"${item.text}" ahora es una tarea`);
 
@@ -713,13 +798,26 @@
  async function toggle(item) {
  const before = item.done;
  const beforeStatus = item.status;
- item.done = !item.done; // optimista
+ const beforeAwarded = item.awarded_points ?? 0;
+ const beforeDoneBy = item.done_by ?? null;
+ item.done = !before; // optimista
  item.status = item.done ? 'done' : 'todo';
+ if (item.done) {
+ const reward = rewardFor(item, 'done');
+ item.done_by = session.member?.id ?? null;
+ item.awarded_points = reward;
+ pointsToast(reward, item);
+ } else {
+ item.done_by = null;
+ item.awarded_points = 0;
+ }
  try {
  await api.patch(`/api/lists/items/${item.id}`, { done: item.done });
  } catch (err) {
  item.done = before;
  item.status = beforeStatus;
+ item.awarded_points = beforeAwarded;
+ item.done_by = beforeDoneBy;
  error = err.message;
  }
  }
@@ -925,14 +1023,12 @@
  <SquareKanban size={15} strokeWidth={1.5} /> Tablero
  </button>
  </div>
- <button
- class="primary"
- onclick={() => {
- newListKindChoice = tab ?? kinds[0]?.kind ?? 'shopping';
- newListPrivate = false;
- creating = true;
- }}
- >+ Lista</button>
+ {#if goto}
+ <button class="ghost points-link" onclick={() => goto('points')} title="Ver puntos y cupones" aria-label="Ver puntos y cupones">
+ <Award size={15} strokeWidth={1.5} /> Puntos
+ </button>
+ {/if}
+ <button class="primary" onclick={startNewList}>+ Lista</button>
  </div>
 
  {#if creating}
@@ -943,7 +1039,11 @@
  bind:value={newListName}
  onkeydown={(e) => e.key === 'Enter' && createList()}
  />
- <select bind:value={newListKindChoice} title="Categoría de la lista">
+ <select
+ bind:value={newListKindChoice}
+ onchange={(e) => (newListPoints = e.currentTarget.value === 'todo')}
+ title="Categoría de la lista"
+ >
  {#each kinds as k (k.kind)}
  <option value={k.kind}>{k.label}</option>
  {/each}
@@ -963,8 +1063,11 @@
  onchange={(v) => (newListPrivate = v)}
  ariaLabel="Privacidad de la nueva lista"
  />
+ <label class="pts-toggle" title="Los elementos completados de esta lista dan puntos">
+ <input type="checkbox" bind:checked={newListPoints} /> Da puntos
+ </label>
  <button class="primary" onclick={createList}>Crear</button>
- <button class="ghost" onclick={() => { newListPrivate = false; creating = false; }} aria-label="Cerrar nueva lista"><X size={15} strokeWidth={1.5} /></button>
+ <button class="ghost" onclick={() => { newListPrivate = false; newListPoints = false; creating = false; }} aria-label="Cerrar nueva lista"><X size={15} strokeWidth={1.5} /></button>
  </div>
  <p class="privacy-hint">
  {newListPrivate
@@ -1004,6 +1107,11 @@
  aria-label={`Arrastrar ${card.item.text}`}
  ><GripVertical size={15} strokeWidth={1.5} /></button>
  <span class="klist">{card.list.name}</span>
+ {#if card.list.points_enabled && (card.item.points ?? 0) > 0}
+ <span class="pts-badge" class:awarded={(card.item.awarded_points ?? 0) > 0} title="Puntos de la tarea">
+ {(card.item.awarded_points ?? 0) > 0 ? `+${card.item.awarded_points} pts` : `${card.item.points} pts`}
+ </span>
+ {/if}
  {#if card.item.member_color}
  <span class="dot" style={`background:${card.item.member_color}`}></span>
  {/if}
@@ -1160,6 +1268,10 @@
  />
  {#if !canChangePrivacy}<small class="muted">Solo quien creó la lista puede cambiarla</small>{/if}
  </div>
+ <label class="pts-toggle edit-pts">
+ <input type="checkbox" bind:checked={editPoints} />
+ Da puntos a las tareas completadas
+ </label>
  <div class="edit-actions">
  <button class="primary" onclick={saveEdit}>
  <Save size={15} strokeWidth={1.5} /> Guardar cambios
@@ -1183,6 +1295,19 @@
  oninput={(e) => (editTexts[item.id] = e.currentTarget.value)}
  />
  {/if}
+ {#if editPoints && !isTemp(item.id)}
+ <label class="edit-item-points" title="Puntos al completar la tarea">
+ <input
+ type="number"
+ min="0"
+ max="500"
+ aria-label={`Puntos de ${item.text}`}
+ value={editPointsMap[item.id] ?? item.points ?? 0}
+ oninput={(e) => (editPointsMap[item.id] = e.currentTarget.value)}
+ />
+ <span>pts</span>
+ </label>
+ {/if}
  <button class="ghost" onclick={() => removeItem(item)} title="Quitar elemento" aria-label={`Quitar ${item.text}`}>
  <Trash2 size={15} strokeWidth={1.5} />
  </button>
@@ -1195,6 +1320,30 @@
  <input type="text" placeholder="Añadir elemento…" aria-label="Añadir elemento…" bind:value={newText} />
  <button class="primary" type="submit">+</button>
  </form>
+ {#if activeList.points_enabled}
+ <div class="points-pick" role="group" aria-label="Puntos de la nueva tarea">
+ <span class="pts-label">Puntos</span>
+ {#each [1, 3, 5, 10, 20] as p (p)}
+ <button
+ type="button"
+ class="pts-chip"
+ class:active={Number(newPoints) === p}
+ onclick={() => (newPoints = p)}
+ title={`${p} puntos al completarla`}
+ >{p}</button>
+ {/each}
+ <label class="pts-custom">
+ <span>Otro</span>
+ <input
+ type="number"
+ min="0"
+ max="500"
+ aria-label="Puntos personalizados de la nueva tarea"
+ bind:value={newPoints}
+ />
+ </label>
+ </div>
+ {/if}
 
  {#each pending as item (item.id)}
  <div class="item">
@@ -1226,6 +1375,9 @@
  {/if}
  {#if statusOf(item) === 'doing'}
  <span class="status-tag">Haciendo</span>
+ {/if}
+ {#if activeList.points_enabled && (item.points ?? 0) > 0}
+ <span class="pts-badge" title="Puntos al completarla">{item.points} pts</span>
  {/if}
  <button
  class="ghost"
@@ -1315,6 +1467,11 @@
  onclick={() => startItemEdit(item)}
  title="Toca para editar el texto"
  >{item.text}</button>
+ {/if}
+ {#if (item.awarded_points ?? 0) > 0}
+ <span class="pts-badge awarded" title="Puntos abonados">+{item.awarded_points} pts</span>
+ {:else if activeList.points_enabled && (item.points ?? 0) > 0}
+ <span class="pts-badge" title="Puntos de la tarea">{item.points} pts</span>
  {/if}
  <button
  class="ghost"
@@ -2114,6 +2271,107 @@
 
 .archive-item .text {
  overflow-wrap: anywhere;
+}
+
+
+.points-link {
+ display: inline-flex;
+ align-items: center;
+ gap: 0.3rem;
+ font-size: 0.82rem;
+ padding: 0.35rem 0.6rem;
+}
+
+.pts-toggle {
+ display: inline-flex;
+ align-items: center;
+ gap: 0.35rem;
+ font-size: 0.8rem;
+ color: var(--muted);
+ white-space: nowrap;
+}
+
+.pts-toggle input {
+ width: auto;
+ accent-color: var(--primary);
+}
+
+.edit-pts {
+ margin: 0.1rem 0 0.25rem;
+}
+
+.pts-badge {
+ font-size: 0.7rem;
+ font-weight: 600;
+ color: var(--primary);
+ background: var(--primary-soft);
+ border: 1px solid transparent;
+ border-radius: 999px;
+ padding: 0.05rem 0.42rem;
+ white-space: nowrap;
+ font-variant-numeric: tabular-nums;
+}
+
+.pts-badge.awarded {
+ border-color: var(--primary);
+}
+
+.points-pick {
+ display: flex;
+ align-items: center;
+ gap: 0.3rem;
+ flex-wrap: wrap;
+ margin: -0.15rem 0 0.6rem;
+ font-size: 0.8rem;
+ color: var(--muted);
+}
+
+.pts-label {
+ font-size: 0.78rem;
+}
+
+.pts-chip {
+ padding: 0.2rem 0.5rem;
+ min-height: 1.8rem;
+ min-width: 2rem;
+ border-radius: 999px;
+ font-size: 0.78rem;
+ font-variant-numeric: tabular-nums;
+}
+
+.pts-chip.active {
+ border-color: var(--primary);
+ background: var(--primary-soft);
+ color: var(--primary);
+ font-weight: 600;
+}
+
+.pts-custom {
+ display: inline-flex;
+ align-items: center;
+ gap: 0.25rem;
+ margin-left: 0.15rem;
+}
+
+.pts-custom input {
+ width: 4.4rem;
+ padding: 0.2rem 0.35rem;
+ min-height: 1.8rem;
+ font-size: 0.8rem;
+}
+
+.edit-item-points {
+ display: inline-flex;
+ align-items: center;
+ gap: 0.2rem;
+ font-size: 0.75rem;
+ color: var(--muted);
+}
+
+.edit-item-points input {
+ width: 4.2rem;
+ padding: 0.25rem 0.35rem;
+ font-size: 0.82rem;
 }
 
 </style>

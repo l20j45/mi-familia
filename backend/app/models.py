@@ -449,6 +449,7 @@ class TaskList(SQLModel, table=True):
     rotation_index: int = 0
     position: int = 0  # orden manual en el menú de listas
     private: bool = False  # solo la ve quien la creó
+    points_enabled: bool = False  # las tareas completadas dan puntos
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)  # última actividad (recordatorio)
@@ -462,11 +463,29 @@ class ListItem(SQLModel, table=True):
     status: str = "todo"  # kanban: "todo" | "doing" | "done"
     member_id: Optional[int] = Field(default=None, foreign_key="member.id")
     position: int = 0
+    points: int = 0  # puntos que otorga al completarse
+    awarded_points: int = 0  # puntos ya abonados (para revertir al reabrir)
+    awarded_to: Optional[int] = Field(default=None, foreign_key="member.id")
+    done_by: Optional[int] = Field(default=None, foreign_key="member.id")  # quién lo completó
     done_at: Optional[datetime] = None  # cuándo se marcó como hecho
     deleted_at: Optional[datetime] = None  # borrado suave (se archiva tras N días)
     archived_at: Optional[datetime] = None  # ya está en el archivo de la lista
     created_by: int = Field(foreign_key="member.id")
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class PointEntry(SQLModel, table=True):
+    """Movimiento del libro de puntos (saldo = suma de movimientos)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    member_id: int = Field(foreign_key="member.id", index=True)
+    delta: int
+    reason: str = ""
+    kind: str = "task"  # task_done | task_reopen | adjustment | coupon…
+    ref_type: str = ""  # list_item | coupon…
+    ref_id: Optional[int] = None
+    created_by: Optional[int] = Field(default=None, foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow, index=True)
 
 
 class ListItemNote(SQLModel, table=True):

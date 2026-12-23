@@ -9,7 +9,7 @@
  import { isNativeApp } from '../lib/server.js';
  import { onDestroy } from 'svelte';
  import {
-  Mic, Square, Loader2, MapPin, MessageSquare, Send, Trash2, CalendarPlus, Dices, Search, X,
+  Mic, Square, Loader2, MapPin, MessageSquare, Send, Trash2, CalendarPlus, Dices, Search, X, Award,
  } from 'lucide-svelte';
   import Icon from './Icon.svelte';
  import EventModal from './EventModal.svelte';
@@ -120,6 +120,8 @@
  item.category,
  item.debtor_name,
  item.lender_name,
+ item.reason,
+ item.target_name,
  action,
  ...(item.comments ?? []).map((c) => c.text),
  ]
@@ -424,8 +426,12 @@
  return `registró un abono de ${money(item.amount)} · ${item.debtor_name} → ${item.lender_name}${item.title ? ` · ${item.title}` : ''}`;
  case 'list_item':
  return item.action === 'done'
- ? `marcó como hecho «${item.text}» en ${item.list_name}`
+ ? `completó «${item.text}» en ${item.list_name}${item.points > 0 ? ` · +${item.points} pts` : ''}`
  : `añadió «${item.text}» a ${item.list_name}`;
+ case 'points': {
+ const sign = item.delta > 0 ? '+' : '';
+ return `ajustó ${sign}${item.delta} pts a ${item.target_name}${item.reason ? ` · ${item.reason}` : ''}`;
+ }
  case 'list_created':
  return `creó la lista «${item.list_name}»`;
  case 'recipe':
@@ -647,6 +653,7 @@
  { id: 'upcoming', label: 'Próximos eventos' },
  { id: 'birthdays', label: 'Cumpleaños' },
  { id: 'lists', label: 'Últimas listas' },
+ { id: 'points', label: 'Puntos y cupones' },
  { id: 'budget', label: 'Gasto del mes' },
  { id: 'spending', label: 'Gastos por persona' },
  { id: 'lastgame', label: 'Última partida' },
@@ -712,6 +719,35 @@
  let pendingDebts = $state([]);
  let debtTotal = $state(0);
  let recentPhotos = $state([]);
+ let pointsSummary = $state(null);
+
+ const pointsMembers = $derived(
+  [...(pointsSummary?.members ?? [])].sort((a, b) => (b.week ?? 0) - (a.week ?? 0))
+ );
+ const pointsMaxWeek = $derived(
+  Math.max(1, ...pointsMembers.map((m) => Math.max(0, m.week ?? 0)))
+ );
+
+ function pointsBar(value) {
+  if (!value || value <= 0) return '0%';
+  return `${Math.max(4, Math.round((value / pointsMaxWeek) * 100))}%`;
+ }
+
+ async function loadPoints() {
+  try {
+   pointsSummary = await api.get('/api/points/summary');
+  } catch {
+   /* 401 handled globally */
+  }
+ }
+
+ $effect(() => {
+  loadPoints();
+  const off = on('*', (m) => {
+   if (m.type === 'points.updated') loadPoints();
+  });
+  return off;
+ });
 
  const todos = $derived(
  lists
@@ -1157,6 +1193,36 @@
  {/each}
  {#if shopping.length > 5}
  <p class="more">…y {shopping.length - 5} más</p>
+ {/if}
+ </section>
+ {:else if id === 'points'}
+ <section class="card points-widget">
+ <header>
+ <h2><Award size={16} strokeWidth={1.5} /> Puntos y cupones</h2>
+ <button class="link" onclick={() => goto('points')}>Ver puntos</button>
+ </header>
+ {#if pointsSummary}
+ <div class="pw-total">
+ <span class="muted">Total familiar semanal</span>
+ <strong>{pointsSummary.family?.week ?? 0} pts</strong>
+ </div>
+ <div class="pw-list">
+ {#each pointsMembers.slice(0, 5) as m (m.member_id)}
+ <div class="pw-row">
+ <span class="dot" style={`background:${m.color}`}></span>
+ <span class="pw-name">{m.name}</span>
+ <span class="pw-bar" aria-hidden="true">
+ <span class="pw-fill" style={`width:${pointsBar(m.week)};background:${m.color}`}></span>
+ </span>
+ <strong class="pw-pts">{m.week ?? 0}</strong>
+ </div>
+ {/each}
+ </div>
+ <div class="pw-actions">
+ <button class="link" onclick={() => goto('points', { tab: 'shop' })}>Tienda</button>
+ </div>
+ {:else}
+ <p class="empty">Cargando puntos…</p>
  {/if}
  </section>
  {:else if id === 'budget'}
@@ -2261,5 +2327,95 @@
  color: var(--primary);
  padding: 0;
  font-size: 0.8rem;
+ }
+
+.points-widget header h2 {
+ display: inline-flex;
+ align-items: center;
+ gap: 0.35rem;
+ margin: 0;
+ font-size: 0.95rem;
+ }
+
+.points-widget .link {
+ background: none;
+ border: none;
+ color: var(--primary);
+ padding: 0;
+ font-size: 0.8rem;
+ }
+
+.pw-total {
+ display: flex;
+ align-items: baseline;
+ justify-content: space-between;
+ gap: 0.5rem;
+ margin: 0.35rem 0 0.6rem;
+ font-size: 0.82rem;
+ }
+
+.pw-total strong {
+ font-size: 1.15rem;
+ font-weight: 600;
+ font-variant-numeric: tabular-nums;
+ }
+
+.pw-list {
+ display: flex;
+ flex-direction: column;
+ gap: 0.4rem;
+ }
+
+.pw-row {
+ display: flex;
+ align-items: center;
+ gap: 0.45rem;
+ font-size: 0.84rem;
+ }
+
+.pw-name {
+ flex: 0 1 30%;
+ min-width: 0;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+ }
+
+.pw-bar {
+ flex: 1;
+ height: 6px;
+ border-radius: 999px;
+ background: var(--bg);
+ border: 1px solid var(--border);
+ overflow: hidden;
+ }
+
+.pw-fill {
+ display: block;
+ height: 100%;
+ border-radius: 999px;
+ }
+
+.pw-pts {
+ min-width: 1.6rem;
+ text-align: right;
+ font-weight: 600;
+ font-variant-numeric: tabular-nums;
+ }
+
+.pw-actions {
+ display: flex;
+ justify-content: flex-end;
+ margin-top: 0.55rem;
+ padding-top: 0.45rem;
+ border-top: 1px solid var(--border);
+ }
+
+.pw-actions .link {
+ background: none;
+ border: none;
+ color: var(--primary);
+ padding: 0;
+ font-size: 0.82rem;
  }
 </style>

@@ -51,6 +51,7 @@ def _migrate() -> None:
             "position": "INTEGER NOT NULL DEFAULT 0",
             "updated_at": "DATETIME",
             "private": "BOOLEAN NOT NULL DEFAULT 0",
+            "points_enabled": "BOOLEAN NOT NULL DEFAULT 0",
         },
         "photo": {"thumb": "VARCHAR"},
         "memberlocation": {"place": "VARCHAR NOT NULL DEFAULT ''"},
@@ -62,6 +63,7 @@ def _migrate() -> None:
             "status": "VARCHAR NOT NULL DEFAULT 'pending'",
         },
     }
+    fresh_cols: set[tuple[str, str]] = set()
     with engine.connect() as conn:
         for table, cols in added.items():
             present = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
@@ -70,6 +72,12 @@ def _migrate() -> None:
             for col, sqltype in cols.items():
                 if col not in present:
                     conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {col} {sqltype}")
+                    fresh_cols.add((table, col))
+        if ("tasklist", "points_enabled") in fresh_cols:
+            # Las listas de tareas existentes empiezan dando puntos; compras no.
+            conn.exec_driver_sql(
+                "UPDATE tasklist SET points_enabled = 1 WHERE kind = 'todo'"
+            )
         # listitem.status (kanban): pendientes / haciendo / hechos
         item_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(listitem)")}
         if item_cols:
@@ -83,6 +91,15 @@ def _migrate() -> None:
                 conn.exec_driver_sql("ALTER TABLE listitem ADD COLUMN deleted_at DATETIME")
             if "archived_at" not in item_cols:
                 conn.exec_driver_sql("ALTER TABLE listitem ADD COLUMN archived_at DATETIME")
+            # Fase 1 de puntos: valor de la tarea, lo abonado y quién la hizo.
+            for col, sqltype in {
+                "points": "INTEGER NOT NULL DEFAULT 0",
+                "awarded_points": "INTEGER NOT NULL DEFAULT 0",
+                "awarded_to": "INTEGER",
+                "done_by": "INTEGER",
+            }.items():
+                if col not in item_cols:
+                    conn.exec_driver_sql(f"ALTER TABLE listitem ADD COLUMN {col} {sqltype}")
             # los hechos de antes del tablero pasan a 'done'
             conn.exec_driver_sql(
                 "UPDATE listitem SET status = 'done' WHERE done = 1 AND status = 'todo'"

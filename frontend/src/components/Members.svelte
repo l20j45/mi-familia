@@ -4,8 +4,10 @@
  import { api, session, settings, updateSessionMember } from '../lib/api.svelte.js';
  import { prepareImage } from '../lib/image.js';
  import { tempId } from '../lib/optimistic.js';
+ import { on } from '../lib/realtime.js';
+ import { Award } from 'lucide-svelte';
 
- let { members, onadded, onremoved } = $props();
+ let { members, onadded, onremoved, goto = null } = $props();
 
  let name = $state('');
  let username = $state('');
@@ -32,6 +34,38 @@
   } finally {
   regBusy = false;
   }
+ }
+
+ // --- mis puntos (Fase 1) ---
+ let myPoints = $state(null);
+ let myPointsLoading = $state(true);
+
+ async function loadMyPoints() {
+ try {
+ myPoints = await api.get('/api/points/history');
+ } catch {
+ /* 401 se gestiona globalmente */
+ } finally {
+ myPointsLoading = false;
+ }
+ }
+
+ $effect(() => {
+ loadMyPoints();
+ const off = on('points.updated', loadMyPoints);
+ return off;
+ });
+
+ function fmtDelta(n) {
+ const v = Number(n ?? 0);
+ return `${v > 0 ? '+' : ''}${v}`;
+ }
+
+ function fmtPointDate(iso) {
+ if (!iso) return '';
+ const d = new Date(iso);
+ if (Number.isNaN(d.getTime())) return '';
+ return d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
  }
 
  // --- own profile ---
@@ -230,6 +264,39 @@
  {#if profileError}<p class="error" role="alert">{profileError}</p>{/if}
  <p class="hint">Tu foto y nombre aparecen en el menú, el chat y el muro.</p>
  </form>
+
+ <section class="card my-points" aria-label="Mis puntos">
+ <header class="mp-head">
+ <h3><Award size={17} strokeWidth={1.5} /> Mis puntos</h3>
+ <button type="button" class="link" onclick={() => goto?.('points')}>Ver detalle</button>
+ </header>
+ {#if myPointsLoading && !myPoints}
+ <p class="hint">Cargando puntos…</p>
+ {:else if myPoints}
+ <div class="mp-totals">
+ <div><small>Saldo</small><strong>{myPoints.balance ?? 0} pts</strong></div>
+ <div><small>Esta semana</small><strong>{myPoints.week ?? 0}</strong></div>
+ <div><small>Este mes</small><strong>{myPoints.month ?? 0}</strong></div>
+ </div>
+ {#if myPoints.entries?.length}
+ <ul class="mp-history">
+ {#each myPoints.entries.slice(0, 6) as entry (entry.id)}
+ <li>
+ <span class="mp-delta" class:plus={(entry.delta ?? 0) > 0} class:minus={(entry.delta ?? 0) < 0}>
+ {fmtDelta(entry.delta)}
+ </span>
+ <span class="mp-reason">{entry.reason || 'Movimiento'}</span>
+ <small>{fmtPointDate(entry.created_at)}</small>
+ </li>
+ {/each}
+ </ul>
+ {:else}
+ <p class="hint">Aún no tienes movimientos. Completa una tarea con puntos para empezar.</p>
+ {/if}
+ {:else}
+ <p class="hint">No se pudieron cargar tus puntos.</p>
+ {/if}
+ </section>
 
  <div class="grid">
  {#each members as m (m.id)}
@@ -591,4 +658,116 @@
  border-radius: 50%;
  flex-shrink: 0;
  }
+
+.my-points {
+ display: flex;
+ flex-direction: column;
+ gap: 0.6rem;
+}
+
+.mp-head {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 0.5rem;
+}
+
+.mp-head h3 {
+ display: inline-flex;
+ align-items: center;
+ gap: 0.4rem;
+ margin: 0;
+ font-size: 1rem;
+}
+
+.mp-head .link {
+ background: none;
+ border: none;
+ color: var(--primary);
+ padding: 0;
+ font-size: 0.82rem;
+}
+
+.mp-totals {
+ display: grid;
+ grid-template-columns: repeat(3, minmax(0, 1fr));
+ gap: 0.5rem;
+}
+
+.mp-totals div {
+ display: flex;
+ flex-direction: column;
+ gap: 0.1rem;
+ padding: 0.45rem 0.55rem;
+ border: 1px solid var(--border);
+ border-radius: 10px;
+}
+
+.mp-totals small {
+ color: var(--muted);
+ font-size: 0.72rem;
+}
+
+.mp-totals strong {
+ font-size: 1rem;
+ font-weight: 600;
+ font-variant-numeric: tabular-nums;
+}
+
+.mp-history {
+ list-style: none;
+ padding: 0;
+ margin: 0;
+ display: flex;
+ flex-direction: column;
+}
+
+.mp-history li {
+ display: flex;
+ align-items: center;
+ gap: 0.5rem;
+ padding: 0.4rem 0;
+ border-top: 1px solid var(--border);
+ font-size: 0.84rem;
+}
+
+.mp-history li:first-child {
+ border-top: none;
+}
+
+.mp-delta {
+ min-width: 2.6rem;
+ text-align: center;
+ padding: 0.1rem 0.35rem;
+ border-radius: 999px;
+ background: var(--surface-2);
+ color: var(--muted);
+ font-size: 0.75rem;
+ font-weight: 600;
+ font-variant-numeric: tabular-nums;
+}
+
+.mp-delta.plus {
+ background: var(--primary-soft);
+ color: var(--primary);
+}
+
+.mp-delta.minus {
+ background: rgb(180 35 24 / 0.12);
+ color: var(--danger);
+}
+
+.mp-reason {
+ flex: 1;
+ min-width: 0;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+}
+
+.mp-history small {
+ color: var(--muted);
+ font-size: 0.72rem;
+}
+
 </style>

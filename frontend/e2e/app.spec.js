@@ -278,3 +278,45 @@ test('salud: pendientes médicos (cita sin fecha y tema) y marcar resuelto', asy
   await page.getByRole('button', { name: 'Marcar como resuelto: Duda sobre análisis' }).click();
   await expect(page.locator('.resolved-card')).toContainText('Duda sobre análisis');
 });
+
+test('puntos: tarea con puntos, resumen e historial, y ajuste del admin', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  const created = await page.request.post('/api/lists', {
+    headers: auth,
+    data: { name: 'Tareas Puntos E2E', kind: 'todo' },
+  });
+  expect(created.ok()).toBeTruthy();
+
+  // Crear una tarea con 10 puntos desde la interfaz y completarla.
+  await page.goto('/#lists');
+  await page.reload();
+  await page.locator('.lists .tabs button', { hasText: 'Tareas' }).click();
+  await page.locator('.list-btn', { hasText: 'Tareas Puntos E2E' }).click();
+  await page.getByLabel('Añadir elemento…').fill('Regar E2E');
+  await page.locator('.points-pick .pts-chip', { hasText: /^10$/ }).click();
+  await page.locator('.add-item button[type="submit"]').click();
+  await expect(page.locator('.item', { hasText: 'Regar E2E' }).locator('.pts-badge')).toContainText('10 pts');
+  await page.locator('.item', { hasText: 'Regar E2E' }).locator('input[type="checkbox"]').check();
+  await expect(page.locator('.item.done', { hasText: 'Regar E2E' }).locator('.pts-badge')).toContainText('+10 pts');
+
+  // Resumen e historial en la vista Puntos.
+  await page.goto('/#points');
+  await expect(page.getByRole('heading', { name: 'Puntos por miembro' })).toBeVisible();
+  await expect(page.locator('.stat-card', { hasText: 'Mi saldo' })).toContainText('10 pts');
+  await expect(page.locator('.entry', { hasText: 'Regar E2E' })).toContainText('+10');
+
+  // Ajuste manual del admin con motivo obligatorio.
+  await page.getByRole('tab', { name: 'Administrar' }).click();
+  await page.getByLabel('Cantidad de puntos a ajustar').fill('-2');
+  await page.getByLabel('Motivo del ajuste').fill('Corrección E2E');
+  await page.getByRole('button', { name: 'Aplicar ajuste' }).click();
+  await expect(page.locator('.toast')).toContainText('Ajuste aplicado');
+  await page.getByRole('tab', { name: 'Resumen' }).click();
+  await expect(page.locator('.entry', { hasText: 'Corrección E2E' })).toContainText('-2');
+  await expect(page.locator('.stat-card', { hasText: 'Mi saldo' })).toContainText('8 pts');
+
+  // El muro refleja la tarea completada con sus puntos.
+  await page.goto('/#dashboard');
+  await expect(page.locator('.post', { hasText: 'completó «Regar E2E»' })).toContainText('+10 pts');
+});

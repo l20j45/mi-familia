@@ -22,6 +22,7 @@ from app.models import (
     MemberLocation,
     PantryItem,
     Photo,
+    PointEntry,
     Recipe,
     ScheduleEntry,
     TaskList,
@@ -92,6 +93,9 @@ def _activity_owner_id(key: str, session: SessionDep) -> int | None:
     if kind == "listitem":
         row = session.get(ListItem, value)
         return (row.created_by or row.member_id) if row else None
+    if kind == "pointentry":
+        row = session.get(PointEntry, value)
+        return row.member_id if row else None
     if kind == "recipe":
         row = session.get(Recipe, value)
         return row.created_by if row else None
@@ -310,14 +314,39 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
             **actor(it.created_by),
         })
         if it.done or it.status == "done":
-            done_by = it.member_id or it.created_by
+            done_by = it.member_id or it.done_by or it.created_by
             items.append({
                 **base,
                 "action": "done",
                 "id": f"listitem-done-{it.id}",
                 "member_id": done_by,
+                "points": int(it.awarded_points or 0),
+                "done_by": it.done_by,
+                "created_at": _iso(it.done_at or it.created_at),
                 **actor(done_by),
             })
+
+    # Ajustes manuales de puntos: quedan visibles en el muro.
+    for pe in session.exec(
+        select(PointEntry)
+        .where(PointEntry.kind == "adjustment")
+        .order_by(PointEntry.id.desc())
+        .limit(limit)
+    ).all():
+        target = members.get(pe.member_id)
+        actor_id = pe.created_by or pe.member_id
+        items.append({
+            "type": "points",
+            "id": f"pointentry-{pe.id}",
+            "member_id": actor_id,
+            "target_member_id": pe.member_id,
+            "target_name": full_name(target) if target else "?",
+            "target_color": target.color if target else "#64748b",
+            "delta": int(pe.delta or 0),
+            "reason": pe.reason or "",
+            "created_at": _iso(pe.created_at),
+            **actor(actor_id),
+        })
 
     for r in session.exec(select(Recipe).order_by(Recipe.id.desc()).limit(limit)).all():
         items.append({

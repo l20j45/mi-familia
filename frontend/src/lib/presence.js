@@ -6,6 +6,7 @@ import { api, session } from './api.svelte.js';
 const AREA_BY_VIEW = {
   chat: 'chat',
   lists: 'lists',
+  points: 'points',
   budget: 'budget',
   calendar: 'calendar',
   gallery: 'gallery',

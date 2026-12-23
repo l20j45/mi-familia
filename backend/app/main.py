@@ -14,7 +14,7 @@ from app.deps import ws_current_member
 from app.routers import (
     activity, admin, app_update, auth, budget, calendar, chat, contacts, debts, documents,
     events, finance, gallery, games, home, lists, maintenance, medical, pantry, plan, papra,
-    schedule, map as map_router, reminders,
+    points, schedule, map as map_router, reminders,
     push, recipes, search, settings, transcribe,
 )
 from app.medical_calendar import sync_all_medical_events
@@ -71,6 +71,7 @@ async def revalidate_media(request, call_next):
 app.include_router(auth.router)
 app.include_router(events.router)
 app.include_router(lists.router)
+app.include_router(points.router)
 app.include_router(recipes.router)
 app.include_router(plan.router)
 app.include_router(chat.router)
