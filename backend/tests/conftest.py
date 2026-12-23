@@ -24,6 +24,9 @@ from app.main import app
 def clean_db():
     SQLModel.metadata.drop_all(database.engine)
     SQLModel.metadata.create_all(database.engine)
+    from app.routers import auth as auth_router
+
+    auth_router._login_attempts.clear()
     yield
 
 

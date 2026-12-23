@@ -589,3 +589,138 @@ test('perfil y ajustes: contraseña en el perfil y alta de miembro en Ajustes', 
   await page.goto('/#family');
   await expect(page.locator('.member', { hasText: 'Marta E2E' })).toBeVisible();
 });
+
+test('widgets: mostrar todo y ocultar todo con estado recordado', async ({ page }) => {
+  await login(page);
+  await page.getByRole('button', { name: 'Widgets', exact: true }).click();
+  const cfg = page.locator('.cfg');
+  await expect(cfg).toBeVisible();
+  const widgets = page.locator('.side > .card:not(.cfg)');
+  const initial = await widgets.count();
+  expect(initial).toBeGreaterThan(1);
+
+  await cfg.getByRole('button', { name: 'Ocultar todo' }).click();
+  await expect(widgets).toHaveCount(0);
+  await expect(cfg.getByRole('button', { name: 'Mostrar todo' })).toBeEnabled();
+
+  await page.reload();
+  await expect(page.locator('.side > .card:not(.cfg)')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Widgets', exact: true }).click();
+  await page.locator('.cfg').getByRole('button', { name: 'Mostrar todo' }).click();
+  await expect(page.locator('.side > .card:not(.cfg)')).toHaveCount(initial);
+});
+
+test('perfil: cambiar usuario y cerrar las demás sesiones', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  const second = await page.request.post('/api/auth/token', {
+    headers: { 'X-Device-Name': 'Tablet E2E' },
+    form: { username: 'admin', password: 'pw123456' },
+  });
+  expect(second.ok()).toBeTruthy();
+  const secondToken = (await second.json()).access_token;
+
+  await page.goto('/#family');
+  const profile = page.locator('.profile');
+  await profile.getByLabel('Usuario').fill('admin_e2e');
+  await profile.getByRole('button', { name: 'Guardar' }).click();
+  await expect(profile.locator('.ok')).toContainText('Perfil guardado');
+  const me = await page.request.get('/api/auth/me', { headers: auth });
+  expect((await me.json()).username).toBe('admin_e2e');
+  await profile.getByLabel('Usuario').fill('admin');
+  await profile.getByRole('button', { name: 'Guardar' }).click();
+  await expect(profile.locator('.ok')).toContainText('Perfil guardado');
+
+  const sessions = page.locator('.sessions-card');
+  await expect(sessions).toContainText('Tablet E2E');
+  await sessions.getByRole('button', { name: 'Cerrar las demás' }).click();
+  await expect(sessions.locator('.session-row')).toHaveCount(1);
+  await expect(sessions).toContainText('Este dispositivo');
+  const revoked = await page.request.get('/api/auth/me', {
+    headers: { Authorization: `Bearer ${secondToken}` },
+  });
+  expect(revoked.status()).toBe(401);
+});
+
+test('móvil: wake lock del kiosco, animaciones de modal y reduced motion', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__wake = { requests: 0, releases: 0 };
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: {
+        request: async () => {
+          window.__wake.requests += 1;
+          const lock = {
+            released: false,
+            release: async () => {
+              if (lock.released) return;
+              lock.released = true;
+              window.__wake.releases += 1;
+            },
+            addEventListener: () => {},
+          };
+          return lock;
+        },
+      },
+    });
+  });
+  await login(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#kiosk');
+  await expect(page.locator('.kiosk')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__wake.requests)).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Salir del modo kiosco' }).click();
+  await expect(page.locator('.kiosk')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.__wake.releases)).toBeGreaterThan(0);
+
+  await page.goto('/#pantry');
+  await page.getByRole('button', { name: 'Importar CSV' }).click();
+  const modal = page.locator('.import-modal');
+  await expect(modal).toBeVisible();
+  const anim = await page.evaluate(() => ({
+    overlay: getComputedStyle(document.querySelector('.overlay')).animationName,
+    panel: getComputedStyle(document.querySelector('.overlay > *')).animationName,
+  }));
+  expect(anim.overlay).toBe('fw-fade-in');
+  expect(anim.panel).toBe('fw-modal-in');
+  await modal.locator('.import-foot button').click();
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.getByRole('button', { name: 'Importar CSV' }).click();
+  await expect(modal).toBeVisible();
+  const duration = await page.evaluate(
+    () => getComputedStyle(document.querySelector('.overlay > *')).animationDuration
+  );
+  const seconds = duration.endsWith('ms')
+    ? parseFloat(duration) / 1000
+    : parseFloat(duration);
+  expect(seconds).toBeLessThan(0.001);
+  await modal.locator('.import-foot button').click();
+});
+
+test('móvil: Share Target abre el contacto compartido una sola vez', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const cache = await caches.open('share-inbox');
+    await cache.put(
+      '/share-inbox.json',
+      new Response(
+        JSON.stringify({ title: 'Contacto E2E', text: 'Ana 600123456', url: '', vcard: '' }),
+        { headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+  });
+  await login(page);
+  const contactModal = page.locator('.modal', { hasText: 'Nuevo contacto' });
+  await expect(contactModal).toBeVisible();
+  await expect(contactModal.locator('input[aria-label="Nombre"]')).toHaveValue('Contacto E2E');
+  await expect(contactModal.locator('input[aria-label="Teléfono"]')).toHaveValue('600123456');
+  await contactModal.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(contactModal).toHaveCount(0);
+
+  await page.locator('.rail').getByRole('button', { name: 'Listas', exact: true }).click();
+  await expect(page.locator('.lists')).toBeVisible();
+  await page.locator('.rail').getByRole('button', { name: 'Contactos', exact: true }).click();
+  await expect(page.locator('.contacts')).toBeVisible();
+  await expect(page.locator('.modal', { hasText: 'Nuevo contacto' })).toHaveCount(0);
+});

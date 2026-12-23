@@ -741,6 +741,16 @@
  const widgetIds = $derived(widgetOrder ?? WIDGETS.map((w) => w.id));
  const activeWidgets = $derived(widgetIds.filter((id) => !widgetHidden.includes(id)));
 
+ function showAllWidgets() {
+ widgetHidden = [];
+ persistWidgets();
+ }
+
+ function hideAllWidgets() {
+ widgetHidden = [...widgetIds];
+ persistWidgets();
+ }
+
  // ---------- datos de widgets nuevos ----------
  let appointmentsUpcoming = $state([]);
  let menuToday = $state([]);
@@ -1128,6 +1138,26 @@
 
  {#if widgetCfgOpen}
  <section class="card cfg">
+ <div class="cfg-actions">
+ <button
+ type="button"
+ class="ghost"
+ onclick={showAllWidgets}
+ disabled={!widgetHidden.length}
+ title="Mostrar todos los widgets"
+ >
+ Mostrar todo
+ </button>
+ <button
+ type="button"
+ class="ghost"
+ onclick={hideAllWidgets}
+ disabled={!activeWidgets.length}
+ title="Ocultar todos los widgets"
+ >
+ Ocultar todo
+ </button>
+ </div>
  {#each widgetIds as id, i (id)}
  <div class="cfg-row" class:off={widgetHidden.includes(id)}>
  <label>
@@ -1888,6 +1918,24 @@
  gap: 0.15rem;
  font-size: 0.9rem;
  }
+
+.cfg-actions {
+ display: flex;
+ gap: 0.35rem;
+ padding-bottom: 0.4rem;
+ margin-bottom: 0.15rem;
+ border-bottom: 1px solid var(--border);
+}
+
+.cfg-actions button {
+ flex: 1;
+ font-size: 0.78rem;
+ padding: 0.28rem 0.45rem;
+}
+
+.cfg-actions button:disabled {
+ opacity: 0.45;
+}
 
 .cfg-row {
  display: flex;

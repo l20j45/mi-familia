@@ -1,15 +1,23 @@
 from typing import Annotated
+import re
+import secrets
 import time
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel
 from sqlmodel import select
 
-from app.deps import CurrentMember, SessionDep
+from app.deps import CurrentJti, CurrentMember, SessionDep
 from app.media import media_url
-from app.models import Member, full_name
-from app.security import create_token, hash_password, verify_password
+from app.models import AuthSession, Member, full_name, utcnow
+from app.security import (
+    TOKEN_EXPIRE_MINUTES,
+    create_token,
+    hash_password,
+    verify_password,
+)
 from app.ws import manager
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -45,6 +53,7 @@ class MemberPatch(BaseModel):
 class ProfilePatch(BaseModel):
     name: str | None = None
     last_name: str | None = None
+    username: str | None = None
 
 
 class TokenResponse(BaseModel):
@@ -103,6 +112,124 @@ def _validate_password(password: str) -> None:
         )
 
 
+USERNAME_RE = re.compile(r"^[a-z0-9._-]{3,30}$")
+
+
+def _validate_username(raw: str) -> str:
+    username = (raw or "").lower().strip()
+    if not USERNAME_RE.fullmatch(username):
+        raise HTTPException(
+            status_code=422,
+            detail="El usuario debe tener entre 3 y 30 caracteres (letras, números, punto, guion o guion bajo)",
+        )
+    return username
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _iso(value: datetime | None) -> str:
+    aware = _aware(value)
+    return aware.isoformat() if aware else ""
+
+
+def _device_label(request: Request) -> str:
+    explicit = (request.headers.get("x-device-name") or "").strip()
+    if explicit:
+        return explicit[:80]
+    ua = (request.headers.get("user-agent") or "")[:300]
+    low = ua.lower()
+    if "android" in low:
+        system = "Android"
+    elif "iphone" in low or "ipod" in low:
+        system = "iPhone"
+    elif "ipad" in low:
+        system = "iPad"
+    elif "macintosh" in low or "mac os x" in low:
+        system = "macOS"
+    elif "windows" in low:
+        system = "Windows"
+    elif "linux" in low:
+        system = "Linux"
+    else:
+        system = "Dispositivo"
+    if "edg/" in low:
+        browser = "Edge"
+    elif "firefox/" in low:
+        browser = "Firefox"
+    elif "chrome/" in low:
+        browser = "Chrome"
+    elif "safari/" in low:
+        browser = "Safari"
+    else:
+        browser = "App"
+    return f"{browser} / {system}"
+
+
+def _start_session(session, member: Member, request: Request) -> str:
+    jti = secrets.token_urlsafe(24)
+    now = utcnow()
+    row = AuthSession(
+        member_id=member.id,
+        jti=jti,
+        device=_device_label(request),
+        user_agent=(request.headers.get("user-agent") or "")[:300],
+        created_at=now,
+        last_seen_at=now,
+        expires_at=now + timedelta(minutes=TOKEN_EXPIRE_MINUTES),
+    )
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return create_token(member.id, jti=jti)
+
+
+def _active_sessions(session, member_id: int) -> list[AuthSession]:
+    now = datetime.now(timezone.utc)
+    rows = session.exec(
+        select(AuthSession).where(AuthSession.member_id == member_id)
+    ).all()
+    return [
+        row
+        for row in rows
+        if row.revoked_at is None
+        and row.expires_at is not None
+        and _aware(row.expires_at) > now
+    ]
+
+
+def _session_public(row: AuthSession, current_jti: str | None) -> dict:
+    return {
+        "id": row.id,
+        "device": row.device or "Dispositivo",
+        "created_at": _iso(row.created_at),
+        "last_seen_at": _iso(row.last_seen_at or row.created_at),
+        "expires_at": _iso(row.expires_at),
+        "current": bool(current_jti and row.jti == current_jti),
+    }
+
+
+def _revoke_sessions(
+    session, member_id: int, keep_jti: str | None = None, only_jti: str | None = None
+) -> int:
+    now = utcnow()
+    closed = 0
+    for row in _active_sessions(session, member_id):
+        if only_jti is not None and row.jti != only_jti:
+            continue
+        if keep_jti is not None and row.jti == keep_jti:
+            continue
+        row.revoked_at = now
+        session.add(row)
+        closed += 1
+    if closed:
+        session.commit()
+    return closed
+
+
 def to_public(member: Member) -> MemberPublic:
     birthday = getattr(member, "birthday", None)
     avatar = getattr(member, "avatar", "") or ""
@@ -119,15 +246,16 @@ def to_public(member: Member) -> MemberPublic:
 
 
 @router.post("/register", response_model=TokenResponse)
-def register(body: RegisterInput, session: SessionDep) -> TokenResponse:
+def register(body: RegisterInput, request: Request, session: SessionDep) -> TokenResponse:
     """Without members: creates the admin account (family bootstrap). Otherwise
     self-registration only if the admin enabled it in settings (regular member)."""
     _validate_password(body.password)
+    username = _validate_username(body.username)
     existing = session.exec(select(Member)).first()
     if existing is None:
         member = Member(
             name=body.name,
-            username=body.username.lower().strip(),
+            username=username,
             password_hash=hash_password(body.password),
             color=PALETTE[0],
             is_admin=True,
@@ -140,7 +268,6 @@ def register(body: RegisterInput, session: SessionDep) -> TokenResponse:
                 status_code=403,
                 detail="El registro está cerrado. El administrador puede abrirlo en Familia → Inscripciones.",
             )
-        username = body.username.lower().strip()
         if session.exec(select(Member).where(Member.username == username)).first():
             raise HTTPException(status_code=409, detail="Ese nombre de usuario ya existe")
         count = len(session.exec(select(Member)).all())
@@ -154,9 +281,8 @@ def register(body: RegisterInput, session: SessionDep) -> TokenResponse:
     session.add(member)
     session.commit()
     session.refresh(member)
-    return TokenResponse(
-        access_token=create_token(member.id), token_type="bearer", member=to_public(member)
-    )
+    token = _start_session(session, member, request)
+    return TokenResponse(access_token=token, token_type="bearer", member=to_public(member))
 
 
 @router.post("/token", response_model=TokenResponse)
@@ -174,9 +300,8 @@ def login(
         _register_failure(key)
         raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos")
     _login_attempts.pop(key, None)
-    return TokenResponse(
-        access_token=create_token(member.id), token_type="bearer", member=to_public(member)
-    )
+    token = _start_session(session, member, request)
+    return TokenResponse(access_token=token, token_type="bearer", member=to_public(member))
 
 
 @router.get("/me", response_model=MemberPublic)
@@ -186,9 +311,9 @@ def me(member: CurrentMember) -> MemberPublic:
 
 @router.post("/password")
 def change_password(
-    body: PasswordChange, session: SessionDep, member: CurrentMember
+    body: PasswordChange, session: SessionDep, member: CurrentMember, current_jti: CurrentJti
 ) -> dict:
-    """Cada miembro cambia su propia contraseña."""
+    """Cada miembro cambia su propia contraseña y se cierran las demás sesiones."""
     if not verify_password(body.current_password, member.password_hash):
         raise HTTPException(status_code=403, detail="La contraseña actual no es correcta")
     _validate_password(body.new_password)
@@ -197,7 +322,8 @@ def change_password(
     member.password_hash = hash_password(body.new_password)
     session.add(member)
     session.commit()
-    return {"ok": True}
+    closed = _revoke_sessions(session, member.id, keep_jti=current_jti)
+    return {"ok": True, "closed_sessions": closed}
 
 
 @router.post("/members/{member_id}/password")
@@ -216,6 +342,7 @@ def reset_member_password(
     target.password_hash = hash_password(body.new_password)
     session.add(target)
     session.commit()
+    _revoke_sessions(session, target.id)
     return {"ok": True}
 
 
@@ -223,11 +350,20 @@ def reset_member_password(
 async def update_profile(
     body: ProfilePatch, session: SessionDep, member: CurrentMember
 ) -> MemberPublic:
-    """Every member edits their own name / last name."""
+    """Cada miembro edita su nombre, apellidos y nombre de usuario."""
     if body.name is not None and body.name.strip():
         member.name = body.name.strip()
     if body.last_name is not None:
         member.last_name = body.last_name.strip()
+    if body.username is not None:
+        username = _validate_username(body.username)
+        if username != member.username:
+            taken = session.exec(
+                select(Member).where(Member.username == username, Member.id != member.id)
+            ).first()
+            if taken is not None:
+                raise HTTPException(status_code=409, detail="Ese nombre de usuario ya existe")
+            member.username = username
     session.add(member)
     session.commit()
     session.refresh(member)
@@ -310,6 +446,50 @@ async def delete_profile_photo(session: SessionDep, member: CurrentMember) -> Me
     return to_public(member)
 
 
+@router.get("/sessions")
+def list_sessions(
+    session: SessionDep, member: CurrentMember, current_jti: CurrentJti
+) -> list[dict]:
+    rows = _active_sessions(session, member.id)
+    rows.sort(
+        key=lambda r: (
+            r.jti != current_jti,
+            -_aware(r.last_seen_at or r.created_at).timestamp(),
+        )
+    )
+    return [_session_public(row, current_jti) for row in rows]
+
+
+@router.delete("/sessions/{session_id}")
+def revoke_session(
+    session_id: int, session: SessionDep, member: CurrentMember
+) -> dict:
+    row = session.get(AuthSession, session_id)
+    if row is None or row.member_id != member.id:
+        raise HTTPException(status_code=404, detail="Sesión no encontrada")
+    if row.revoked_at is None:
+        row.revoked_at = utcnow()
+        session.add(row)
+        session.commit()
+    return {"ok": True}
+
+
+@router.post("/sessions/close-others")
+def close_other_sessions(
+    session: SessionDep, member: CurrentMember, current_jti: CurrentJti
+) -> dict:
+    closed = _revoke_sessions(session, member.id, keep_jti=current_jti)
+    return {"closed": closed}
+
+
+@router.post("/logout")
+def logout(
+    session: SessionDep, member: CurrentMember, current_jti: CurrentJti
+) -> dict:
+    _revoke_sessions(session, member.id, only_jti=current_jti)
+    return {"ok": True}
+
+
 @router.post("/members", response_model=MemberPublic)
 async def create_member(
     body: NewMemberInput, session: SessionDep, admin: CurrentMember
@@ -318,7 +498,7 @@ async def create_member(
     if not admin.is_admin:
         raise HTTPException(status_code=403, detail="Solo el administrador puede añadir miembros")
     _validate_password(body.password)
-    username = body.username.lower().strip()
+    username = _validate_username(body.username)
     if session.exec(select(Member).where(Member.username == username)).first():
         raise HTTPException(status_code=409, detail="Ese nombre de usuario ya existe")
     count = len(session.exec(select(Member)).all())
@@ -387,6 +567,11 @@ async def delete_member(
     from app.models import (
         Event, ListItem, ListItemNote, MealEntry, Message, Photo, TaskList,
     )
+
+    for row in session.exec(
+        select(AuthSession).where(AuthSession.member_id == member_id)
+    ).all():
+        session.delete(row)
 
     for ev in session.exec(select(Event).where(Event.member_id == member_id)).all():
         ev.member_id = None

@@ -26,6 +26,20 @@ def full_name(member: "Member") -> str:
     # last_name puede ser None en miembros antiguos: no debe imprimirse "None"
     return f"{member.name or ''} {member.last_name or ''}".strip()
 
+class AuthSession(SQLModel, table=True):
+    """Sesión iniciada (JWT con jti) para listar y cerrar dispositivos."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    member_id: int = Field(foreign_key="member.id", index=True)
+    jti: str = Field(unique=True, index=True)
+    device: str = ""
+    user_agent: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+    last_seen_at: datetime = Field(default_factory=utcnow)
+    expires_at: datetime
+    revoked_at: Optional[datetime] = None
+
+
 class PushSubscription(SQLModel, table=True):
     """Web Push subscription per browser/device."""
 

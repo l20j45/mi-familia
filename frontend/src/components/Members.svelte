@@ -5,6 +5,7 @@
  import { prepareImage } from '../lib/image.js';
  import { on } from '../lib/realtime.js';
  import { Award } from 'lucide-svelte';
+ import { onMount } from 'svelte';
 
  let { members, onadded, onremoved, goto = null } = $props();
 
@@ -66,22 +67,104 @@
  // --- own profile ---
  let myName = $state(session.member.name);
  let myLastName = $state(session.member.last_name ?? '');
+ let myUsername = $state(session.member.username ?? '');
  let profileBusy = $state(false);
  let profileMsg = $state('');
  let profileError = $state('');
  let photoInput = $state(null);
 
+ // --- sesiones activas ---
+ let sessions = $state([]);
+ let sessionsLoading = $state(true);
+ let sessionsBusy = $state(false);
+ let sessionsError = $state('');
+ let sessionsMsg = $state('');
+
+ async function loadSessions() {
+ sessionsLoading = true;
+ sessionsError = '';
+ try {
+ sessions = await api.get('/api/auth/sessions');
+ } catch (err) {
+ sessionsError = `No se lograron cargar las sesiones: ${err?.message ?? err}`;
+ } finally {
+ sessionsLoading = false;
+ }
+ }
+
+ onMount(() => {
+ loadSessions();
+ });
+
+ async function revokeSession(row) {
+ if (sessionsBusy) return;
+ sessionsBusy = true;
+ sessionsError = '';
+ sessionsMsg = '';
+ const before = sessions;
+ sessions = sessions.filter((s) => s.id !== row.id);
+ try {
+ await api.del(`/api/auth/sessions/${row.id}`);
+ sessionsMsg = `Sesión de ${row.device} cerrada.`;
+ } catch (err) {
+ sessions = before;
+ sessionsError = `No se logró cerrar la sesión: ${err?.message ?? err}`;
+ } finally {
+ sessionsBusy = false;
+ }
+ }
+
+ async function closeOtherSessions() {
+ if (sessionsBusy) return;
+ const others = sessions.filter((s) => !s.current);
+ if (!others.length) return;
+ sessionsBusy = true;
+ sessionsError = '';
+ sessionsMsg = '';
+ const before = sessions;
+ sessions = sessions.filter((s) => s.current);
+ try {
+ const res = await api.post('/api/auth/sessions/close-others', {});
+ sessionsMsg = res.closed
+ ? `${res.closed} ${res.closed === 1 ? 'sesión cerrada' : 'sesiones cerradas'}.`
+ : 'No había otras sesiones.';
+ } catch (err) {
+ sessions = before;
+ sessionsError = `No se lograron cerrar las sesiones: ${err?.message ?? err}`;
+ } finally {
+ sessionsBusy = false;
+ }
+ }
+
+ function fmtSessionDate(iso) {
+ if (!iso) return '';
+ const d = new Date(iso);
+ if (Number.isNaN(d.getTime())) return '';
+ return d.toLocaleString('es-ES', {
+ day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+ });
+ }
+
  async function saveProfile(e) {
  e.preventDefault();
  profileMsg = '';
  profileBusy = true;
- const before = { name: session.member.name, last_name: session.member.last_name };
- const next = { name: myName.trim(), last_name: myLastName.trim() };
+ const before = {
+ name: session.member.name,
+ last_name: session.member.last_name,
+ username: session.member.username,
+ };
+ const next = {
+ name: myName.trim(),
+ last_name: myLastName.trim(),
+ username: myUsername.trim().toLowerCase(),
+ };
  // Optimista: el menú y el chat ya muestran el nombre nuevo
  updateSessionMember({ ...session.member, ...next });
  try {
  const updated = await api.patch('/api/auth/profile', next);
  updateSessionMember(updated);
+ myUsername = updated.username ?? next.username;
  profileMsg = 'Perfil guardado';
  setTimeout(() => (profileMsg = ''), 2500);
  } catch (err) {
@@ -209,6 +292,17 @@
  Apellidos
  <input type="text" bind:value={myLastName} placeholder="Opcional" aria-label="Opcional" />
  </label>
+ <label>
+ Usuario
+ <input
+ type="text"
+ bind:value={myUsername}
+ required
+ autocomplete="username"
+ autocapitalize="none"
+ spellcheck="false"
+ />
+ </label>
  </div>
  <div class="profile-actions">
  <input type="file" accept="image/*" hidden bind:this={photoInput} onchange={uploadPhoto} />
@@ -221,7 +315,7 @@
  </div>
  {#if profileMsg}<p class="ok" role="status">{profileMsg}</p>{/if}
  {#if profileError}<p class="error" role="alert">{profileError}</p>{/if}
- <p class="hint">Tu foto y nombre aparecen en el menú, el chat y el muro.</p>
+ <p class="hint">Tu foto y nombre aparecen en el menú, el chat y el muro. Con el usuario y tu contraseña entras en la app.</p>
  </form>
 
  <form class="card password-card" onsubmit={changePassword}>
@@ -244,6 +338,62 @@
  </div>
  </form>
  </div>
+
+ <section class="card sessions-card" aria-label="Sesiones activas">
+ <header class="sessions-head">
+ <h3><Icon name="globe" size={17} /> Sesiones activas</h3>
+ <div class="sessions-actions">
+ {#if sessions.some((s) => !s.current)}
+ <button type="button" class="ghost" onclick={closeOtherSessions} disabled={sessionsBusy}>
+ Cerrar las demás
+ </button>
+ {/if}
+ <button type="button" class="ghost" onclick={loadSessions} disabled={sessionsLoading || sessionsBusy}>
+ {sessionsLoading ? 'Actualizando…' : 'Actualizar'}
+ </button>
+ </div>
+ </header>
+ <p class="hint">
+ Dispositivos donde tu cuenta tiene una sesión abierta. Si ves alguno que no reconoces, ciérralo.
+ </p>
+ {#if sessionsError}<p class="error" role="alert">{sessionsError}</p>{/if}
+ {#if sessionsMsg}<p class="ok" role="status">{sessionsMsg}</p>{/if}
+ {#if sessionsLoading && !sessions.length}
+ <p class="hint">Cargando sesiones…</p>
+ {:else if !sessions.length}
+ <p class="hint">No hay sesiones registradas.</p>
+ {:else}
+ <ul class="sessions-list">
+ {#each sessions as s (s.id)}
+ <li class="session-row" class:current={s.current}>
+ <span class="session-icon" aria-hidden="true">
+ <Icon name={s.current ? 'monitor' : 'globe'} size={16} />
+ </span>
+ <div class="session-info">
+ <strong>
+ {s.device}
+ {#if s.current}<span class="session-badge">Este dispositivo</span>{/if}
+ </strong>
+ <small>
+ Inició {fmtSessionDate(s.created_at)}{#if !s.current} · última actividad {fmtSessionDate(s.last_seen_at)}{/if}
+ </small>
+ </div>
+ {#if !s.current}
+ <button
+ type="button"
+ class="ghost danger"
+ onclick={() => revokeSession(s)}
+ disabled={sessionsBusy}
+ title={`Cerrar sesión de ${s.device}`}
+ >
+ Cerrar
+ </button>
+ {/if}
+ </li>
+ {/each}
+ </ul>
+ {/if}
+ </section>
 
  <section class="card my-points" aria-label="Mis puntos">
  <header class="mp-head">
@@ -580,6 +730,115 @@
  border-radius: 50%;
  flex-shrink: 0;
  }
+
+.sessions-card {
+ display: flex;
+ flex-direction: column;
+ gap: 0.55rem;
+}
+
+.sessions-head {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ gap: 0.5rem;
+ flex-wrap: wrap;
+}
+
+.sessions-head h3 {
+ display: inline-flex;
+ align-items: center;
+ gap: 0.4rem;
+ margin: 0;
+ font-size: 0.95rem;
+ font-weight: 600;
+}
+
+.sessions-actions {
+ display: inline-flex;
+ align-items: center;
+ gap: 0.35rem;
+ flex-wrap: wrap;
+}
+
+.sessions-actions button {
+ font-size: 0.8rem;
+ padding: 0.3rem 0.6rem;
+}
+
+.sessions-list {
+ list-style: none;
+ margin: 0.15rem 0 0;
+ padding: 0;
+ display: flex;
+ flex-direction: column;
+}
+
+.session-row {
+ display: flex;
+ align-items: center;
+ gap: 0.65rem;
+ padding: 0.55rem 0;
+ border-top: 1px solid var(--border);
+ min-width: 0;
+}
+
+.session-row:first-child {
+ border-top: none;
+}
+
+.session-icon {
+ display: inline-grid;
+ place-items: center;
+ width: 30px;
+ height: 30px;
+ border-radius: 8px;
+ background: var(--surface-2);
+ color: var(--muted);
+ flex-shrink: 0;
+}
+
+.session-row.current .session-icon {
+ background: var(--primary-soft);
+ color: var(--primary);
+}
+
+.session-info {
+ display: flex;
+ flex-direction: column;
+ gap: 0.1rem;
+ flex: 1;
+ min-width: 0;
+}
+
+.session-info strong {
+ display: flex;
+ align-items: center;
+ gap: 0.45rem;
+ flex-wrap: wrap;
+ font-size: 0.88rem;
+ font-weight: 600;
+}
+
+.session-info small {
+ color: var(--muted);
+ font-size: 0.76rem;
+}
+
+.session-badge {
+ padding: 0.05rem 0.45rem;
+ border-radius: 999px;
+ background: var(--primary-soft);
+ color: var(--primary);
+ font-size: 0.68rem;
+ font-weight: 600;
+}
+
+.session-row button {
+ font-size: 0.8rem;
+ padding: 0.3rem 0.55rem;
+ flex-shrink: 0;
+}
 
 .my-points {
  display: flex;

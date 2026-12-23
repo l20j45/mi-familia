@@ -39,7 +39,7 @@ from app.models import (
     utcnow,
 )
 from app.routers import papra as papra_proxy
-from app.security import decode_token
+from app.security import validate_token
 from app.routers import push as push_utils
 from app.ws import manager
 
@@ -619,8 +619,7 @@ async def upload_appointment_photo(
 @router.get("/photos/{filename}")
 def get_appointment_photo(filename: str, session: SessionDep, token: str = Query(...)):
     """Foto de cita. Va con ?token= porque un <img> no envía cabeceras."""
-    member_id = decode_token(token)
-    member = session.get(Member, member_id) if member_id else None
+    member = validate_token(session, token, touch=False)
     if member is None:
         raise HTTPException(status_code=401, detail="Sesión inválida o expirada")
     photo = session.exec(
@@ -1021,8 +1020,7 @@ async def upload_diet_file(
 @router.get("/diet-files/{filename}")
 def get_diet_file(filename: str, session: SessionDep, token: str = Query(...)):
     """Archivo de dieta; va con ?token= porque un enlace o <img> no envía cabeceras."""
-    member_id = decode_token(token)
-    member = session.get(Member, member_id) if member_id else None
+    member = validate_token(session, token, touch=False)
     if member is None:
         raise HTTPException(status_code=401, detail="Sesión inválida o expirada")
     rec = session.exec(
@@ -1314,8 +1312,7 @@ async def upload_followup_photo(
 @router.get("/followup-photos/{filename}")
 def get_followup_photo(filename: str, session: SessionDep, token: str = Query(...)):
     """Foto de seguimiento; va con ?token= porque un <img> no envía cabeceras."""
-    member_id = decode_token(token)
-    member = session.get(Member, member_id) if member_id else None
+    member = validate_token(session, token, touch=False)
     if member is None:
         raise HTTPException(status_code=401, detail="Sesión inválida o expirada")
     photo = session.exec(

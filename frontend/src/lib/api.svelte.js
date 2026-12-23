@@ -2,7 +2,7 @@
 
 import { enqueue } from "./outbox.svelte.js";
 import { tempId } from "./optimistic.js";
-import { apiUrl, rewriteUrls } from "./server.js";
+import { apiUrl, rewriteUrls, isNativeApp, isDesktopApp } from "./server.js";
 
 const TOKEN_KEY = "fw_token";
 const MEMBER_KEY = "fw_member";
@@ -215,7 +215,10 @@ export const api = {
     const form = new URLSearchParams({ username, password });
     const res = await fetch(apiUrl("/api/auth/token"), {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Device-Name": deviceLabel(),
+      },
       body: form,
     });
     if (!res.ok) {
@@ -226,4 +229,49 @@ export const api = {
     saveSession(data.access_token, data.member);
     return data.member;
   },
+
+  // Cierra la sesión actual en el servidor (si hay red) y borra la local.
+  async logout() {
+    try {
+      if (session.token) {
+        await fetch(apiUrl("/api/auth/logout"), {
+          method: "POST",
+          headers: { Authorization: `Bearer ${session.token}` },
+        });
+      }
+    } catch {
+      /* sin conexión: se cierra igualmente en este dispositivo */
+    }
+    clearSession();
+  },
 };
+
+// Etiqueta legible del dispositivo para la lista de sesiones (solo ASCII).
+function deviceLabel() {
+  if (isNativeApp()) return "App Android";
+  if (isDesktopApp()) return "App de escritorio";
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const browser = /Edg\//.test(ua)
+    ? 'Edge'
+    : /Firefox\//.test(ua)
+      ? 'Firefox'
+      : /Chrome\//.test(ua)
+        ? 'Chrome'
+        : /Safari\//.test(ua)
+          ? 'Safari'
+          : 'Navegador';
+  const system = /Android/i.test(ua)
+    ? 'Android'
+    : /iPhone|iPod/i.test(ua)
+      ? 'iPhone'
+      : /iPad/i.test(ua)
+        ? 'iPad'
+        : /Mac/i.test(ua)
+          ? 'macOS'
+          : /Windows/i.test(ua)
+            ? 'Windows'
+            : /Linux/i.test(ua)
+              ? 'Linux'
+              : '';
+  return [browser, system].filter(Boolean).join(' / ') || 'Este dispositivo';
+}

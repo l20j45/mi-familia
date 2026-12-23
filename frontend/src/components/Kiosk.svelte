@@ -341,22 +341,32 @@
 
   // Mantener la pantalla encendida mientras está el modo kiosco.
   let wakeLock = null;
+  let wakePending = false;
   async function requestWakeLock() {
+    if (wakePending || (wakeLock && !wakeLock.released)) return;
+    if (typeof document === 'undefined' || document.visibilityState !== 'visible') return;
+    if (typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
+    wakePending = true;
     try {
-      if (typeof navigator !== 'undefined' && 'wakeLock' in navigator) {
-        wakeLock = await navigator.wakeLock.request('screen');
-      }
+      const lock = await navigator.wakeLock.request('screen');
+      wakeLock = lock;
+      lock?.addEventListener?.('release', () => {
+        if (wakeLock === lock) wakeLock = null;
+      });
     } catch {
       wakeLock = null;
+    } finally {
+      wakePending = false;
     }
   }
   function releaseWakeLock() {
+    const lock = wakeLock;
+    wakeLock = null;
     try {
-      wakeLock?.release?.();
+      lock?.release?.();
     } catch {
       /* ya liberado */
     }
-    wakeLock = null;
   }
   function onVisibility() {
     if (document.visibilityState === 'visible') requestWakeLock();

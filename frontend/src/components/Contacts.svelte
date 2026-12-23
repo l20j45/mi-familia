@@ -5,7 +5,7 @@
  import ContactModal from './ContactModal.svelte';
  import Icon from './Icon.svelte';
 
- let { shared = null } = $props();
+ let { shared = null, onshared = null } = $props();
 
  let contacts = $state([]);
  let editing = $state(null); // contact object or {} for new
@@ -15,6 +15,7 @@
  $effect(() => {
  if (shared) {
  editing = parseShared(shared);
+ onshared?.();
  }
  });
 

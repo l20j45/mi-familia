@@ -9,7 +9,7 @@ from app.database import get_session
 from app.deps import CurrentMember, SessionDep
 from app.models import Event, Member, Setting
 from app.routers.events import _expand  # reuse expansion
-from app.routers.push import require_token
+from app.security import validate_token
 
 router = APIRouter(tags=["ics"])
 
@@ -52,8 +52,9 @@ def calendar_ics(token: str = Query("")) -> Response:
             ).first()
             if found is not None:
                 member_id = found.id
-    if member_id is None:
-        member_id = require_token(token)
+            else:
+                member = validate_token(session, token, touch=False)
+                member_id = member.id if member is not None else None
     if member_id is None:
         return Response("Sesión inválida", status_code=401)
 

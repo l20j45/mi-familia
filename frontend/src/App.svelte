@@ -7,7 +7,7 @@
  Car, Plug, CreditCard, ShieldCheck, PawPrint, BookOpen, ClipboardList, CircleHelp,
  ShoppingCart, ListTodo, Tag, Dices, NotebookPen, BriefcaseMedical, Salad, Award,
  } from 'lucide-svelte';
- import { api, session, settings, loadSettings, clearSession, updateSessionMember } from './lib/api.svelte.js';
+ import { api, session, settings, loadSettings, updateSessionMember } from './lib/api.svelte.js';
  import { connectWS, disconnectWS, on, onReconnect } from './lib/realtime.js';
  import { pushLayer, setSectionUrl, hasLayers } from './lib/overlay.js';
  import { initOutbox, outbox, flushOutbox, onOutboxDropped } from './lib/outbox.svelte.js';
@@ -807,9 +807,9 @@ let errorToastTimer = null;
  </button>
  <span class="who">
  <span class="uname">{session.member.name}{session.member.last_name ? ` ${session.member.last_name}`: ''}</span>
- <button class="ghost" onclick={clearSession} title="Cerrar sesión">Cerrar sesión</button>
+ <button class="ghost" onclick={() => api.logout()} title="Cerrar sesión">Cerrar sesión</button>
  </span>
- <button class="ghost logout-icon" onclick={clearSession} title="Cerrar sesión"><LogOut size={15} strokeWidth={1.5} /></button>
+ <button class="ghost logout-icon" onclick={() => api.logout()} title="Cerrar sesión"><LogOut size={15} strokeWidth={1.5} /></button>
  </div>
  </div>
  </aside>
@@ -840,7 +840,7 @@ let errorToastTimer = null;
  {:else if view === 'documents'}
  <Documents />
  {:else if view === 'contacts'}
- <Contacts shared={sharedContact} />
+ <Contacts shared={sharedContact} onshared={() => (sharedContact = null)} />
  {:else if view === 'pantry'}
  <Pantry />
  {:else if view === 'casa'}

@@ -299,16 +299,16 @@ a:focus-visible {
   }
 }
 
+.page > * {
+  animation: fw-view-in 0.18s ease-out both;
+}
+
 .overlay {
   animation: fw-fade-in 0.16s ease-out both;
 }
 
 .overlay > * {
   animation: fw-modal-in 0.22s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-
-.page > * {
-  animation: fw-view-in 0.18s ease-out both;
 }
 
 .toast,

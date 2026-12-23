@@ -45,13 +45,8 @@ async function handleShare(request) {
     new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } })
   );
   const target = '/?shared=' + Date.now();
-  const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  for (const client of list) {
-    if ('focus' in client) {
-      client.navigate(target);
-      return client.focus();
-    }
-  }
+  // Siempre una Response válida para respondWith; el navegador navega a la app
+  // (reutiliza la ventana del PWA si ya estaba abierta).
   return Response.redirect(target, 303);
 }
 

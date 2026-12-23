@@ -170,6 +170,14 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   Familia los datos, las inscripciones y el alta de miembros (con broadcast
   `members.updated`), y el cambio de contraseña propia vive en Tu familia →
   Mi perfil junto a los datos del perfil.
+- Perfil y sesiones (`AuthSession`, JWT con `jti`): cada miembro cambia su
+  nombre de usuario (único, `[a-z0-9._-]` 3-30), ve sus sesiones activas con
+  dispositivo y última actividad, y puede cerrar una o todas las demás; cambiar
+  o resetear la contraseña cierra las sesiones afectadas (la actual se conserva
+  al cambiarla uno mismo). Los tokens antiguos sin `jti` se adoptan como
+  «Sesión anterior» para poder revocarlos. `api.logout()` revoca la sesión actual.
+- Muro: en la configuración de widgets hay botones «Mostrar todo» y «Ocultar
+  todo» (persistidos en `fw_widgets`).
 - Gamificación (`app/gamification.py`, `routers/gamification.py`):
   puntos por tareas (`points.py`), cupones con catálogo y reembolsos
   (`coupons.py`), logros automáticos con recompensa única, retos familiares

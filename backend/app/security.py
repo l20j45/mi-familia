@@ -52,17 +52,96 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(candidate, digest)
 
 
-def create_token(member_id: int) -> str:
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def create_token(member_id: int, jti: str | None = None) -> str:
     payload = {
         "sub": str(member_id),
         "exp": datetime.now(timezone.utc) + timedelta(minutes=TOKEN_EXPIRE_MINUTES),
     }
+    if jti:
+        payload["jti"] = jti
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def decode_token(token: str) -> int | None:
+def decode_token_payload(token: str) -> dict | None:
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        return int(payload["sub"])
-    except (jwt.PyJWTError, KeyError, ValueError):
+        return jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+    except jwt.PyJWTError:
         return None
+
+
+def decode_token(token: str) -> int | None:
+    payload = decode_token_payload(token)
+    if not payload:
+        return None
+    try:
+        return int(payload["sub"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _legacy_jti(token: str) -> str:
+    """Identificador estable para tokens emitidos antes de existir jti."""
+    return "legacy-" + hashlib.sha256(token.encode()).hexdigest()[:32]
+
+
+def token_jti(token: str) -> str | None:
+    payload = decode_token_payload(token)
+    if not payload:
+        return None
+    jti = payload.get("jti")
+    return str(jti) if jti else _legacy_jti(token)
+
+
+def validate_token(session, token: str, touch: bool = True):
+    """Devuelve el Member si el token es válido y su sesión sigue activa."""
+    from sqlmodel import select
+
+    from app.models import AuthSession, Member
+
+    payload = decode_token_payload(token)
+    if not payload:
+        return None
+    try:
+        member_id = int(payload["sub"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    raw_jti = payload.get("jti")
+    jti = str(raw_jti) if raw_jti else _legacy_jti(token)
+    row = session.exec(select(AuthSession).where(AuthSession.jti == jti)).first()
+    now = datetime.now(timezone.utc)
+    if row is None:
+        # Token anterior a las sesiones: se adopta para poder verlo y cerrarlo.
+        if raw_jti:
+            return None
+        exp = payload.get("exp")
+        try:
+            expires = datetime.fromtimestamp(int(exp), timezone.utc)
+        except (TypeError, ValueError, OSError):
+            expires = now + timedelta(minutes=TOKEN_EXPIRE_MINUTES)
+        row = AuthSession(
+            member_id=member_id,
+            jti=jti,
+            device="Sesión anterior",
+            created_at=now,
+            last_seen_at=now,
+            expires_at=expires,
+        )
+        session.add(row)
+        session.commit()
+    if row.member_id != member_id:
+        return None
+    if row.revoked_at is not None:
+        return None
+    if _aware(row.expires_at) <= now:
+        return None
+    if touch and (now - _aware(row.last_seen_at)).total_seconds() > 300:
+        row.last_seen_at = now
+        session.add(row)
+        session.commit()
+    return session.get(Member, member_id)
