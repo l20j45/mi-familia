@@ -1,5 +1,5 @@
 <script>
-  import { Pencil, Trash2, UtensilsCrossed, History, X } from 'lucide-svelte';
+  import { Pencil, Trash2, UtensilsCrossed, History, X, Download, Upload } from 'lucide-svelte';
   import Icon from './Icon.svelte';
   import { api, session } from '../lib/api.svelte.js';
   import { backguard } from '../lib/backguard.js';
@@ -18,6 +18,11 @@
   let consuming = $state(null); // producto del que se elige quién se lo comió
   let filter = $state('Todas');
   let error = $state('');
+  let importOpen = $state(false);
+  let importBusy = $state(false);
+  let importFileName = $state('');
+  let importResult = $state(null);
+  let importError = $state('');
 
   async function load() {
     try {
@@ -47,6 +52,13 @@
         return;
       }
       if (!m.type.startsWith('pantry.')) return;
+      if (m.type === 'pantry.imported') {
+        const rows = m.payload?.items ?? [];
+        const existing = new Set(items.map((x) => x.id));
+        const fresh = rows.filter((row) => !existing.has(row.id));
+        if (fresh.length) items = sortItems([...items, ...fresh]);
+        return;
+      }
       if (m.type === 'pantry.deleted') {
         items = items.filter((i) => i.id !== m.payload.id);
         return;
@@ -192,6 +204,54 @@
     consuming = item;
   }
 
+  async function downloadTemplate() {
+    error = '';
+    try {
+      await api.download('/api/pantry/template.csv', 'plantilla-despensa.csv');
+    } catch (err) {
+      error = err.message;
+    }
+  }
+
+  function openImport() {
+    importOpen = true;
+    importBusy = false;
+    importFileName = '';
+    importResult = null;
+    importError = '';
+  }
+
+  function closeImport() {
+    if (importBusy) return;
+    importOpen = false;
+  }
+
+  async function importCsv(e) {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    importError = '';
+    importResult = null;
+    importFileName = file.name;
+    importBusy = true;
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      const res = await api.postForm('/api/pantry/import', form);
+      importResult = res;
+      const rows = res.created ?? [];
+      if (rows.length) {
+        const existing = new Set(items.map((x) => x.id));
+        const fresh = rows.filter((row) => !existing.has(row.id));
+        if (fresh.length) items = sortItems([...items, ...fresh]);
+      }
+    } catch (err) {
+      importError = err.message;
+    } finally {
+      importBusy = false;
+    }
+  }
+
   // "Me lo comí": saca el producto y apunta quién se lo comió en el histórico.
   async function consume(item, member) {
     if (!item || !member) return;
@@ -289,7 +349,23 @@
   <div class="toolbar">
     <h2>Despensa</h2>
     <span class="spacer"></span>
-    <button class="primary" onclick={() => (editing = {})}>+ Producto</button>
+    <button
+      type="button"
+      class="ghost toolbar-btn"
+      onclick={downloadTemplate}
+      title="Descargar plantilla CSV para llenar la despensa"
+    >
+      <Download size={16} strokeWidth={1.5} /> Plantilla CSV
+    </button>
+    <button
+      type="button"
+      class="ghost toolbar-btn"
+      onclick={openImport}
+      title="Importar productos desde un archivo CSV"
+    >
+      <Upload size={16} strokeWidth={1.5} /> Importar CSV
+    </button>
+    <button class="primary toolbar-btn" onclick={() => (editing = {})}>+ Producto</button>
   </div>
 
   <div class="tabs">
@@ -468,6 +544,78 @@
   </div>
 {/if}
 
+{#if importOpen}
+  <!-- unslop-anything-ignore clickable-div -->
+  <div
+    class="overlay"
+    use:backguard={closeImport}
+    role="dialog"
+    aria-modal="true"
+    tabindex="-1"
+    onclick={(e) => e.target === e.currentTarget && closeImport()}
+    onkeydown={(e) => e.key === 'Escape' && closeImport()}
+  >
+    <div class="import-modal">
+      <div class="import-head">
+        <h3>Cargar la despensa desde CSV</h3>
+        <button
+          class="ghost icon-btn"
+          type="button"
+          title="Cerrar"
+          aria-label="Cerrar"
+          onclick={closeImport}
+          disabled={importBusy}
+        >
+          <X size={16} strokeWidth={1.5} />
+        </button>
+      </div>
+      <p class="hint">
+        Descarga la plantilla, rellena una fila por producto y súbela aquí. Columnas:
+        <strong>nombre</strong>, <strong>cantidad</strong>, <strong>ubicación</strong>
+        (Despensa, Nevera o Congelador) y <strong>caduca</strong> (AAAA-MM-DD o
+        DD/MM/AAAA). Puedes borrar las filas de ejemplo.
+      </p>
+      <div class="import-actions">
+        <button type="button" class="ghost" onclick={downloadTemplate}>
+          <Download size={16} strokeWidth={1.5} /> Descargar plantilla CSV
+        </button>
+        <label class="file-btn" class:busy={importBusy}>
+          <Upload size={16} strokeWidth={1.5} />
+          {importBusy ? 'Importando…' : 'Elegir CSV e importar'}
+          <input
+            type="file"
+            accept=".csv,text/csv,text/plain"
+            onchange={importCsv}
+            disabled={importBusy}
+          />
+        </label>
+      </div>
+      {#if importError}<p class="error" role="alert">{importError}</p>{/if}
+      {#if importResult}
+        <div class="import-result" role="status">
+          <p class="ok">
+            {`${importResult.created_count} ${importResult.created_count === 1 ? 'producto añadido' : 'productos añadidos'}${importFileName ? ` desde ${importFileName}` : ''}.`}
+          </p>
+          {#if importResult.errors?.length}
+            <p class="hint">Filas con error ({importResult.errors.length}):</p>
+            <ul class="import-errors">
+              {#each importResult.errors.slice(0, 10) as msg}
+                <li>{msg}</li>
+              {/each}
+            </ul>
+            {#if importResult.errors.length > 10}
+              <p class="hint">y {importResult.errors.length - 10} más…</p>
+            {/if}
+          {/if}
+        </div>
+      {/if}
+      <div class="import-foot">
+        <button type="button" onclick={closeImport} disabled={importBusy}>Cerrar</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 <style>
   .wrap {
     display: flex;
@@ -478,6 +626,14 @@
   .toolbar {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .toolbar-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
   }
 
   .toolbar h2 {
@@ -722,6 +878,122 @@
     place-items: center;
     padding: 1rem;
     z-index: 60;
+  }
+
+  .import-modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.15rem 1.2rem;
+    width: min(540px, 100%);
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+  }
+
+  .import-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .import-head h3 {
+    margin: 0;
+    flex: 1;
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .import-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .import-actions button,
+  .file-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .file-btn {
+    position: relative;
+    cursor: pointer;
+    border: 1px solid var(--primary);
+    border-radius: var(--radius-sm);
+    background: var(--primary);
+    color: var(--on-primary);
+    padding: 8px 14px;
+    font-size: inherit;
+    font-weight: 600;
+    overflow: hidden;
+  }
+
+  .file-btn:hover {
+    background: var(--primary-hover);
+    border-color: var(--primary-hover);
+  }
+
+  .file-btn:focus-within {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  .file-btn input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .file-btn.busy {
+    opacity: 0.65;
+    cursor: progress;
+  }
+
+  .file-btn.busy input {
+    cursor: progress;
+  }
+
+  .import-result {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.75rem 0.85rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+  }
+
+  .import-result .ok {
+    margin: 0;
+    font-size: 0.88rem;
+  }
+
+  .import-result .hint {
+    margin: 0;
+  }
+
+  .import-errors {
+    margin: 0;
+    padding-left: 1.1rem;
+    color: var(--danger);
+    font-size: 0.8rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+
+  .import-foot {
+    display: flex;
+    justify-content: flex-end;
   }
 
   .who-modal {

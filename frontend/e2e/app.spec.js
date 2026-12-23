@@ -530,3 +530,37 @@ test('ajustes: descarga el informe mensual en PDF', async ({ page }) => {
   expect(head).toBe('%PDF-');
   await expect(card.locator('.ok')).toContainText('informe-2026-01.pdf');
 });
+
+test('despensa: descarga plantilla CSV e importa productos', async ({ page }) => {
+  await login(page);
+  await page.goto('/#pantry');
+  await expect(page.getByRole('button', { name: 'Plantilla CSV' })).toBeVisible();
+
+  const templateDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Plantilla CSV' }).click();
+  const tpl = await templateDownload;
+  expect(tpl.suggestedFilename()).toBe('plantilla-despensa.csv');
+  const fs = await import('node:fs/promises');
+  const tplText = await fs.readFile(await tpl.path(), 'utf8');
+  expect(tplText).toContain('nombre;cantidad;ubicacion;caduca');
+  expect(tplText).toContain('Leche entera;1 l;Nevera;2027-01-15');
+
+  await page.getByRole('button', { name: 'Importar CSV' }).click();
+  const modal = page.locator('.import-modal');
+  await expect(modal.getByRole('heading', { name: 'Cargar la despensa desde CSV' })).toBeVisible();
+  const csv = [
+    'nombre;cantidad;ubicacion;caduca',
+    'Leche E2E;1 l;Nevera;2027-01-15',
+    ';2 kg;;',
+  ].join('\r\n');
+  await modal.locator('input[type=file]').setInputFiles({
+    name: 'despensa.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(csv, 'utf8'),
+  });
+  await expect(modal.locator('.import-result')).toContainText('1 producto añadido desde despensa.csv');
+  await expect(modal.locator('.import-result')).toContainText('Fila 3: falta el nombre');
+  await expect(page.getByText('Leche E2E')).toBeVisible();
+  await page.locator('.import-foot button').click();
+  await expect(modal).toHaveCount(0);
+});

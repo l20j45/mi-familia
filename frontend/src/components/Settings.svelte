@@ -3,6 +3,7 @@
  import { api, session, settings, clearSession } from '../lib/api.svelte.js';
  import { on } from '../lib/realtime.js';
  import { isNativeApp, isDesktopApp, getServerBase } from '../lib/server.js';
+ import Icon from './Icon.svelte';
  import {
   enable as enableAutostart,
   disable as disableAutostart,
@@ -369,6 +370,9 @@ const desktop = isDesktopApp();
  let reportBusy = $state(false);
  let reportMsg = $state('');
  let reportErr = $state('');
+ let calendarMsg = $state('');
+ let pushMsg = $state('');
+ let pushError = $state('');
 
  async function downloadReport() {
  reportMsg = reportErr = '';
@@ -480,8 +484,8 @@ const desktop = isDesktopApp();
  async function copyIcs() {
  try {
  await navigator.clipboard.writeText(icsUrl);
- saved = 'Enlace copiado ';
- setTimeout(() => (saved = ''), 2000);
+ calendarMsg = 'Enlace copiado';
+ setTimeout(() => (calendarMsg = ''), 2000);
  } catch {
  prompt('Copia este enlace:', icsUrl);
  }
@@ -497,11 +501,11 @@ const desktop = isDesktopApp();
 
  async function enablePush() {
  pushBusy = true;
- error = '';
+ pushError = '';
  try {
  const perm = await Notification.requestPermission();
  if (perm !== 'granted') {
- error = 'Permiso de notificaciones denegado.';
+ pushError = 'Permiso de notificaciones denegado.';
  return;
  }
  const reg = await navigator.serviceWorker.ready;
@@ -512,10 +516,10 @@ const desktop = isDesktopApp();
  });
  await api.post('/api/push/subscribe', sub.toJSON());
  pushState = 'granted';
- saved = 'Notificaciones activadas ';
- setTimeout(() => (saved = ''), 2500);
+ pushMsg = 'Notificaciones activadas en este dispositivo';
+ setTimeout(() => (pushMsg = ''), 2500);
  } catch (err) {
- error = err.message;
+ pushError = err.message;
  } finally {
  pushBusy = false;
  }
@@ -523,508 +527,762 @@ const desktop = isDesktopApp();
 </script>
 
 <div class="wrap">
- <h2>Ajustes</h2>
+  <header class="page-head">
+    <h2>Ajustes</h2>
+    <p class="sub">Familia, avisos, cuenta y este dispositivo.</p>
+  </header>
 
- <form class="card" onsubmit={save}>
- <label>
- Nombre de la familia
- <input type="text" bind:value={familyName} disabled={!session.member.is_admin} />
- </label>
- <p class="hint">Se muestra en la barra lateral y como título de la app.</p>
+  {#if session.member.is_admin}
+    <section class="section">
+      <h3 class="section-title">Familia</h3>
+      <form class="card" onsubmit={save}>
+        <div class="card-head">
+          <Icon name="users" size={17} />
+          <h3>Datos de la familia</h3>
+        </div>
 
- <label>
- Moneda
- <select bind:value={currency} disabled={!session.member.is_admin}>
- {#each CURRENCIES as c (c.symbol)}
- <option value={c.symbol}>{c.label}</option>
- {/each}
- </select>
- </label>
- <p class="hint">Se usa en Gastos, en el muro y en el resumen del mes.</p>
+        <div class="fields">
+          <div class="field">
+            <label>
+              Nombre de la familia
+              <input type="text" bind:value={familyName} />
+            </label>
+            <p class="hint">Se muestra en la barra lateral y como título de la app.</p>
+          </div>
+          <div class="field">
+            <label>
+              Moneda
+              <select bind:value={currency}>
+                {#each CURRENCIES as c (c.symbol)}
+                  <option value={c.symbol}>{c.label}</option>
+                {/each}
+              </select>
+            </label>
+            <p class="hint">Se usa en Gastos, en el muro y en el resumen del mes.</p>
+          </div>
+        </div>
 
- {#if session.member.is_admin}
- <label class="reg-toggle">
- <input
- type="checkbox"
- checked={allowRegistration}
- onchange={toggleRegistration}
- />
- Permitir que personas nuevas se registren solas
- </label>
- <p class="hint">
- Cerrado (recomendado): los miembros los añades tú desde Familia.
- Abierto: quien tenga la dirección puede crear una cuenta de miembro (sin admin).
- </p>
+        <div class="toggle-box">
+          <label class="reg-toggle">
+            <input
+              type="checkbox"
+              checked={allowRegistration}
+              onchange={toggleRegistration}
+            />
+            Permitir que personas nuevas se registren solas
+          </label>
+          <p class="hint">
+            Cerrado (recomendado): los miembros los añades tú desde Familia.
+            Abierto: quien tenga la dirección puede crear una cuenta de miembro (sin admin).
+          </p>
+        </div>
 
- <label>
- Avisar de vencimientos con antelación
- <select bind:value={reminderDays}>
- <option value={3}>3 días</option>
- <option value={7}>7 días</option>
- <option value={15}>15 días</option>
- <option value={30}>30 días</option>
- </select>
- </label>
- <p class="hint">
- Seguros, garantías, renovaciones y citas médicas. Los avisos llegan por push
- a los móviles con notificaciones activadas.
- </p>
- <button type="button" class="ghost" onclick={testReminders}>Probar avisos ahora</button>
- {#if reminderMsg}<p class="ok">{reminderMsg}</p>{/if}
+        <div class="fields">
+          <div class="field">
+            <label>
+              Avisar de vencimientos con antelación
+              <select bind:value={reminderDays}>
+                <option value={3}>3 días</option>
+                <option value={7}>7 días</option>
+                <option value={15}>15 días</option>
+                <option value={30}>30 días</option>
+              </select>
+            </label>
+            <p class="hint">
+              Seguros, garantías, renovaciones y citas médicas. Los avisos llegan por push
+              a los móviles con notificaciones activadas.
+            </p>
+            <div class="inline-action">
+              <button type="button" class="ghost" onclick={testReminders}>Probar avisos ahora</button>
+              {#if reminderMsg}<p class="ok">{reminderMsg}</p>{/if}
+            </div>
+          </div>
+          <div class="field">
+            <label>
+              Archivar en Listas lo hecho o eliminado tras
+              <select bind:value={archiveDays}>
+                <option value={1}>1 día</option>
+                <option value={3}>3 días</option>
+                <option value={7}>7 días</option>
+                <option value={14}>14 días</option>
+                <option value={30}>30 días</option>
+              </select>
+            </label>
+            <p class="hint">
+              En Listas, los elementos hechos o eliminados pasan al archivo de la lista tras ese tiempo.
+              También puedes mandarlos al archivo al momento con «Archivar».
+            </p>
+          </div>
+        </div>
 
- <label>
- Archivar en Listas lo hecho o eliminado tras
- <select bind:value={archiveDays}>
- <option value={1}>1 día</option>
- <option value={3}>3 días</option>
- <option value={7}>7 días</option>
- <option value={14}>14 días</option>
- <option value={30}>30 días</option>
- </select>
- </label>
- <p class="hint">
- En Listas, los elementos hechos o eliminados pasan al archivo de la lista tras ese tiempo.
- También puedes mandarlos al archivo al momento con «Archivar».
- </p>
- {/if}
-
- {#if error}<p class="error">{error}</p>{/if}
- {#if saved}<p class="ok">{saved}</p>{/if}
-
- {#if session.member.is_admin}
- <button class="primary" type="submit" disabled={busy}>Guardar cambios</button>
- {:else}
- <p class="hint">Solo el administrador puede modificar los ajustes.</p>
- {/if}
- </form>
-
- <div class="card">
- <h3>Informe mensual</h3>
- <p class="hint">
- Descarga en PDF el resumen del mes: gastos e ingresos, presupuesto por
- categoría, tareas completadas, puntos, logros, retos, cupones, regalos,
- mantenimiento, vencimientos del hogar y citas médicas.
- </p>
- <label>
- Mes del informe
- <input type="month" bind:value={reportMonth} />
- </label>
- {#if reportErr}<p class="error">{reportErr}</p>{/if}
- {#if reportMsg}<p class="ok">{reportMsg}</p>{/if}
- <button type="button" class="primary" onclick={downloadReport} disabled={reportBusy}>
-  {reportBusy ? 'Generando PDF…' : 'Descargar informe PDF'}
- </button>
- </div>
-
- <form class="card" onsubmit={changePassword}>
- <h3>Contraseña</h3>
- <label>
- Contraseña actual
- <input type="password" bind:value={pwdCurrent} autocomplete="current-password" required />
- </label>
- <label>
- Nueva contraseña
- <input type="password" bind:value={pwdNew} autocomplete="new-password" required />
- </label>
- <label>
- Repite la nueva
- <input type="password" bind:value={pwdRepeat} autocomplete="new-password" required />
- </label>
- {#if pwdMsg}<p class={pwdMsg === 'Contraseña cambiada' ? 'ok' : 'error'}>{pwdMsg}</p>{/if}
- <button class="primary" type="submit">Cambiar contraseña</button>
- </form>
-
- <form class="card" onsubmit={(e) => { e.preventDefault(); copyIcs(); }}>
- <h3>Sincronizar con Google Calendar</h3>
- <p class="hint">
- Suscribe este enlace en Google Calendar (Otros calendarios → + → Suscribirse a
- un calendario → Desde URL), Apple Calendar u Outlook. Incluye eventos,
- repeticiones, citas médicas y seguimientos con siguiente cita.
- </p>
- <p class="hint">
- Google Calendar se actualiza solo cada pocas horas. La sincronización es en un
- solo sentido: lo que crees en Mi Familia aparece en Google; los cambios hechos
- en Google no vuelven a la app. El enlace es fijo y no caduca.
- </p>
- <input type="text" readonly value={icsUrl} onclick={(e) => e.currentTarget.select()} />
- <button class="primary" type="submit"> Copiar enlace de suscripción</button>
- </form>
-
- {#if session.member?.is_admin}
- <div class="card">
- <div class="admin-head">
- <h3>Estado del servidor</h3>
- <button type="button" class="ghost" onclick={loadAdminStatus} disabled={adminBusy}>
-  {adminBusy ? 'Actualizando…' : 'Actualizar'}
- </button>
- </div>
- <p class="hint">Solo visible para administradores.</p>
- {#if adminErr}<p class="error">{adminErr}</p>{/if}
- {#if adminStatus}
- <dl class="status-list">
-  <div class="status-row">
-   <dt>Versión</dt>
-   <dd>
-    Mi Familia {adminStatus.version}
-    {#if adminStatus.android_update?.versionName}
-     <span class="sub">Android publicada: {adminStatus.android_update.versionName} ({adminStatus.android_update.versionCode})</span>
-    {/if}
-   </dd>
-  </div>
-  <div class="status-row">
-   <dt>Disco</dt>
-   <dd>
-    {fmtBytes(adminStatus.disk.free)} libres de {fmtBytes(adminStatus.disk.total)} ({adminStatus.disk.percent}% usado)
-   </dd>
-  </div>
-  <div class="status-row">
-   <dt>Datos</dt>
-   <dd>
-    {fmtBytes(adminStatus.data.total)}
-    <span class="sub">
-     Base de datos {fmtBytes(adminStatus.data.database)} · Media {fmtBytes(adminStatus.data.media)} · Archivos {fmtBytes(adminStatus.data.files)}{#if adminStatus.data.whisper > 0} · Whisper {fmtBytes(adminStatus.data.whisper)}{/if}
-    </span>
-   </dd>
-  </div>
-  <div class="status-row">
-   <dt>Última copia</dt>
-   <dd>
-    {#if adminStatus.backup}
-     {new Date(adminStatus.backup.modified_at).toLocaleString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} · {backupAgo(adminStatus.backup.minutes_ago)}
-     <span class="sub">{adminStatus.backup.name} · {fmtBytes(adminStatus.backup.bytes)}</span>
-    {:else if adminStatus.backup_configured}
-     Sin copias en la carpeta
-    {:else}
-     No configurada
-     <span class="sub">Monta tu carpeta de copias en BACKUPS_DIR para verla aquí</span>
-    {/if}
-   </dd>
-  </div>
-  <div class="status-row">
-   <dt>Papra</dt>
-   <dd>
-    {#if papraStatus?.connected}
-     Conectada
-     <span class="sub">{papraStatus.url}</span>
-    {:else}
-     {papraStatus?.error ? `Sin conexión (${papraStatus.error})` : 'No configurada'}
-    {/if}
-   </dd>
-  </div>
-  <div class="status-row">
-   <dt>Familia</dt>
-   <dd>
-    {adminStatus.members} {adminStatus.members === 1 ? 'miembro' : 'miembros'} · {adminStatus.push.web} push web · {adminStatus.push.android} push Android
-   </dd>
-  </div>
-  <div class="status-row">
-   <dt>Activo</dt>
-   <dd>desde hace {fmtUptime(adminStatus.uptime_seconds)}</dd>
-  </div>
- </dl>
- {/if}
- </div>
- {/if}
-
- {#if native || desktop}
- <div class="card">
- <h3>Servidor</h3>
- <p class="hint">{desktop ? 'La app de escritorio está conectada a este servidor.' : 'La app móvil está conectada a este servidor.'}</p>
- <input type="text" readonly value={serverLabel} onclick={(e) => e.currentTarget.select()} />
- <button class="primary" type="button" onclick={changeServer}>Cambiar servidor</button>
- </div>
-{/if}
-
- {#if desktop}
- <div class="card">
- <h3>Inicio automático</h3>
- <label class="auto-row">
- <input
- type="checkbox"
- checked={autostartOn}
- disabled={autostartBusy}
- onchange={(e) => toggleAutostart(e.currentTarget.checked)}
- />
- Abrir Mi Familia al iniciar el equipo
- </label>
- <p class="hint">
- La app se abre sola al entrar en tu sesión. Puedes activarlo o desactivarlo
- cuando quieras desde aquí.
- </p>
- {#if autostartErr}<p class="error">{autostartErr}</p>{/if}
- </div>
- {/if}
-
- {#if desktop}
- <div class="card">
- <h3>Actualizaciones</h3>
- <p class="hint">
- {#if desktopVersion}
- Versión instalada: {desktopVersion}.
- {:else}
- Versión instalada: sin datos.
- {/if}
- {#if desktopCanUpdate}
- Comprueba si hay una versión nueva y se instala sin salir de la app.
- {:else}
- La actualización automática está disponible en las apps de Windows y macOS.
- {/if}
- </p>
- {#if desktopCanUpdate}
- <button type="button" class="primary" onclick={checkDesktopAppUpdate} disabled={desktopUpdateBusy || desktopUpdateInstalling}>
- {desktopUpdateBusy ? 'Buscando…' : 'Buscar actualización'}
- </button>
- {#if desktopUpdateInfo}
- <p class="hint">
- Nueva versión {desktopUpdateInfo.version}{#if desktopUpdateInfo.body}: {desktopUpdateInfo.body}{/if}
- </p>
- <button type="button" class="primary" onclick={installDesktopAppUpdate} disabled={desktopUpdateInstalling}>
- {desktopUpdateInstalling ? (desktopUpdateProgress || 'Instalando…') : 'Descargar e instalar'}
- </button>
- {/if}
- {#if desktopUpdateMsg}<p class="ok">{desktopUpdateMsg}</p>{/if}
- {#if desktopUpdateErr}<p class="error">{desktopUpdateErr}</p>{/if}
- {#if desktopUpdateProgress && desktopUpdateInstalling}<p class="hint">{desktopUpdateProgress}</p>{/if}
- <p class="hint">
- La actualización se descarga desde GitHub y se verifica con la firma de Mi Familia.
- </p>
- {/if}
- </div>
- {/if}
-
- {#if native}
- <div class="card">
- <h3>Actualizaciones</h3>
- <p class="hint">
-  {#if appVersion}
-   Versión instalada: {appVersion}{#if appBuild} ({appBuild}){/if}.
-  {:else}
-   Versión instalada: sin datos.
+        {#if error}<p class="error">{error}</p>{/if}
+        <div class="form-foot">
+          {#if saved}<p class="ok">{saved}</p>{/if}
+          <button class="primary" type="submit" disabled={busy}>Guardar cambios</button>
+        </div>
+      </form>
+    </section>
   {/if}
-  La app descarga la nueva versión desde tu servidor familiar sin pasar por tiendas.
- </p>
- <button type="button" class="primary" onclick={checkUpdate} disabled={updateBusy}>
-  {updateBusy ? 'Buscando…' : 'Buscar actualización'}
- </button>
- {#if updateInfo?.available}
-  <p class="hint">
-   Nueva versión {updateInfo.latest.versionName} ({updateInfo.latest.versionCode}).
-   {#if updateInfo.latest.notes}{updateInfo.latest.notes}{/if}
-  </p>
-  <button type="button" class="primary" onclick={installUpdate} disabled={installing}>
-   {installing ? 'Descargando…' : 'Descargar e instalar'}
-  </button>
- {/if}
- {#if updateMsg}<p class="ok">{updateMsg}</p>{/if}
- {#if updateErr}<p class="error">{updateErr}</p>{/if}
- <p class="hint">
-  Android pedirá permitir «instalar apps desconocidas» para Mi Familia la primera vez.
- </p>
- </div>
 
- <div class="card">
- <h3>Notificaciones</h3>
- {#if pushMode === 'fcm'}
- <p class="ok">Notificaciones activadas con Firebase en este dispositivo</p>
- <button type="button" class="ghost" onclick={disablePush} disabled={nativePushBusy}>
- {nativePushBusy ? 'Desactivando…' : 'Desactivar notificaciones'}
- </button>
- <p class="hint">
- Firebase entrega los avisos aunque la app esté cerrada (requiere Google Play
- Services). Si no llegan, revisa que el servidor tenga la cuenta de servicio de
- Firebase configurada.
- </p>
- {:else if pushMode === 'self'}
- <p class="ok">Notificaciones activadas (conexión propia, sin Firebase)</p>
- <button type="button" class="ghost" onclick={disablePush} disabled={nativePushBusy}>
- {nativePushBusy ? 'Desactivando…' : 'Desactivar notificaciones'}
- </button>
- <p class="hint">
- La app mantiene una conexión con tu servidor y muestra un aviso fijo de «Mi
- Familia conectada». Si Android la corta al dormir el teléfono, quita la
- optimización de batería para Mi Familia en los ajustes del sistema.
- </p>
- {:else}
- <p class="hint">
- Elige cómo recibir avisos en el teléfono. Los dos métodos son gratis y no
- requieren instalar otra app.
- </p>
- <button type="button" class="primary" onclick={enableFirebase} disabled={nativePushBusy}>
- {nativePushBusy ? 'Activando…' : 'Activar notificaciones (Firebase)'}
- </button>
- <button type="button" class="ghost" onclick={enableSelfHosted} disabled={nativePushBusy}>
- {nativePushBusy ? 'Activando…' : 'Usar conexión propia (sin Firebase)'}
- </button>
- {/if}
- {#if nativePushMsg}<p class="ok">{nativePushMsg}</p>{/if}
- {#if nativePushErr}<p class="error">{nativePushErr}</p>{/if}
- </div>
- {/if}
+  <section class="section">
+    <h3 class="section-title">Avisos</h3>
+    <div class="grid" class:single={desktop}>
+      {#if native}
+        <div class="card">
+          <div class="card-head">
+            <Icon name="bell" size={17} />
+            <h3>Notificaciones</h3>
+          </div>
+          {#if pushMode === 'fcm'}
+            <p class="ok">Notificaciones activadas con Firebase en este dispositivo</p>
+            <button type="button" class="ghost" onclick={disablePush} disabled={nativePushBusy}>
+              {nativePushBusy ? 'Desactivando…' : 'Desactivar notificaciones'}
+            </button>
+            <p class="hint">
+              Firebase entrega los avisos aunque la app esté cerrada (requiere Google Play
+              Services). Si no llegan, revisa que el servidor tenga la cuenta de servicio de
+              Firebase configurada.
+            </p>
+          {:else if pushMode === 'self'}
+            <p class="ok">Notificaciones activadas (conexión propia, sin Firebase)</p>
+            <button type="button" class="ghost" onclick={disablePush} disabled={nativePushBusy}>
+              {nativePushBusy ? 'Desactivando…' : 'Desactivar notificaciones'}
+            </button>
+            <p class="hint">
+              La app mantiene una conexión con tu servidor y muestra un aviso fijo de «Mi
+              Familia conectada». Si Android la corta al dormir el teléfono, quita la
+              optimización de batería para Mi Familia en los ajustes del sistema.
+            </p>
+          {:else}
+            <p class="hint">
+              Elige cómo recibir avisos en el teléfono. Los dos métodos son gratis y no
+              requieren instalar otra app.
+            </p>
+            <button type="button" class="primary" onclick={enableFirebase} disabled={nativePushBusy}>
+              {nativePushBusy ? 'Activando…' : 'Activar notificaciones (Firebase)'}
+            </button>
+            <button type="button" class="ghost" onclick={enableSelfHosted} disabled={nativePushBusy}>
+              {nativePushBusy ? 'Activando…' : 'Usar conexión propia (sin Firebase)'}
+            </button>
+          {/if}
+          {#if nativePushMsg}<p class="ok">{nativePushMsg}</p>{/if}
+          {#if nativePushErr}<p class="error">{nativePushErr}</p>{/if}
+        </div>
+      {:else if !desktop}
+        <div class="card">
+          <div class="card-head">
+            <Icon name="bell" size={17} />
+            <h3>Notificaciones push</h3>
+          </div>
+          <p class="hint">
+            Avisos en este dispositivo cuando alguien publique en el muro, añada
+            eventos, suba fotos o registre gastos.
+          </p>
+          {#if pushState === 'granted'}
+            <p class="ok">Notificaciones activadas en este dispositivo</p>
+          {:else}
+            <button class="primary" onclick={enablePush} disabled={pushBusy || !('serviceWorker' in navigator)}>
+              {pushBusy ? 'Activando…' : 'Activar notificaciones en este dispositivo'}
+            </button>
+          {/if}
+          {#if pushMsg}<p class="ok">{pushMsg}</p>{/if}
+          {#if pushError}<p class="error">{pushError}</p>{/if}
+          <p class="hint">Se activan por dispositivo: repite el paso en cada móvil y PC.</p>
+        </div>
+      {/if}
 
- {#if !native && !desktop}
- <div class="card">
- <h3>Notificaciones push</h3>
- <p class="hint">
- Avisos en este dispositivo cuando alguien publique en el muro, añada
- eventos, suba fotos o registre gastos.
- </p>
- {#if pushState === 'granted'}
- <p class="ok"> Notificaciones activadas en este dispositivo</p>
- {:else}
- <button class="primary" onclick={enablePush} disabled={pushBusy || !('serviceWorker' in navigator)}>
- {pushBusy ? 'Activando…': 'Activar notificaciones en este dispositivo'}
- </button>
- {/if}
- <p class="hint">Se activan por dispositivo: repite el paso en cada móvil y PC.</p>
- </div>
- {/if}
- <div class="card">
- <h3>Avisos que recibo</h3>
- <p class="hint">
- Desmarca lo que no quieras recibir. No te avisamos de una sección que ya estás viendo.
- </p>
- {#each notifyPrefs as pref (pref.key)}
- <label class="reg-toggle">
- <input
- type="checkbox"
- checked={pref.enabled}
- onchange={(e) => togglePref(pref.key, e.currentTarget.checked)}
- />
- {pref.label}
- </label>
- {/each}
- {#if notifyErr}<p class="error">{notifyErr}</p>{/if}
- </div>
+      <div class="card">
+        <div class="card-head">
+          <Icon name="bell" size={17} />
+          <h3>Avisos que recibo</h3>
+        </div>
+        <p class="hint">
+          Desmarca lo que no quieras recibir. No te avisamos de una sección que ya estás viendo.
+        </p>
+        {#each notifyPrefs as pref (pref.key)}
+          <label class="reg-toggle">
+            <input
+              type="checkbox"
+              checked={pref.enabled}
+              onchange={(e) => togglePref(pref.key, e.currentTarget.checked)}
+            />
+            {pref.label}
+          </label>
+        {/each}
+        {#if notifyErr}<p class="error">{notifyErr}</p>{/if}
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <h3 class="section-title">Cuenta</h3>
+    <div class="grid">
+      <form class="card" onsubmit={changePassword}>
+        <div class="card-head">
+          <Icon name="lock" size={17} />
+          <h3>Contraseña</h3>
+        </div>
+        <label>
+          Contraseña actual
+          <input type="password" bind:value={pwdCurrent} autocomplete="current-password" required />
+        </label>
+        <label>
+          Nueva contraseña
+          <input type="password" bind:value={pwdNew} autocomplete="new-password" required />
+        </label>
+        <label>
+          Repite la nueva
+          <input type="password" bind:value={pwdRepeat} autocomplete="new-password" required />
+        </label>
+        {#if pwdMsg}<p class={pwdMsg === 'Contraseña cambiada' ? 'ok' : 'error'}>{pwdMsg}</p>{/if}
+        <div class="form-foot">
+          <button class="primary" type="submit">Cambiar contraseña</button>
+        </div>
+      </form>
+
+      <div class="card">
+        <div class="card-head">
+          <Icon name="file" size={17} />
+          <h3>Informe mensual</h3>
+        </div>
+        <p class="hint">
+          Descarga en PDF el resumen del mes: gastos e ingresos, presupuesto por
+          categoría, tareas completadas, puntos, logros, retos, cupones, regalos,
+          mantenimiento, vencimientos del hogar y citas médicas.
+        </p>
+        <label>
+          Mes del informe
+          <input type="month" bind:value={reportMonth} />
+        </label>
+        {#if reportErr}<p class="error">{reportErr}</p>{/if}
+        {#if reportMsg}<p class="ok">{reportMsg}</p>{/if}
+        <div class="form-foot">
+          <button type="button" class="primary" onclick={downloadReport} disabled={reportBusy}>
+            {reportBusy ? 'Generando PDF…' : 'Descargar informe PDF'}
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <h3 class="section-title">Calendario</h3>
+    <form class="card" onsubmit={(e) => { e.preventDefault(); copyIcs(); }}>
+      <div class="card-head">
+        <Icon name="calendar" size={17} />
+        <h3>Sincronizar con Google Calendar</h3>
+      </div>
+      <p class="hint">
+        Suscribe este enlace en Google Calendar (Otros calendarios → + → Suscribirse a
+        un calendario → Desde URL), Apple Calendar u Outlook. Incluye eventos,
+        repeticiones, citas médicas y seguimientos con siguiente cita.
+      </p>
+      <p class="hint">
+        Google Calendar se actualiza solo cada pocas horas. La sincronización es en un
+        solo sentido: lo que crees en Mi Familia aparece en Google; los cambios hechos
+        en Google no vuelven a la app. El enlace es fijo y no caduca.
+      </p>
+      <div class="copy-row">
+        <input type="text" readonly value={icsUrl} onclick={(e) => e.currentTarget.select()} aria-label="Enlace de suscripción al calendario" />
+        <button class="primary" type="submit">Copiar enlace de suscripción</button>
+      </div>
+      {#if calendarMsg}<p class="ok">{calendarMsg}</p>{/if}
+    </form>
+  </section>
+
+  {#if native || desktop}
+    <section class="section">
+      <h3 class="section-title">Este dispositivo</h3>
+      <div class="grid">
+        {#if desktop}
+          <div class="card">
+            <div class="card-head">
+              <Icon name="globe" size={17} />
+              <h3>Servidor</h3>
+            </div>
+            <p class="hint">{desktop ? 'La app de escritorio está conectada a este servidor.' : 'La app móvil está conectada a este servidor.'}</p>
+            <input type="text" readonly value={serverLabel} onclick={(e) => e.currentTarget.select()} aria-label="Servidor" />
+            <div class="form-foot">
+              <button class="primary" type="button" onclick={changeServer}>Cambiar servidor</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <Icon name="monitor" size={17} />
+              <h3>Inicio automático</h3>
+            </div>
+            <label class="auto-row">
+              <input
+                type="checkbox"
+                checked={autostartOn}
+                disabled={autostartBusy}
+                onchange={(e) => toggleAutostart(e.currentTarget.checked)}
+              />
+              Abrir Mi Familia al iniciar el equipo
+            </label>
+            <p class="hint">
+              La app se abre sola al entrar en tu sesión. Puedes activarlo o desactivarlo
+              cuando quieras desde aquí.
+            </p>
+            {#if autostartErr}<p class="error">{autostartErr}</p>{/if}
+          </div>
+        {/if}
+
+        {#if desktop}
+          <div class="card span-2">
+            <div class="card-head">
+              <Icon name="download" size={17} />
+              <h3>Actualizaciones</h3>
+            </div>
+            <p class="hint">
+              {#if desktopVersion}
+                Versión instalada: {desktopVersion}.
+              {:else}
+                Versión instalada: sin datos.
+              {/if}
+              {#if desktopCanUpdate}
+                Comprueba si hay una versión nueva y se instala sin salir de la app.
+              {:else}
+                La actualización automática está disponible en las apps de Windows y macOS.
+              {/if}
+            </p>
+            {#if desktopCanUpdate}
+              <div class="actions-row">
+                <button type="button" class="primary" onclick={checkDesktopAppUpdate} disabled={desktopUpdateBusy || desktopUpdateInstalling}>
+                  {desktopUpdateBusy ? 'Buscando…' : 'Buscar actualización'}
+                </button>
+                {#if desktopUpdateInfo}
+                  <button type="button" class="primary" onclick={installDesktopAppUpdate} disabled={desktopUpdateInstalling}>
+                    {desktopUpdateInstalling ? (desktopUpdateProgress || 'Instalando…') : 'Descargar e instalar'}
+                  </button>
+                {/if}
+              </div>
+              {#if desktopUpdateInfo}
+                <p class="hint">
+                  Nueva versión {desktopUpdateInfo.version}{#if desktopUpdateInfo.body}: {desktopUpdateInfo.body}{/if}
+                </p>
+              {/if}
+              {#if desktopUpdateMsg}<p class="ok">{desktopUpdateMsg}</p>{/if}
+              {#if desktopUpdateErr}<p class="error">{desktopUpdateErr}</p>{/if}
+              {#if desktopUpdateProgress && desktopUpdateInstalling}<p class="hint">{desktopUpdateProgress}</p>{/if}
+              <p class="hint">
+                La actualización se descarga desde GitHub y se verifica con la firma de Mi Familia.
+              </p>
+            {/if}
+          </div>
+        {/if}
+
+        {#if native}
+          <div class="card span-2">
+            <div class="card-head">
+              <Icon name="download" size={17} />
+              <h3>Actualizaciones</h3>
+            </div>
+            <p class="hint">
+              {#if appVersion}
+                Versión instalada: {appVersion}{#if appBuild} ({appBuild}){/if}.
+              {:else}
+                Versión instalada: sin datos.
+              {/if}
+              La app descarga la nueva versión desde tu servidor familiar sin pasar por tiendas.
+            </p>
+            <div class="actions-row">
+              <button type="button" class="primary" onclick={checkUpdate} disabled={updateBusy}>
+                {updateBusy ? 'Buscando…' : 'Buscar actualización'}
+              </button>
+              {#if updateInfo?.available}
+                <button type="button" class="primary" onclick={installUpdate} disabled={installing}>
+                  {installing ? 'Descargando…' : 'Descargar e instalar'}
+                </button>
+              {/if}
+            </div>
+            {#if updateInfo?.available}
+              <p class="hint">
+                Nueva versión {updateInfo.latest.versionName} ({updateInfo.latest.versionCode}).
+                {#if updateInfo.latest.notes}{updateInfo.latest.notes}{/if}
+              </p>
+            {/if}
+            {#if updateMsg}<p class="ok">{updateMsg}</p>{/if}
+            {#if updateErr}<p class="error">{updateErr}</p>{/if}
+            <p class="hint">
+              Android pedirá permitir «instalar apps desconocidas» para Mi Familia la primera vez.
+            </p>
+          </div>
+        {/if}
+      </div>
+    </section>
+  {/if}
+
+  {#if session.member?.is_admin}
+    <section class="section">
+      <h3 class="section-title">Administración</h3>
+      <div class="card">
+        <div class="card-head">
+          <Icon name="monitor" size={17} />
+          <h3>Estado del servidor</h3>
+          <span class="spacer"></span>
+          <button type="button" class="ghost" onclick={loadAdminStatus} disabled={adminBusy}>
+            {adminBusy ? 'Actualizando…' : 'Actualizar'}
+          </button>
+        </div>
+        <p class="hint">Solo visible para administradores.</p>
+        {#if adminErr}<p class="error">{adminErr}</p>{/if}
+        {#if adminStatus}
+          <dl class="status-list">
+            <div class="status-row">
+              <dt>Versión</dt>
+              <dd>
+                Mi Familia {adminStatus.version}
+                {#if adminStatus.android_update?.versionName}
+                  <span class="sub">Android publicada: {adminStatus.android_update.versionName} ({adminStatus.android_update.versionCode})</span>
+                {/if}
+              </dd>
+            </div>
+            <div class="status-row">
+              <dt>Disco</dt>
+              <dd>
+                {fmtBytes(adminStatus.disk.free)} libres de {fmtBytes(adminStatus.disk.total)} ({adminStatus.disk.percent}% usado)
+              </dd>
+            </div>
+            <div class="status-row">
+              <dt>Datos</dt>
+              <dd>
+                {fmtBytes(adminStatus.data.total)}
+                <span class="sub">
+                  Base de datos {fmtBytes(adminStatus.data.database)} · Media {fmtBytes(adminStatus.data.media)} · Archivos {fmtBytes(adminStatus.data.files)}{#if adminStatus.data.whisper > 0} · Whisper {fmtBytes(adminStatus.data.whisper)}{/if}
+                </span>
+              </dd>
+            </div>
+            <div class="status-row">
+              <dt>Última copia</dt>
+              <dd>
+                {#if adminStatus.backup}
+                  {new Date(adminStatus.backup.modified_at).toLocaleString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} · {backupAgo(adminStatus.backup.minutes_ago)}
+                  <span class="sub">{adminStatus.backup.name} · {fmtBytes(adminStatus.backup.bytes)}</span>
+                {:else if adminStatus.backup_configured}
+                  Sin copias en la carpeta
+                {:else}
+                  No configurada
+                  <span class="sub">Monta tu carpeta de copias en BACKUPS_DIR para verla aquí</span>
+                {/if}
+              </dd>
+            </div>
+            <div class="status-row">
+              <dt>Papra</dt>
+              <dd>
+                {#if papraStatus?.connected}
+                  Conectada
+                  <span class="sub">{papraStatus.url}</span>
+                {:else}
+                  {papraStatus?.error ? `Sin conexión (${papraStatus.error})` : 'No configurada'}
+                {/if}
+              </dd>
+            </div>
+            <div class="status-row">
+              <dt>Familia</dt>
+              <dd>
+                {adminStatus.members} {adminStatus.members === 1 ? 'miembro' : 'miembros'} · {adminStatus.push.web} push web · {adminStatus.push.android} push Android
+              </dd>
+            </div>
+            <div class="status-row">
+              <dt>Activo</dt>
+              <dd>desde hace {fmtUptime(adminStatus.uptime_seconds)}</dd>
+            </div>
+          </dl>
+        {/if}
+      </div>
+    </section>
+  {/if}
 </div>
 
 <style>
-.wrap {
- display: flex;
- flex-direction: column;
- gap: 0.75rem;
- max-width: 520px;
- }
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 1.35rem;
+    max-width: 980px;
+  }
 
- h2 {
- margin: 0;
- font-size: 1.1rem;
- }
+  .page-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
 
-.card {
- background: var(--surface);
- border: 1px solid var(--border);
- border-radius: var(--radius);
- box-shadow: var(--shadow);
- padding: 1.25rem;
- display: flex;
- flex-direction: column;
- gap: 0.5rem;
- }
+  h2 {
+    margin: 0;
+    font-size: 1.35rem;
+  }
 
- label {
- display: flex;
- flex-direction: column;
- gap: 0.35rem;
- font-size: 0.9rem;
- font-weight: 600;
- }
+  .page-head .sub {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.88rem;
+  }
 
-.reg-toggle {
- flex-direction: row;
- align-items: center;
- gap: 0.55rem;
- font-weight: 500;
- cursor: pointer;
- }
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
 
-.reg-toggle input[type='checkbox'] {
- width: 18px;
- height: 18px;
- min-width: 18px;
- margin: 0;
- accent-color: var(--primary);
- flex-shrink: 0;
- cursor: pointer;
- }
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0;
+    padding-left: 0.1rem;
+    color: var(--muted);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
 
-.auto-row {
- flex-direction: row;
- align-items: center;
- gap: 0.55rem;
- font-weight: 500;
- cursor: pointer;
- }
+  .section-title::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
 
-.auto-row input {
- width: auto;
- margin: 0;
- flex-shrink: 0;
- }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem;
+    align-items: start;
+  }
 
-.admin-head {
- display: flex;
- align-items: center;
- justify-content: space-between;
- gap: 0.5rem;
- }
+  .grid.single {
+    grid-template-columns: 1fr;
+  }
 
-.admin-head h3 {
- margin: 0;
- }
+  .span-2 {
+    grid-column: 1 / -1;
+  }
 
-.admin-head button {
- font-size: 0.78rem;
- padding: 0.25rem 0.6rem;
- }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.15rem 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    min-width: 0;
+  }
 
-.status-list {
- display: flex;
- flex-direction: column;
- gap: 0.45rem;
- margin: 0;
- }
+  .card-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
 
-.status-row {
- display: grid;
- grid-template-columns: 6.2rem minmax(0, 1fr);
- gap: 0.5rem;
- font-size: 0.85rem;
- align-items: baseline;
- }
+  .card-head :global(.ico) {
+    color: var(--muted);
+  }
 
-.status-row dt {
- color: var(--muted);
- }
+  .card-head h3 {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
 
-.status-row dd {
- margin: 0;
- overflow-wrap: anywhere;
- }
+  .spacer {
+    flex: 1;
+  }
 
-.status-row .sub {
- display: block;
- color: var(--muted);
- font-size: 0.78rem;
- }
+  .fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem 1rem;
+    align-items: start;
+  }
 
-.hint {
- margin: 0 0 0.5rem;
- color: var(--muted);
- font-size: 0.8rem;
- }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+  }
 
-.ok {
- color: var(--ok);
- font-size: 0.9rem;
- margin: 0;
- }
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
 
- button.primary {
- align-self: flex-start;
- margin-top: 0.5rem;
- }
+  .toggle-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.7rem 0.85rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+  }
 
- h3 {
- margin: 0 0 0.25rem;
- }
+  .toggle-box .hint {
+    margin: 0;
+  }
+
+  .reg-toggle {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.55rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .reg-toggle input[type='checkbox'] {
+    width: 18px;
+    height: 18px;
+    min-width: 18px;
+    margin: 0;
+    accent-color: var(--primary);
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+
+  .auto-row {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.55rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .auto-row input {
+    width: auto;
+    margin: 0;
+    flex-shrink: 0;
+    accent-color: var(--primary);
+  }
+
+  .inline-action {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+  }
+
+  .inline-action .ok {
+    margin: 0;
+  }
+
+  .copy-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .copy-row input {
+    flex: 1;
+    min-width: 12rem;
+  }
+
+  .actions-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .form-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-top: 0.15rem;
+  }
+
+  .form-foot .ok {
+    margin: 0;
+  }
+
+  .status-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin: 0;
+  }
+
+  .status-row {
+    display: grid;
+    grid-template-columns: 6.2rem minmax(0, 1fr);
+    gap: 0.5rem;
+    font-size: 0.85rem;
+    align-items: baseline;
+    padding: 0.45rem 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .status-row:first-child {
+    border-top: none;
+    padding-top: 0;
+  }
+
+  .status-row dt {
+    color: var(--muted);
+  }
+
+  .status-row dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .status-row .sub {
+    display: block;
+    color: var(--muted);
+    font-size: 0.78rem;
+  }
+
+  .hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+    line-height: 1.5;
+  }
+
+  .ok {
+    color: var(--ok);
+    font-size: 0.86rem;
+    margin: 0;
+  }
+
+  .error {
+    margin: 0;
+  }
+
+  button.primary {
+    align-self: flex-start;
+    margin-top: 0;
+  }
+
+  .actions-row button.primary,
+  .form-foot button.primary {
+    margin-top: 0;
+  }
+
+  h3 {
+    margin: 0;
+  }
+
+  @media (max-width: 760px) {
+    .grid,
+    .fields {
+      grid-template-columns: 1fr;
+    }
+
+    .span-2 {
+      grid-column: auto;
+    }
+  }
 </style>

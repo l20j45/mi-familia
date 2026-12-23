@@ -160,6 +160,14 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
 - Modo kiosco por tablet (`Kiosk.svelte`): modos Cocina, Recibidor, Dormitorio,
   Salud, Finanzas y Puntos; cada tablet recuerda su modo (`fw_kiosk_mode`),
   refresco por WS y wake lock. Etiqueta de menú: «Kiosco».
+- Despensa con carga rápida (`routers/pantry.py`, `Pantry.svelte`): plantilla
+  CSV descargable (`GET /api/pantry/template.csv`, separador `;` con BOM) e
+  importación masiva (`POST /api/pantry/import`) que acepta `;` o `,`, cabeceras
+  con o sin tilde, fechas AAAA-MM-DD o DD/MM/AAAA y sinónimos de ubicación;
+  devuelve filas con error y emite `pantry.imported` por WS.
+- Ajustes por secciones (Familia, Avisos, Cuenta, Calendario, Este dispositivo,
+  Administración) en tarjetas con cabecera e icono; solo el admin ve la
+  configuración de familia.
 - Gamificación (`app/gamification.py`, `routers/gamification.py`):
   puntos por tareas (`points.py`), cupones con catálogo y reembolsos
   (`coupons.py`), logros automáticos con recompensa única, retos familiares
