@@ -16,6 +16,7 @@ from app.media import media_url
 from app.models import Coupon, CouponTemplate, Member, full_name
 from app.points import add_entry, balance
 from app.routers import push as push_utils
+from app.routers import gamification as gamification_utils
 from app.ws import manager
 
 router = APIRouter(prefix="/api/coupons", tags=["coupons"])
@@ -648,6 +649,8 @@ async def _after_change(
     await manager.broadcast("coupons.updated", payload)
     if extra_event:
         await manager.broadcast(extra_event, payload)
+    if action == "completed":
+        await gamification_utils.evaluate_and_publish(session)
     return data, balance_now
 
 

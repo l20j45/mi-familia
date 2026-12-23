@@ -147,6 +147,12 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   histórico; API BGG con `BGG_API_TOKEN` (sin token se añade a mano).
 - Deudas con personas externas y tipos tarjeta de crédito / meses sin intereses
   (pago mensual y progreso).
+- Gamificación (`app/gamification.py`, `routers/gamification.py`):
+  puntos por tareas (`points.py`), cupones con catálogo y reembolsos
+  (`coupons.py`), logros automáticos con recompensa única, retos familiares
+  con meta/fechas y regalos de puntos entre miembros. La evaluación se lanza
+  al completar tareas, usar cupones o regalar; el muro publica logros, retos
+  y regalos.
 
 ## Verificación obligatoria
 

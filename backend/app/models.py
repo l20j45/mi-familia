@@ -531,6 +531,54 @@ class Coupon(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow, index=True)
 
 
+class AchievementUnlock(SQLModel, table=True):
+    """Logro automático desbloqueado por un miembro (una sola vez)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    member_id: int = Field(foreign_key="member.id", index=True)
+    key: str = Field(index=True)  # clave del catálogo ACHIEVEMENTS
+    awarded_points: int = 0
+    unlocked_at: datetime = Field(default_factory=utcnow, index=True)
+
+
+class Challenge(SQLModel, table=True):
+    """Reto familiar temporal con meta y recompensa en puntos."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    title: str
+    description: str = ""
+    metric: str = "tasks"  # tasks | task_points | coupons | gift_points
+    target: int = 5
+    reward_points: int = 10
+    starts_at: date = Field(default_factory=date.today)
+    ends_at: date = Field(default_factory=date.today)
+    active: bool = True
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class ChallengeAward(SQLModel, table=True):
+    """Recompensa entregada a un miembro por superar un reto."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    challenge_id: int = Field(foreign_key="challenge.id", index=True)
+    member_id: int = Field(foreign_key="member.id", index=True)
+    points: int = 0
+    awarded_at: datetime = Field(default_factory=utcnow, index=True)
+
+
+class Gift(SQLModel, table=True):
+    """Regalo de puntos entre miembros de la familia, con mensaje opcional."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    sender_id: int = Field(foreign_key="member.id", index=True)
+    recipient_id: int = Field(foreign_key="member.id", index=True)
+    amount: int = 0
+    message: str = ""
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+
+
 class ListItemNote(SQLModel, table=True):
     """Seguimiento de un elemento de lista (nota con autor y fecha)."""
 

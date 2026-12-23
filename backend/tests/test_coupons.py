@@ -457,13 +457,14 @@ def test_owner_cancel_and_admin_resolve_refund_options(client, admin, member, mo
     assert completed.status_code == 200, completed.text
     assert completed.json()["status"] == "completed"
     assert completed.json()["resolution_note"] == "Ya se hizo"
-    assert _history(client, admin, member["id"])["balance"] == 15
+    # El primer cupón completado desbloquea el logro «Primer capricho» (+5 pts).
+    assert _history(client, admin, member["id"])["balance"] == 20
 
     # Cancelación admin con reembolso.
     third = client.post(
         "/api/coupons/buy", headers=member["headers"], json={"template_id": tpl["id"]}
     ).json()
-    assert third["balance"] == 5
+    assert third["balance"] == 10
     refunded = client.post(
         f"/api/coupons/{third['id']}/resolve",
         headers=admin,
@@ -471,7 +472,7 @@ def test_owner_cancel_and_admin_resolve_refund_options(client, admin, member, mo
     )
     assert refunded.status_code == 200
     assert refunded.json()["refunded_points"] == 10
-    assert _history(client, admin, member["id"])["balance"] == 15
+    assert _history(client, admin, member["id"])["balance"] == 20
 
     # Los avisos push de cupones usan el área de puntos.
     assert notes

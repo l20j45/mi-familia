@@ -303,7 +303,8 @@ test('puntos: tarea con puntos, resumen e historial, y ajuste del admin', async 
   // Resumen e historial en la vista Puntos.
   await page.goto('/#points');
   await expect(page.getByRole('heading', { name: 'Puntos por miembro' })).toBeVisible();
-  await expect(page.locator('.stat-card', { hasText: 'Mi saldo' })).toContainText('10 pts');
+  // 10 pts de la tarea + 5 del logro «Primer paso».
+  await expect(page.locator('.stat-card', { hasText: 'Mi saldo' })).toContainText('15 pts');
   await expect(page.locator('.entry', { hasText: 'Regar E2E' })).toContainText('+10');
 
   // Ajuste manual del admin con motivo obligatorio.
@@ -314,7 +315,7 @@ test('puntos: tarea con puntos, resumen e historial, y ajuste del admin', async 
   await expect(page.locator('.toast')).toContainText('Ajuste aplicado');
   await page.getByRole('tab', { name: 'Resumen' }).click();
   await expect(page.locator('.entry', { hasText: 'Corrección E2E' })).toContainText('-2');
-  await expect(page.locator('.stat-card', { hasText: 'Mi saldo' })).toContainText('8 pts');
+  await expect(page.locator('.stat-card', { hasText: 'Mi saldo' })).toContainText('13 pts');
 
   // El muro refleja la tarea completada con sus puntos.
   await page.goto('/#dashboard');
@@ -405,4 +406,82 @@ test('cupones: catálogo, canje, uso, cupón a medida con diseñador y rechazo c
   // El muro refleja el cupón solicitado.
   await page.goto('/#dashboard');
   await expect(page.locator('.post', { hasText: 'solicitó el cupón a medida «Desayuno E2E»' })).toBeVisible();
+});
+
+test('gamificación: logros, retos editables y regalo de puntos en el muro', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+
+  // Miembro nuevo para recibir el regalo.
+  const createdMember = await page.request.post('/api/auth/members', {
+    headers: auth,
+    data: { name: 'Maria Regalos', username: 'maria_regalos', password: 'pw123456' },
+  });
+  expect(createdMember.ok()).toBeTruthy();
+  const maria = await createdMember.json();
+  const me = await page.request.get('/api/auth/me', { headers: auth }).then((r) => r.json());
+  const adjust = await page.request.post('/api/points/adjust', {
+    headers: auth,
+    data: { member_id: me.id, delta: 100, reason: 'Prueba E2E gamificación' },
+  });
+  expect(adjust.ok()).toBeTruthy();
+
+  // Crear un reto de puntos regalados desde la pestaña Retos.
+  await page.goto('/#points');
+  await page.getByRole('tab', { name: 'Retos' }).click();
+  await page.getByRole('button', { name: 'Nuevo reto' }).click();
+  const challengeForm = page.locator('.challenge-form');
+  await challengeForm.getByLabel('Título del reto').fill('Reto regalo E2E');
+  await challengeForm.getByLabel('Tipo de meta del reto').selectOption('gift_points');
+  await challengeForm.getByLabel('Meta numérica del reto').fill('5');
+  await challengeForm.getByLabel('Recompensa en puntos del reto').fill('12');
+  await challengeForm.getByRole('button', { name: 'Crear reto' }).click();
+  await expect(page.locator('.toast')).toContainText('Reto creado');
+  const challengeCard = page.locator('.challenge-card', { hasText: 'Reto regalo E2E' });
+  await expect(challengeCard).toBeVisible();
+  await expect(challengeCard).toContainText('+12 pts');
+  await expect(challengeCard).toContainText('0 / 5');
+
+  // Editarlo desde la interfaz.
+  await challengeCard.getByRole('button', { name: 'Editar' }).click();
+  await challengeForm.getByLabel('Título del reto').fill('Reto regalo E2E bis');
+  await challengeForm.getByRole('button', { name: 'Guardar cambios' }).click();
+  await expect(page.locator('.toast')).toContainText('Reto actualizado');
+  const editedCard = page.locator('.challenge-card', { hasText: 'Reto regalo E2E bis' });
+  await expect(editedCard).toBeVisible();
+
+  // Regalar 5 puntos a María: se descuenta el saldo, sube al muro y supera el reto.
+  await page.getByRole('tab', { name: 'Regalos' }).click();
+  const giftForm = page.locator('.gift-form');
+  await giftForm.getByLabel('Miembro que recibe los puntos').selectOption(String(maria.id));
+  await giftForm.getByLabel('Puntos a regalar').fill('5');
+  await giftForm.getByLabel('Mensaje (opcional)').fill('Gracias E2E');
+  await giftForm.getByRole('button', { name: 'Regalar puntos' }).click();
+  await expect(page.locator('.toast')).toContainText('Regalaste 5 pts a Maria Regalos');
+  const sentRow = page.locator('.gift-row', { hasText: 'Para Maria Regalos' });
+  await expect(sentRow).toContainText('Gracias E2E');
+  await expect(sentRow).toContainText('−5');
+
+  // El logro «Detalle» se desbloquea automáticamente.
+  await page.getByRole('tab', { name: 'Logros' }).click();
+  await expect(page.locator('.achievement-card.unlocked', { hasText: 'Detalle' })).toBeVisible();
+  await expect(page.locator('.achievement-card.unlocked', { hasText: 'Primer paso' })).toBeVisible();
+
+  // El reto queda superado y el admin puede desactivarlo.
+  await page.getByRole('tab', { name: 'Retos' }).click();
+  await expect(editedCard.locator('.status-chip', { hasText: 'Superado por ti' })).toBeVisible();
+  await expect(editedCard).toContainText('5 / 5');
+  await expect(editedCard.locator('.challenge-winners')).toContainText('Admin');
+  await editedCard.getByRole('button', { name: 'Desactivar' }).click();
+  await expect(page.locator('.toast')).toContainText('Reto desactivado');
+  await expect(editedCard.locator('.status-chip', { hasText: 'Inactivo' })).toBeVisible();
+
+  // El muro publica regalo, logro y reto, y se pueden filtrar.
+  await page.goto('/#dashboard');
+  await expect(page.locator('.post', { hasText: 'regaló 5 pts a Maria Regalos' })).toContainText('Gracias E2E');
+  await expect(page.locator('.post', { hasText: 'desbloqueó el logro «Detalle»' })).toContainText('+5 pts');
+  await expect(page.locator('.post', { hasText: 'superó el reto «Reto regalo E2E bis»' })).toContainText('+12 pts');
+  await page.locator('.feed-chip', { hasText: /^Regalos$/ }).click();
+  await expect(page.locator('.post', { hasText: 'regaló 5 pts a Maria Regalos' })).toBeVisible();
+  await expect(page.locator('.post', { hasText: 'desbloqueó el logro «Detalle»' })).toHaveCount(0);
 });

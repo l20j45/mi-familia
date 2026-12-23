@@ -86,6 +86,9 @@
  { id: 'debt', label: 'Deudas', types: ['debt', 'debt_payment'] },
  { id: 'list', label: 'Listas', types: ['list_item', 'list_created'] },
  { id: 'coupon', label: 'Cupones', types: ['coupon'] },
+ { id: 'achievement', label: 'Logros', types: ['achievement'] },
+ { id: 'challenge', label: 'Retos', types: ['challenge'] },
+ { id: 'gift', label: 'Regalos', types: ['gift'] },
  { id: 'recipe', label: 'Recetas', types: ['recipe'] },
  { id: 'medical', label: 'Salud', types: ['medical'] },
  { id: 'pantry', label: 'Despensa', types: ['pantry'] },
@@ -119,6 +122,8 @@
  item.name,
  item.location,
  item.category,
+ item.recipient_name,
+ item.message,
  item.debtor_name,
  item.lender_name,
  item.reason,
@@ -433,6 +438,12 @@
  const sign = item.delta > 0 ? '+' : '';
  return `ajustó ${sign}${item.delta} pts a ${item.target_name}${item.reason ? ` · ${item.reason}` : ''}`;
  }
+ case 'achievement':
+ return `desbloqueó el logro «${item.title}»${item.points > 0 ? ` · +${item.points} pts` : ''}`;
+ case 'challenge':
+ return `superó el reto «${item.title}»${item.points > 0 ? ` · +${item.points} pts` : ''}`;
+ case 'gift':
+ return `regaló ${item.amount} pts a ${item.recipient_name}${item.message ? ` · ${item.message}` : ''}`;
  case 'coupon': {
   const what = item.is_custom
    ? `el cupón a medida «${item.title}»`
@@ -977,6 +988,12 @@
  <button type="button" class="link inline-link" onclick={() => goto('lists')}>Ver lista</button>
  {:else if item.type === 'coupon'}
  <button type="button" class="link inline-link" onclick={() => goto('points', { tab: 'coupons' })}>Ver cupones</button>
+ {:else if item.type === 'achievement'}
+ <button type="button" class="link inline-link" onclick={() => goto('points', { tab: 'achievements' })}>Ver logros</button>
+ {:else if item.type === 'challenge'}
+ <button type="button" class="link inline-link" onclick={() => goto('points', { tab: 'challenges' })}>Ver retos</button>
+ {:else if item.type === 'gift'}
+ <button type="button" class="link inline-link" onclick={() => goto('points', { tab: 'gifts' })}>Ver regalos</button>
  {:else if item.type === 'recipe'}
  <button type="button" class="link inline-link" onclick={() => goto('meals', { section: 'recetas' })}>Ver recetas</button>
  {:else if item.type === 'medical'}
@@ -1240,6 +1257,8 @@
  </div>
  <div class="pw-actions">
  <button class="link" onclick={() => goto('points', { tab: 'shop' })}>Tienda</button>
+ <button class="link" onclick={() => goto('points', { tab: 'challenges' })}>Retos</button>
+ <button class="link" onclick={() => goto('points', { tab: 'gifts' })}>Regalos</button>
  </div>
  {:else}
  <p class="empty">Cargando puntos…</p>

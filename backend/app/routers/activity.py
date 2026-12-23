@@ -6,9 +6,13 @@ from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
 from app.media import media_url
+from app.gamification import ACHIEVEMENTS_BY_KEY
 from app.models import (
+    AchievementUnlock,
     ActivityComment,
     Appointment,
+    Challenge,
+    ChallengeAward,
     Coupon,
     Debt,
     DebtPayment,
@@ -16,6 +20,7 @@ from app.models import (
     Event,
     Expense,
     FollowUp,
+    Gift,
     ListItem,
     MedicalEntry,
     MedicalStudy,
@@ -122,6 +127,15 @@ def _activity_owner_id(key: str, session: SessionDep) -> int | None:
     if kind == "medicalstudy":
         row = session.get(MedicalStudy, value)
         return row.created_by if row else None
+    if kind == "gift":
+        row = session.get(Gift, value)
+        return row.sender_id if row else None
+    if kind == "achievement":
+        row = session.get(AchievementUnlock, value)
+        return row.member_id if row else None
+    if kind == "challenge":
+        row = session.get(ChallengeAward, value)
+        return row.member_id if row else None
     return None
 
 
@@ -399,6 +413,62 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
                 **actor(done_id),
                 "created_at": _iso(c.completed_at),
             })
+
+    # Logros, retos y regalos de la Fase 3.
+    for u in session.exec(
+        select(AchievementUnlock).order_by(AchievementUnlock.id.desc()).limit(limit)
+    ).all():
+        spec = ACHIEVEMENTS_BY_KEY.get(u.key, {})
+        items.append({
+            "type": "achievement",
+            "id": f"achievement-{u.id}",
+            "achievement_id": u.id,
+            "key": u.key,
+            "title": spec.get("title", u.key),
+            "description": spec.get("description", ""),
+            "points": int(u.awarded_points or 0),
+            "member_id": u.member_id,
+            **actor(u.member_id),
+            "created_at": _iso(u.unlocked_at),
+        })
+
+    challenge_rows = {c.id: c for c in session.exec(select(Challenge)).all()}
+    for a in session.exec(
+        select(ChallengeAward).order_by(ChallengeAward.id.desc()).limit(limit)
+    ).all():
+        challenge = challenge_rows.get(a.challenge_id)
+        items.append({
+            "type": "challenge",
+            "id": f"challenge-{a.id}",
+            "challenge_id": a.challenge_id,
+            "title": challenge.title if challenge else "Reto familiar",
+            "description": (challenge.description or "") if challenge else "",
+            "points": int(a.points or 0),
+            "member_id": a.member_id,
+            **actor(a.member_id),
+            "created_at": _iso(a.awarded_at),
+        })
+
+    for g in session.exec(select(Gift).order_by(Gift.id.desc()).limit(limit)).all():
+        sender = members.get(g.sender_id)
+        recipient = members.get(g.recipient_id)
+        recipient_name = full_name(recipient) if recipient else "?"
+        items.append({
+            "type": "gift",
+            "id": f"gift-{g.id}",
+            "gift_id": g.id,
+            "title": f"Regalo a {recipient_name}",
+            "message": g.message or "",
+            "amount": int(g.amount or 0),
+            "sender_id": g.sender_id,
+            "sender_name": full_name(sender) if sender else "?",
+            "recipient_id": g.recipient_id,
+            "recipient_name": recipient_name,
+            "recipient_color": recipient.color if recipient else "#64748b",
+            "member_id": g.sender_id,
+            **actor(g.sender_id),
+            "created_at": _iso(g.created_at),
+        })
 
     for r in session.exec(select(Recipe).order_by(Recipe.id.desc()).limit(limit)).all():
         items.append({

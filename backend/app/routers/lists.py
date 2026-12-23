@@ -9,6 +9,7 @@ from app.media import media_url
 from app.models import ListItem, ListItemNote, Member, Setting, TaskList
 from app.points import award_item_points, balance, reverse_item_points
 from app.routers import push as push_utils
+from app.routers import gamification as gamification_utils
 from app.ws import manager
 
 router = APIRouter(prefix="/api/lists", tags=["lists"])
@@ -547,6 +548,7 @@ async def patch_item(
     for event in points_events:
         event["balance"] = balance(session, event["member_id"])
         await manager.broadcast("points.updated", event)
+    await gamification_utils.evaluate_and_publish(session)
     return data
 
 

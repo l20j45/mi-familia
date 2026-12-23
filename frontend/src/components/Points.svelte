@@ -24,6 +24,20 @@
     Ban,
     RotateCcw,
     Settings2,
+    Sparkles,
+    ListChecks,
+    Flame,
+    Trophy,
+    CalendarCheck,
+    CalendarDays,
+    Coins,
+    PiggyBank,
+    Crown,
+    Heart,
+    Target,
+    Send,
+    Medal,
+    HandCoins,
   } from 'lucide-svelte';
 
   let { initialTab = null } = $props();
@@ -32,8 +46,41 @@
     { key: 'summary', label: 'Resumen' },
     { key: 'shop', label: 'Tienda' },
     { key: 'coupons', label: 'Mis cupones' },
+    { key: 'achievements', label: 'Logros' },
+    { key: 'challenges', label: 'Retos' },
+    { key: 'gifts', label: 'Regalos' },
     { key: 'admin', label: 'Administrar' },
   ];
+
+  const ACHIEVEMENT_ICONS = {
+    sparkles: Sparkles,
+    'list-checks': ListChecks,
+    flame: Flame,
+    trophy: Trophy,
+    'calendar-check': CalendarCheck,
+    'calendar-days': CalendarDays,
+    coins: Coins,
+    'piggy-bank': PiggyBank,
+    crown: Crown,
+    ticket: Ticket,
+    gift: Gift,
+    heart: Heart,
+    target: Target,
+  };
+
+  const METRIC_FALLBACK = [
+    { value: 'tasks', label: 'Tareas completadas' },
+    { value: 'task_points', label: 'Puntos ganados con tareas' },
+    { value: 'coupons', label: 'Cupones completados' },
+    { value: 'gift_points', label: 'Puntos regalados' },
+  ];
+
+  const CHALLENGE_STATUS = {
+    active: 'En curso',
+    upcoming: 'Próximo',
+    ended: 'Finalizado',
+    inactive: 'Inactivo',
+  };
 
   const STATUS_LABEL = {
     pending: 'Pendiente de aprobación',
@@ -99,6 +146,33 @@
 
   let summaryBeforeAdjust = null;
   let historyBeforeAdjust = null;
+
+  // --- logros ---
+  let achievementsData = $state(null);
+  let achievementsLoading = $state(true);
+
+  // --- retos ---
+  let challengesData = $state(null);
+  let challengesLoading = $state(true);
+  let challengeFormOpen = $state(false);
+  let editingChallengeId = $state(null);
+  let challengeForm = $state({
+    title: '',
+    description: '',
+    metric: 'tasks',
+    target: 5,
+    reward_points: 10,
+    starts_at: '',
+    ends_at: '',
+    active: true,
+    error: '',
+    busy: false,
+  });
+
+  // --- regalos ---
+  let giftsData = $state(null);
+  let giftsLoading = $state(true);
+  let giftForm = $state({ recipient_id: '', amount: '', message: '', error: '', busy: false });
 
   // --- tienda y cupón a medida ---
   let customOpen = $state(false);
@@ -185,7 +259,23 @@
     if (entry.kind === 'adjustment') return 'Ajuste manual';
     if (entry.kind === 'coupon_purchase') return 'Compra de cupón';
     if (entry.kind === 'coupon_refund') return 'Reembolso de cupón';
+    if (entry.kind === 'achievement') return 'Logro desbloqueado';
+    if (entry.kind === 'challenge') return 'Reto superado';
+    if (entry.kind === 'gift_sent') return 'Regalo enviado';
+    if (entry.kind === 'gift_received') return 'Regalo recibido';
     return 'Movimiento';
+  }
+
+  function todayIso(offsetDays = 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function memberName(memberId) {
+    const m = membersList.find((x) => x.member_id === Number(memberId));
+    return m?.name ?? '';
   }
 
   function statusClass(status) {
@@ -197,6 +287,12 @@
       const data = await api.get('/api/points/summary');
       summary = data;
       error = '';
+      const myTotal = data.members?.find(
+        (m) => m.member_id === session.member?.id
+      )?.total;
+      if (couponsData && myTotal != null) {
+        couponsData = { ...couponsData, balance: myTotal };
+      }
       if (!selectedId) selectedId = session.member?.id ?? data.members?.[0]?.member_id ?? null;
       if (!adjustMemberId) adjustMemberId = session.member?.id ?? '';
     } catch (err) {
@@ -260,10 +356,47 @@
     if (id) loadHistory(id);
   });
 
+  async function loadAchievements() {
+    achievementsLoading = true;
+    try {
+      achievementsData = await api.get('/api/achievements');
+    } catch (err) {
+      error = err.message;
+    } finally {
+      achievementsLoading = false;
+    }
+  }
+
+  async function loadChallenges() {
+    challengesLoading = true;
+    try {
+      const includeInactive = session.member?.is_admin ? '?include_inactive=1' : '';
+      challengesData = await api.get(`/api/challenges${includeInactive}`);
+    } catch (err) {
+      error = err.message;
+    } finally {
+      challengesLoading = false;
+    }
+  }
+
+  async function loadGifts() {
+    giftsLoading = true;
+    try {
+      giftsData = await api.get('/api/gifts');
+    } catch (err) {
+      error = err.message;
+    } finally {
+      giftsLoading = false;
+    }
+  }
+
   $effect(() => {
     loadSummary();
     loadTemplates();
     loadCoupons();
+    loadAchievements();
+    loadChallenges();
+    loadGifts();
     const offPoints = on('points.updated', () => {
       loadSummary();
       const id = selectedId;
@@ -273,9 +406,24 @@
       loadCoupons();
       loadTemplates();
     });
+    const offAchievements = on('achievements.updated', () => {
+      loadAchievements();
+      loadSummary();
+    });
+    const offChallenges = on('challenges.updated', () => {
+      loadChallenges();
+      loadSummary();
+    });
+    const offGifts = on('gifts.updated', () => {
+      loadGifts();
+      loadSummary();
+    });
     return () => {
       offPoints();
       offCoupons();
+      offAchievements();
+      offChallenges();
+      offGifts();
       clearTimeout(toastTimer);
     };
   });
@@ -296,6 +444,14 @@
   const allCoupons = $derived(couponsData?.all ?? []);
   const unresolvedCoupons = $derived(allCoupons.filter((c) => !c.is_final));
   const finalCoupons = $derived(allCoupons.filter((c) => c.is_final));
+  const achievementsList = $derived(achievementsData?.achievements ?? []);
+  const achievementRanking = $derived(
+    (achievementsData?.by_member ?? []).slice().sort((a, b) => b.unlocked - a.unlocked)
+  );
+  const challengeList = $derived(challengesData?.challenges ?? []);
+  const challengeMetrics = $derived(challengesData?.metrics ?? METRIC_FALLBACK);
+  const sentGifts = $derived(giftsData?.sent ?? []);
+  const receivedGifts = $derived(giftsData?.received ?? []);
 
   function pickMember(memberId) {
     selectedId = memberId;
@@ -914,6 +1070,276 @@
       adjustBusy = false;
     }
   }
+
+  // --- logros: icono por clave ---
+  function achievementIcon(iconKey) {
+    return ACHIEVEMENT_ICONS[iconKey] ?? Award;
+  }
+
+  // --- retos ---
+  function resetChallengeForm() {
+    challengeForm.title = '';
+    challengeForm.description = '';
+    challengeForm.metric = 'tasks';
+    challengeForm.target = 5;
+    challengeForm.reward_points = 10;
+    challengeForm.starts_at = todayIso();
+    challengeForm.ends_at = todayIso(13);
+    challengeForm.active = true;
+    challengeForm.error = '';
+  }
+
+  function openNewChallenge() {
+    editingChallengeId = null;
+    resetChallengeForm();
+    challengeFormOpen = true;
+  }
+
+  function openEditChallenge(challenge) {
+    editingChallengeId = challenge.id;
+    challengeForm.title = challenge.title;
+    challengeForm.description = challenge.description || '';
+    challengeForm.metric = challenge.metric || 'tasks';
+    challengeForm.target = challenge.target ?? 5;
+    challengeForm.reward_points = challenge.reward_points ?? 10;
+    challengeForm.starts_at = challenge.starts_at || todayIso();
+    challengeForm.ends_at = challenge.ends_at || todayIso(13);
+    challengeForm.active = !!challenge.active;
+    challengeForm.error = '';
+    challengeFormOpen = true;
+  }
+
+  function closeChallengeForm() {
+    challengeFormOpen = false;
+    challengeForm.error = '';
+    challengeForm.busy = false;
+  }
+
+  async function submitChallenge(e) {
+    e.preventDefault();
+    challengeForm.error = '';
+    const title = challengeForm.title.trim();
+    const description = challengeForm.description.trim();
+    const target = Number(challengeForm.target);
+    const reward = Number(challengeForm.reward_points);
+    if (!title) {
+      challengeForm.error = 'Escribe un título para el reto.';
+      return;
+    }
+    if (!Number.isInteger(target) || target < 1 || target > 100000) {
+      challengeForm.error = 'La meta debe ser un número entero mayor que 0.';
+      return;
+    }
+    if (!Number.isInteger(reward) || reward < 1 || reward > 500) {
+      challengeForm.error = 'La recompensa debe estar entre 1 y 500 puntos.';
+      return;
+    }
+    if (!challengeForm.starts_at || !challengeForm.ends_at) {
+      challengeForm.error = 'Indica las fechas de inicio y fin del reto.';
+      return;
+    }
+    if (challengeForm.ends_at < challengeForm.starts_at) {
+      challengeForm.error = 'La fecha de fin no puede ser anterior al inicio.';
+      return;
+    }
+    const editingId = editingChallengeId;
+    const current = challengeList.find((c) => c.id === editingId);
+    const before = [...challengeList];
+    const metricLabel =
+      challengeMetrics.find((m) => m.value === challengeForm.metric)?.label ??
+      challengeForm.metric;
+    const optimistic = {
+      id: editingId ?? tempId('challenge'),
+      title,
+      description,
+      metric: challengeForm.metric,
+      metric_label: metricLabel,
+      target,
+      reward_points: reward,
+      starts_at: challengeForm.starts_at,
+      ends_at: challengeForm.ends_at,
+      active: !!challengeForm.active,
+      status: challengeForm.active ? current?.status ?? 'active' : 'inactive',
+      days_left: current?.days_left ?? 0,
+      progress: current?.progress ?? 0,
+      progress_capped: current?.progress_capped ?? 0,
+      percent: current?.percent ?? 0,
+      completed: current?.completed ?? false,
+      awarded_at: current?.awarded_at ?? '',
+      awarded_points: current?.awarded_points ?? 0,
+      completed_count: current?.completed_count ?? 0,
+      completed_members: current?.completed_members ?? [],
+      created_by: current?.created_by ?? session.member?.id,
+      created_by_name: current?.created_by_name ?? session.member?.name ?? '',
+      created_at: current?.created_at ?? new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    if (challengesData) {
+      challengesData = {
+        ...challengesData,
+        challenges: editingId
+          ? challengesData.challenges.map((c) =>
+              c.id === editingId ? { ...c, ...optimistic } : c
+            )
+          : [optimistic, ...challengesData.challenges],
+      };
+    }
+    challengeForm.busy = true;
+    const payload = {
+      title,
+      description,
+      metric: challengeForm.metric,
+      target,
+      reward_points: reward,
+      starts_at: challengeForm.starts_at,
+      ends_at: challengeForm.ends_at,
+      active: !!challengeForm.active,
+    };
+    try {
+      const saved = editingId
+        ? await api.patch(`/api/challenges/${editingId}`, payload)
+        : await api.post('/api/challenges', payload);
+      if (challengesData) {
+        const list = [...challengesData.challenges];
+        if (editingId) {
+          const idx = list.findIndex((c) => c.id === saved.id);
+          if (idx !== -1) list[idx] = saved;
+        } else {
+          reconcile(list, optimistic.id, saved);
+        }
+        challengesData = { ...challengesData, challenges: list };
+      }
+      challengeFormOpen = false;
+      editingChallengeId = null;
+      showToast(editingId ? 'Reto actualizado' : 'Reto creado');
+      resetChallengeForm();
+    } catch (err) {
+      if (challengesData) {
+        challengesData = { ...challengesData, challenges: before };
+      }
+      challengeFormOpen = true;
+      challengeForm.error = err.message;
+    } finally {
+      challengeForm.busy = false;
+    }
+  }
+
+  async function deactivateChallenge(challenge) {
+    if (String(challenge.id).startsWith('tmp-')) return;
+    const before = [...challengeList];
+    if (challengesData) {
+      challengesData = {
+        ...challengesData,
+        challenges: challengesData.challenges.map((c) =>
+          c.id === challenge.id ? { ...c, active: false, status: 'inactive' } : c
+        ),
+      };
+    }
+    try {
+      const saved = await api.del(`/api/challenges/${challenge.id}`);
+      if (challengesData && saved) {
+        challengesData = {
+          ...challengesData,
+          challenges: challengesData.challenges.map((c) =>
+            c.id === challenge.id ? { ...c, ...saved } : c
+          ),
+        };
+      }
+      showToast('Reto desactivado');
+    } catch (err) {
+      if (challengesData) {
+        challengesData = { ...challengesData, challenges: before };
+      }
+      error = err.message;
+    }
+  }
+
+  // --- regalos ---
+  async function submitGift(e) {
+    e.preventDefault();
+    giftForm.error = '';
+    const recipientId = Number(giftForm.recipient_id);
+    const amount = Number(giftForm.amount);
+    const message = giftForm.message.trim();
+    const recipient = otherMembers.find((m) => m.member_id === recipientId);
+    if (!recipientId || !recipient) {
+      giftForm.error = 'Elige a quién regalar los puntos.';
+      return;
+    }
+    if (!Number.isInteger(amount) || amount < 1 || amount > 500) {
+      giftForm.error = 'El regalo debe estar entre 1 y 500 puntos.';
+      return;
+    }
+    if (amount > balance) {
+      giftForm.error = 'No tienes puntos suficientes.';
+      return;
+    }
+    if (message.length > 200) {
+      giftForm.error = 'El mensaje no puede pasar de 200 caracteres.';
+      return;
+    }
+    const beforeSent = [...sentGifts];
+    const beforeBalance = couponsData?.balance ?? balance;
+    const oldBalance = balance;
+    const temp = {
+      id: tempId('gift'),
+      sender_id: session.member?.id ?? null,
+      sender_name:
+        memberName(session.member?.id) ||
+        `${session.member?.name ?? ''} ${session.member?.last_name ?? ''}`.trim(),
+      sender_color: session.member?.color ?? '#64748b',
+      sender_avatar: session.member?.avatar ?? '',
+      recipient_id: recipient.member_id,
+      recipient_name: recipient.name,
+      recipient_color: recipient.color ?? '#64748b',
+      recipient_avatar: recipient.avatar ?? '',
+      amount,
+      message,
+      created_at: new Date().toISOString(),
+    };
+    giftsData = {
+      ...(giftsData ?? { sent: [], received: [] }),
+      sent: [temp, ...(giftsData?.sent ?? [])],
+    };
+    if (couponsData) {
+      couponsData = { ...couponsData, balance: oldBalance - amount };
+    }
+    giftForm.amount = '';
+    giftForm.message = '';
+    giftForm.busy = true;
+    try {
+      const saved = await api.post('/api/gifts', {
+        recipient_id: recipientId,
+        amount,
+        message,
+      });
+      const savedGift = { ...saved };
+      const nextBalance = Number(saved.balance ?? oldBalance - amount);
+      delete savedGift.balance;
+      const sent = [...(giftsData?.sent ?? [])];
+      reconcile(sent, temp.id, savedGift);
+      giftsData = { ...(giftsData ?? { sent: [], received: [] }), sent };
+      if (couponsData) {
+        couponsData = { ...couponsData, balance: nextBalance };
+      }
+      showToast(`Regalaste ${fmtNumber(amount)} pts a ${recipient.name}`);
+      await Promise.all([loadSummary(), loadGifts(), loadAchievements(), loadChallenges()]);
+    } catch (err) {
+      giftsData = {
+        ...(giftsData ?? { sent: [], received: [] }),
+        sent: beforeSent,
+      };
+      if (couponsData) {
+        couponsData = { ...couponsData, balance: beforeBalance };
+      }
+      giftForm.recipient_id = String(recipientId);
+      giftForm.amount = String(amount);
+      giftForm.message = message;
+      giftForm.error = err.message;
+    } finally {
+      giftForm.busy = false;
+    }
+  }
 </script>
 
 {#snippet couponCard(c, scope)}
@@ -1053,6 +1479,9 @@
       <div class="quick-links">
         <button type="button" class="link" onclick={() => (tab = 'shop')}><ShoppingBag size={15} strokeWidth={1.5} /> Ir a la tienda</button>
         <button type="button" class="link" onclick={() => (tab = 'coupons')}><Ticket size={15} strokeWidth={1.5} /> Mis cupones</button>
+        <button type="button" class="link" onclick={() => (tab = 'achievements')}><Medal size={15} strokeWidth={1.5} /> Logros</button>
+        <button type="button" class="link" onclick={() => (tab = 'challenges')}><Target size={15} strokeWidth={1.5} /> Retos</button>
+        <button type="button" class="link" onclick={() => (tab = 'gifts')}><Gift size={15} strokeWidth={1.5} /> Regalos</button>
       </div>
 
       <section class="card">
@@ -1308,6 +1737,297 @@
           </div>
         </section>
       {/if}
+    {/if}
+  {:else if tab === 'achievements'}
+    <section class="card game-head">
+      <div>
+        <span class="stat-label"><Medal size={15} strokeWidth={1.5} /> Logros de {achievementsData?.member?.name ?? 'la familia'}</span>
+        <strong class="big">{achievementsData?.unlocked_count ?? 0} / {achievementsData?.total ?? 0}</strong>
+        <p class="hint">Los logros se desbloquean solos al completar tareas, ganar puntos, disfrutar cupones, regalar puntos y superar retos. Cada recompensa se suma una sola vez.</p>
+      </div>
+    </section>
+
+    {#if achievementsLoading && !achievementsData}
+      <p class="empty">Cargando logros…</p>
+    {:else}
+      {#if achievementRanking.length > 1}
+        <section class="card">
+          <header class="card-head">
+            <h2><Trophy size={17} strokeWidth={1.5} /> Logros por miembro</h2>
+          </header>
+          <div class="ranking-list">
+            {#each achievementRanking as row (row.member_id)}
+              <div class="ranking-row">
+                <span class="dot" style={`background:${row.color}`}></span>
+                <strong>{row.name}</strong>
+                <span class="ranking-count">{row.unlocked} / {row.total}</span>
+              </div>
+            {/each}
+          </div>
+        </section>
+      {/if}
+
+      {#if achievementsList.length === 0}
+        <section class="card placeholder">
+          <h2><Medal size={18} strokeWidth={1.5} /> Sin logros disponibles</h2>
+          <p>Todavía no hay logros configurados.</p>
+        </section>
+      {:else}
+        <div class="achievement-grid">
+          {#each achievementsList as a (a.key)}
+            {@const AchievementIcon = achievementIcon(a.icon)}
+            <article class="achievement-card" class:unlocked={a.unlocked}>
+              <div class="achievement-icon">
+                <AchievementIcon size={22} strokeWidth={1.5} />
+              </div>
+              <div class="achievement-body">
+                <header class="achievement-head">
+                  <h3>{a.title}</h3>
+                  {#if a.unlocked}
+                    <span class="status-chip st-completed"><CircleCheck size={13} strokeWidth={1.5} /> Conseguido</span>
+                  {:else}
+                    <span class="reward-chip">+{fmtNumber(a.points)} pts</span>
+                  {/if}
+                </header>
+                <p class="achievement-desc">{a.description}</p>
+                <div class="progress-line">
+                  <span class="bar" aria-hidden="true">
+                    <span class="bar-fill" style={`width:${a.unlocked ? 100 : a.percent}%`}></span>
+                  </span>
+                  <small>
+                    {#if a.unlocked}
+                      {a.unlocked_at ? fmtDay(a.unlocked_at) : ''} · +{fmtNumber(a.awarded_points)} pts
+                    {:else}
+                      {fmtNumber(a.progress_capped)} / {fmtNumber(a.target)}
+                    {/if}
+                  </small>
+                </div>
+              </div>
+            </article>
+          {/each}
+        </div>
+      {/if}
+    {/if}
+  {:else if tab === 'challenges'}
+    <section class="card game-head">
+      <div>
+        <span class="stat-label"><Target size={15} strokeWidth={1.5} /> Retos familiares</span>
+        <strong class="big">{challengeList.filter((c) => c.completed).length} superados</strong>
+        <p class="hint">Cada reto premia automáticamente a quien llegue a la meta durante sus fechas. Solo el administrador crea y edita retos.</p>
+      </div>
+      {#if session.member?.is_admin}
+        <button type="button" class="primary" onclick={openNewChallenge}>
+          <Plus size={16} strokeWidth={1.5} /> Nuevo reto
+        </button>
+      {/if}
+    </section>
+
+    {#if challengeFormOpen && session.member?.is_admin}
+      <form class="card challenge-form" onsubmit={submitChallenge}>
+        <header class="card-head">
+          <h2><Target size={17} strokeWidth={1.5} /> {editingChallengeId ? 'Editar reto' : 'Nuevo reto'}</h2>
+          <button type="button" class="ghost icon-btn" onclick={closeChallengeForm} aria-label="Cerrar formulario de reto">
+            <X size={16} strokeWidth={1.5} />
+          </button>
+        </header>
+        <div class="form-grid">
+          <label>
+            Título del reto
+            <input type="text" maxlength="120" bind:value={challengeForm.title} placeholder="Ej. Semana de orden" required />
+          </label>
+          <label>
+            Tipo de meta
+            <select bind:value={challengeForm.metric} aria-label="Tipo de meta del reto">
+              {#each challengeMetrics as m (m.value)}
+                <option value={m.value}>{m.label}</option>
+              {/each}
+            </select>
+          </label>
+          <label>
+            Meta
+            <input type="number" min="1" max="100000" step="1" bind:value={challengeForm.target} aria-label="Meta numérica del reto" required />
+          </label>
+          <label>
+            Recompensa en puntos
+            <input type="number" min="1" max="500" step="1" bind:value={challengeForm.reward_points} aria-label="Recompensa en puntos del reto" required />
+          </label>
+          <label>
+            Inicio
+            <input type="date" bind:value={challengeForm.starts_at} aria-label="Fecha de inicio del reto" required />
+          </label>
+          <label>
+            Fin
+            <input type="date" bind:value={challengeForm.ends_at} aria-label="Fecha de fin del reto" required />
+          </label>
+          <label class="span-2">
+            Descripción (opcional)
+            <textarea rows="2" maxlength="500" bind:value={challengeForm.description} placeholder="Qué hay que conseguir"></textarea>
+          </label>
+        </div>
+        <label class="check-row">
+          <input type="checkbox" bind:checked={challengeForm.active} />
+          Reto activo
+        </label>
+        {#if challengeForm.error}<p class="error" role="alert">{challengeForm.error}</p>{/if}
+        <div class="form-actions">
+          <button type="button" onclick={closeChallengeForm}>Cancelar</button>
+          <button type="submit" class="primary" disabled={challengeForm.busy}>
+            {challengeForm.busy ? 'Guardando…' : editingChallengeId ? 'Guardar cambios' : 'Crear reto'}
+          </button>
+        </div>
+      </form>
+    {/if}
+
+    {#if challengesLoading && !challengesData}
+      <p class="empty">Cargando retos…</p>
+    {:else if !challengeList.length}
+      <section class="card placeholder">
+        <h2><Target size={18} strokeWidth={1.5} /> Sin retos activos</h2>
+        <p>{session.member?.is_admin ? 'Crea un reto con una meta y una recompensa en puntos para animar a la familia.' : 'El administrador todavía no ha publicado ningún reto.'}</p>
+      </section>
+    {:else}
+      <div class="challenge-list">
+        {#each challengeList as c (c.id)}
+          {@const pct = c.completed ? 100 : (c.percent ?? 0)}
+          {@const current = c.completed ? c.target : c.progress_capped}
+          <article class="card challenge-card" class:inactive={!c.active} class:done={c.completed}>
+            <header class="challenge-head">
+              <div class="challenge-tags">
+                {#if c.completed}
+                  <span class="status-chip st-completed"><CircleCheck size={13} strokeWidth={1.5} /> Superado por ti</span>
+                {/if}
+                <span class={`status-chip ${c.active ? 'st-active' : 'st-expired'}`}>
+                  {c.active ? (c.completed ? 'Completado' : CHALLENGE_STATUS[c.status] ?? c.status) : 'Inactivo'}
+                </span>
+              </div>
+              <span class="reward-chip"><Award size={13} strokeWidth={1.5} /> +{fmtNumber(c.reward_points)} pts</span>
+            </header>
+            <h3>{c.title}</h3>
+            {#if c.description}<p class="challenge-desc">{c.description}</p>{/if}
+            <div class="challenge-meta">
+              <span><Target size={13} strokeWidth={1.5} /> {c.metric_label}</span>
+              <span><CalendarDays size={13} strokeWidth={1.5} /> {fmtDay(c.starts_at)} – {fmtDay(c.ends_at)}</span>
+              {#if c.active && c.status === 'active'}
+                <span><Clock size={13} strokeWidth={1.5} /> {c.days_left === 0 ? 'Último día' : c.days_left === 1 ? 'Queda 1 día' : `Quedan ${c.days_left} días`}</span>
+              {/if}
+              {#if c.completed_count > 0}
+                <span><Medal size={13} strokeWidth={1.5} /> {c.completed_count} {c.completed_count === 1 ? 'superado' : 'superados'}</span>
+              {/if}
+            </div>
+            <div class="progress-line">
+              <span class="bar" aria-hidden="true">
+                <span class="bar-fill" style={`width:${pct}%`}></span>
+              </span>
+              <small>{fmtNumber(current)} / {fmtNumber(c.target)}</small>
+            </div>
+            {#if c.completed_members?.length}
+              <p class="challenge-winners">
+                {c.completed_members.map((m) => m.name).join(', ')}
+              </p>
+            {/if}
+            {#if session.member?.is_admin && !String(c.id).startsWith('tmp-')}
+              <div class="challenge-actions">
+                <button type="button" class="ghost" onclick={() => openEditChallenge(c)}>
+                  <Pencil size={14} strokeWidth={1.5} /> Editar
+                </button>
+                {#if c.active}
+                  <button type="button" class="ghost danger" onclick={() => deactivateChallenge(c)}>
+                    <Ban size={14} strokeWidth={1.5} /> Desactivar
+                  </button>
+                {/if}
+              </div>
+            {/if}
+          </article>
+        {/each}
+      </div>
+    {/if}
+  {:else if tab === 'gifts'}
+    <section class="card game-head">
+      <div>
+        <span class="stat-label"><Gift size={15} strokeWidth={1.5} /> Regalos de puntos</span>
+        <strong class="big">{fmtNumber(balance)} pts</strong>
+        <p class="hint">Regala puntos a otra persona de la familia. La transferencia es inmediata y queda en el historial y en el muro.</p>
+      </div>
+    </section>
+
+    <form class="card gift-form" onsubmit={submitGift}>
+      <header class="card-head">
+        <h2><HeartHandshake size={17} strokeWidth={1.5} /> Regalar puntos</h2>
+      </header>
+      {#if otherMembers.length === 0}
+        <p class="empty">Necesitas al menos otra persona en la familia para regalar puntos.</p>
+      {:else}
+        <div class="form-grid">
+          <label>
+            Para
+            <select bind:value={giftForm.recipient_id} aria-label="Miembro que recibe los puntos" required>
+              <option value="">Elige un miembro</option>
+              {#each otherMembers as m (m.member_id)}
+                <option value={m.member_id}>{m.name} · {fmtNumber(m.total)} pts</option>
+              {/each}
+            </select>
+          </label>
+          <label>
+            Puntos a regalar
+            <input type="number" min="1" max="500" step="1" bind:value={giftForm.amount} aria-label="Puntos a regalar" placeholder="Ej. 10" required />
+          </label>
+          <label class="span-2">
+            Mensaje (opcional)
+            <input type="text" maxlength="200" bind:value={giftForm.message} placeholder="Ej. Gracias por tu ayuda" />
+          </label>
+        </div>
+        {#if giftForm.error}<p class="error" role="alert">{giftForm.error}</p>{/if}
+        <div class="form-actions">
+          <button type="submit" class="primary" disabled={giftForm.busy}>
+            <Send size={15} strokeWidth={1.5} /> {giftForm.busy ? 'Regalando…' : 'Regalar puntos'}
+          </button>
+        </div>
+      {/if}
+    </form>
+
+    {#if giftsLoading && !giftsData}
+      <p class="empty">Cargando regalos…</p>
+    {:else}
+      <div class="gift-columns">
+        <section class="card gift-list">
+          <header class="card-head">
+            <h2><Send size={16} strokeWidth={1.5} /> Enviados</h2>
+            <small class="muted">{sentGifts.length}</small>
+          </header>
+          {#if sentGifts.length === 0}
+            <p class="empty">Aún no has regalado puntos.</p>
+          {:else}
+            {#each sentGifts as g (g.id)}
+              <div class="gift-row" class:pending={String(g.id).startsWith('tmp-')}>
+                <div class="gift-main">
+                  <strong>Para {g.recipient_name}</strong>
+                  <small>{fmtDate(g.created_at)}{#if g.message} · “{g.message}”{/if}</small>
+                </div>
+                <span class="delta minus">−{fmtNumber(g.amount)}</span>
+              </div>
+            {/each}
+          {/if}
+        </section>
+        <section class="card gift-list">
+          <header class="card-head">
+            <h2><HandCoins size={16} strokeWidth={1.5} /> Recibidos</h2>
+            <small class="muted">{receivedGifts.length}</small>
+          </header>
+          {#if receivedGifts.length === 0}
+            <p class="empty">Aún no has recibido regalos.</p>
+          {:else}
+            {#each receivedGifts as g (g.id)}
+              <div class="gift-row">
+                <div class="gift-main">
+                  <strong>De {g.sender_name}</strong>
+                  <small>{fmtDate(g.created_at)}{#if g.message} · “{g.message}”{/if}</small>
+                </div>
+                <span class="delta plus">+{fmtNumber(g.amount)}</span>
+              </div>
+            {/each}
+          {/if}
+        </section>
+      </div>
     {/if}
   {:else if tab === 'admin'}
     {#if session.member?.is_admin}
@@ -2543,6 +3263,316 @@
     box-shadow: var(--shadow);
     max-width: calc(100vw - 2rem);
     text-align: center;
+  }
+
+
+  /* --- Fase 3: logros, retos y regalos --- */
+  .game-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+
+  .game-head > div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+    min-width: 220px;
+    flex: 1;
+  }
+
+  .game-head .big {
+    font-size: 1.45rem;
+  }
+
+  .reward-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--primary);
+    background: var(--primary-soft);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ranking-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .ranking-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.86rem;
+  }
+
+  .ranking-row strong {
+    font-weight: 500;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .ranking-count {
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    display: inline-block;
+  }
+
+  .achievement-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 0.7rem;
+  }
+
+  .achievement-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0.8rem;
+    display: flex;
+    gap: 0.7rem;
+    align-items: flex-start;
+  }
+
+  .achievement-card.unlocked {
+    border-color: var(--border-strong);
+  }
+
+  .achievement-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+
+  .achievement-card.unlocked .achievement-icon {
+    background: var(--primary-soft);
+    color: var(--primary);
+  }
+
+  .achievement-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .achievement-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+  }
+
+  .achievement-head h3 {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+
+  .achievement-desc {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+    line-height: 1.35;
+  }
+
+  .progress-line {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .progress-line .bar {
+    display: block;
+    width: 100%;
+  }
+
+  .progress-line .bar-fill {
+    background: var(--primary);
+  }
+
+  .achievement-card.unlocked .progress-line .bar-fill,
+  .challenge-card.done .progress-line .bar-fill {
+    background: #2f6f4e;
+  }
+
+  .progress-line small {
+    font-size: 0.74rem;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .challenge-form,
+  .gift-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  .challenge-form label,
+  .gift-form label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+
+  .challenge-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+  }
+
+  .challenge-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .challenge-card.inactive {
+    opacity: 0.62;
+  }
+
+  .challenge-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .challenge-tags {
+    display: flex;
+    gap: 0.3rem;
+    flex-wrap: wrap;
+  }
+
+  .challenge-card h3 {
+    margin: 0;
+    font-size: 0.98rem;
+  }
+
+  .challenge-desc {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.84rem;
+    line-height: 1.35;
+  }
+
+  .challenge-meta {
+    display: flex;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+    color: var(--muted);
+    font-size: 0.76rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .challenge-meta span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .challenge-winners {
+    margin: 0;
+    font-size: 0.78rem;
+    color: #2f6f4e;
+  }
+
+  .challenge-actions {
+    display: flex;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    margin-top: 0.15rem;
+  }
+
+  .challenge-actions button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  .gift-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 0.7rem;
+  }
+
+  .gift-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+  }
+
+  .gift-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .gift-row:first-of-type {
+    border-top: none;
+  }
+
+  .gift-row.pending {
+    opacity: 0.6;
+  }
+
+  .gift-main {
+    display: flex;
+    flex-direction: column;
+    gap: 0.12rem;
+    min-width: 0;
+  }
+
+  .gift-main strong {
+    font-size: 0.86rem;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
+  .gift-main small {
+    font-size: 0.74rem;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  .gift-form .form-actions {
+    margin-top: 0;
+  }
+
+  .gift-form .form-actions button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
   }
 
   @media (max-width: 620px) {

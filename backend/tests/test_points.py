@@ -56,21 +56,24 @@ def test_task_points_flow_reopen_and_unassigned(client, admin, member):
 
     summary = _summary(client, admin)
     maria = next(m for m in summary["members"] if m["member_id"] == member["id"])
-    assert maria["total"] == 8 and maria["week"] == 8 and maria["month"] == 8
-    assert summary["family"]["week"] == 8
+    # 8 pts de la tarea + 5 del logro «Primer paso».
+    assert maria["total"] == 13 and maria["week"] == 13 and maria["month"] == 13
+    assert summary["family"]["week"] == 13
 
     # Completar de nuevo la misma tarea no duplica el abono.
     r = client.patch(
         f"/api/lists/items/{second['id']}", headers=admin, json={"done": True}
     )
     assert r.status_code == 200
-    assert _history(client, admin, member["id"])["balance"] == 8
+    assert _history(client, admin, member["id"])["balance"] == 13
 
     hist = _history(client, admin, member["id"])
-    assert hist["entries"][0]["delta"] == 8
-    assert hist["entries"][0]["kind"] == "task_done"
-    assert "Sacar basura" in hist["entries"][0]["reason"]
-    assert len(hist["entries"]) == 1
+    task_entry = next(e for e in hist["entries"] if e["kind"] == "task_done")
+    assert task_entry["delta"] == 8
+    assert "Sacar basura" in task_entry["reason"]
+    achievement_entry = next(e for e in hist["entries"] if e["kind"] == "achievement")
+    assert achievement_entry["delta"] == 5
+    assert len(hist["entries"]) == 2
 
     # Cambiar los puntos de una tarea ya hecha no altera lo abonado.
     r = client.patch(
@@ -79,16 +82,16 @@ def test_task_points_flow_reopen_and_unassigned(client, admin, member):
     assert r.status_code == 200
     changed = r.json()
     assert changed["points"] == 12 and changed["awarded_points"] == 8
-    assert _history(client, admin, member["id"])["balance"] == 8
+    assert _history(client, admin, member["id"])["balance"] == 13
 
-    # Al reabrir se revierte lo abonado; al volver a completar aplica el valor nuevo.
+    # Al reabrir se revierte lo abonado; el logro ya desbloqueado permanece.
     r = client.patch(
         f"/api/lists/items/{second['id']}", headers=admin, json={"done": False}
     )
     assert r.status_code == 200
     assert r.json()["awarded_points"] == 0
     hist = _history(client, admin, member["id"])
-    assert hist["balance"] == 0
+    assert hist["balance"] == 5
     assert hist["entries"][0]["delta"] == -8
     assert hist["entries"][0]["kind"] == "task_reopen"
 
@@ -96,7 +99,7 @@ def test_task_points_flow_reopen_and_unassigned(client, admin, member):
         f"/api/lists/items/{second['id']}", headers=admin, json={"done": True}
     )
     assert r.json()["awarded_points"] == 12
-    assert _history(client, admin, member["id"])["balance"] == 12
+    assert _history(client, admin, member["id"])["balance"] == 17
 
     # Tarea sin responsable: completada por María, los puntos van a María.
     r = client.patch(
@@ -104,15 +107,17 @@ def test_task_points_flow_reopen_and_unassigned(client, admin, member):
     )
     assert r.status_code == 200
     assert r.json()["awarded_points"] == 5
-    assert _history(client, admin, member["id"])["balance"] == 17
+    assert _history(client, admin, member["id"])["balance"] == 22
     assert _history(client, admin)["balance"] == 0
 
-    # Tarea con 0 puntos no genera movimiento.
+    # Tarea con 0 puntos no genera movimiento de tarea (sí desbloquea logro).
     r = client.patch(
         f"/api/lists/items/{zero['id']}", headers=admin, json={"done": True}
     )
     assert r.json()["awarded_points"] == 0
-    assert len(_history(client, admin)["entries"]) == 0
+    admin_hist = _history(client, admin)
+    assert not any(e["kind"] == "task_done" for e in admin_hist["entries"])
+    assert admin_hist["balance"] == 5
 
     # El muro muestra la tarea completada con sus puntos y el actor real.
     feed = client.get("/api/activity", headers=admin).json()
@@ -130,7 +135,8 @@ def test_shopping_list_points_disabled_until_enabled(client, admin):
     assert item["points"] == 0
     r = client.patch(f"/api/lists/items/{item['id']}", headers=admin, json={"done": True})
     assert r.json()["awarded_points"] == 0
-    assert _history(client, admin)["balance"] == 0
+    # El primer logro se desbloquea al completar la primera tarea (aunque valga 0).
+    assert _history(client, admin)["balance"] == 5
 
     # Se puede activar expresamente; las nuevas tareas valen 5 por defecto.
     r = client.patch(f"/api/lists/{shop['id']}", headers=admin, json={"points_enabled": True})
@@ -139,7 +145,7 @@ def test_shopping_list_points_disabled_until_enabled(client, admin):
     assert item2["points"] == 5
     r = client.patch(f"/api/lists/items/{item2['id']}", headers=admin, json={"status": "done"})
     assert r.json()["awarded_points"] == 5
-    assert _history(client, admin)["balance"] == 5
+    assert _history(client, admin)["balance"] == 10
 
     # Validaciones de puntos.
     assert client.post(
@@ -203,11 +209,11 @@ def test_admin_adjustments_balance_guard_and_activity(client, admin, member):
     lst = _list(client, admin)
     item = _item(client, admin, lst["id"], "Pintar", points=5)
     client.patch(f"/api/lists/items/{item['id']}", headers=member["headers"], json={"done": True})
-    assert _history(client, admin, member["id"])["balance"] == 11
+    assert _history(client, admin, member["id"])["balance"] == 16
     client.post(
         "/api/points/adjust",
         headers=admin,
-        json={"member_id": member["id"], "delta": -11, "reason": "Dejar a cero"},
+        json={"member_id": member["id"], "delta": -16, "reason": "Dejar a cero"},
     )
     assert _history(client, admin, member["id"])["balance"] == 0
     r = client.patch(f"/api/lists/items/{item['id']}", headers=member["headers"], json={"done": False})
@@ -237,11 +243,11 @@ def test_summary_periods_and_restore_reversal(client, admin, member):
     lst = _list(client, admin)
     item = _item(client, admin, lst["id"], "Lavar coche", points=5)
     client.patch(f"/api/lists/items/{item['id']}", headers=member["headers"], json={"done": True})
-    assert _history(client, admin, member["id"])["balance"] == 12
+    assert _history(client, admin, member["id"])["balance"] == 17
     r = client.post(f"/api/lists/{lst['id']}/archive-done", headers=admin)
     assert r.json()["archived"] == 1
     r = client.post(f"/api/lists/items/{item['id']}/restore", headers=admin)
     assert r.status_code == 200
     restored = r.json()
     assert restored["done"] is False and restored["awarded_points"] == 0
-    assert _history(client, admin, member["id"])["balance"] == 7
+    assert _history(client, admin, member["id"])["balance"] == 12
