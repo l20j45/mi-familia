@@ -144,10 +144,14 @@ def _iso(value: datetime | None) -> str:
 
 
 @router.get("")
-def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> list[dict]:
+def activity_feed(
+    session: SessionDep, _: CurrentMember, limit: int = 50, offset: int = 0
+) -> list[dict]:
     """Unified chronological wall: feed of everything happening in the app."""
     items: list[dict] = []
-    limit = min(limit, 200)
+    limit = max(1, min(limit, 200))
+    offset = max(0, int(offset))
+    fetch = offset + limit
 
     members = {m.id: m for m in session.exec(select(Member)).all()}
 
@@ -171,7 +175,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
             "created_at": _iso(loc.updated_at),
         })
 
-    for p in session.exec(select(Photo).order_by(Photo.id.desc()).limit(limit)).all():
+    for p in session.exec(select(Photo).order_by(Photo.id.desc()).limit(fetch)).all():
         ext = p.filename.rsplit(".", 1)[-1].lower()
         items.append({
             "type": "photo",
@@ -185,7 +189,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
             "created_at": _iso(p.created_at),
         })
 
-    for e in session.exec(select(Event).order_by(Event.id.desc()).limit(limit)).all():
+    for e in session.exec(select(Event).order_by(Event.id.desc()).limit(fetch)).all():
         member = members.get(e.member_id) if e.member_id else None
         items.append({
             "type": "event",
@@ -198,7 +202,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
             "created_at": _iso(e.created_at),
         })
 
-    for x in session.exec(select(Expense).order_by(Expense.id.desc()).limit(limit)).all():
+    for x in session.exec(select(Expense).order_by(Expense.id.desc()).limit(fetch)).all():
         member = members.get(x.member_id) if x.member_id else None
         items.append({
             "type": "expense",
@@ -230,7 +234,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
             paid_by_debt.get(pay.debt_id, 0) + pay.amount, 2
         )
 
-    debt_rows = session.exec(select(Debt).order_by(Debt.id.desc()).limit(limit)).all()
+    debt_rows = session.exec(select(Debt).order_by(Debt.id.desc()).limit(fetch)).all()
     debts_by_id = {d.id: d for d in debt_rows}
     for d in debt_rows:
         paid = round(paid_by_debt.get(d.id, 0), 2)
@@ -258,7 +262,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
         })
 
     for pay in session.exec(
-        select(DebtPayment).order_by(DebtPayment.id.desc()).limit(limit)
+        select(DebtPayment).order_by(DebtPayment.id.desc()).limit(fetch)
     ).all():
         d = debts_by_id.get(pay.debt_id) or session.get(Debt, pay.debt_id)
         if d is None:
@@ -289,7 +293,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
         (l for l in all_lists if not l.private),
         key=lambda l: l.created_at.isoformat() if l.created_at else "",
         reverse=True,
-    )[:limit]
+    )[:fetch]
     for l in public_lists:
         items.append({
             "type": "list_created",
@@ -309,7 +313,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
             select(ListItem)
             .where(ListItem.list_id.in_(public_ids))  # type: ignore[attr-defined]
             .order_by(ListItem.created_at.desc())
-            .limit(limit)
+            .limit(fetch)
         ).all()
     for it in item_rows:
         parent = lists.get(it.list_id)
@@ -350,7 +354,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
         select(PointEntry)
         .where(PointEntry.kind == "adjustment")
         .order_by(PointEntry.id.desc())
-        .limit(limit)
+        .limit(fetch)
     ).all():
         target = members.get(pe.member_id)
         actor_id = pe.created_by or pe.member_id
@@ -368,7 +372,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
         })
 
     # Cupones: compra/solicitud, cumplimiento y confirmación.
-    for c in session.exec(select(Coupon).order_by(Coupon.id.desc()).limit(limit)).all():
+    for c in session.exec(select(Coupon).order_by(Coupon.id.desc()).limit(fetch)).all():
         owner = members.get(c.member_id)
         fulfiller = members.get(c.fulfiller_id) if c.fulfiller_id else None
         common = {
@@ -416,7 +420,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
 
     # Logros, retos y regalos de la Fase 3.
     for u in session.exec(
-        select(AchievementUnlock).order_by(AchievementUnlock.id.desc()).limit(limit)
+        select(AchievementUnlock).order_by(AchievementUnlock.id.desc()).limit(fetch)
     ).all():
         spec = ACHIEVEMENTS_BY_KEY.get(u.key, {})
         items.append({
@@ -434,7 +438,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
 
     challenge_rows = {c.id: c for c in session.exec(select(Challenge)).all()}
     for a in session.exec(
-        select(ChallengeAward).order_by(ChallengeAward.id.desc()).limit(limit)
+        select(ChallengeAward).order_by(ChallengeAward.id.desc()).limit(fetch)
     ).all():
         challenge = challenge_rows.get(a.challenge_id)
         items.append({
@@ -449,7 +453,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
             "created_at": _iso(a.awarded_at),
         })
 
-    for g in session.exec(select(Gift).order_by(Gift.id.desc()).limit(limit)).all():
+    for g in session.exec(select(Gift).order_by(Gift.id.desc()).limit(fetch)).all():
         sender = members.get(g.sender_id)
         recipient = members.get(g.recipient_id)
         recipient_name = full_name(recipient) if recipient else "?"
@@ -470,7 +474,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
             "created_at": _iso(g.created_at),
         })
 
-    for r in session.exec(select(Recipe).order_by(Recipe.id.desc()).limit(limit)).all():
+    for r in session.exec(select(Recipe).order_by(Recipe.id.desc()).limit(fetch)).all():
         items.append({
             "type": "recipe",
             "id": f"recipe-{r.id}",
@@ -482,7 +486,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
         })
 
     for p in session.exec(
-        select(PantryItem).order_by(PantryItem.id.desc()).limit(limit)
+        select(PantryItem).order_by(PantryItem.id.desc()).limit(fetch)
     ).all():
         items.append({
             "type": "pantry",
@@ -496,7 +500,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
         })
 
     for s in session.exec(
-        select(ScheduleEntry).order_by(ScheduleEntry.id.desc()).limit(limit)
+        select(ScheduleEntry).order_by(ScheduleEntry.id.desc()).limit(fetch)
     ).all():
         items.append({
             "type": "schedule",
@@ -522,7 +526,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
         select(FollowUp)
         .where(FollowUp.show_on_wall == True)  # noqa: E712
         .order_by(FollowUp.id.desc())
-        .limit(limit)
+        .limit(fetch)
     ).all():
         if f.private:
             continue
@@ -546,7 +550,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
         select(Appointment)
         .where(Appointment.show_on_wall == True)  # noqa: E712
         .order_by(Appointment.id.desc())
-        .limit(limit)
+        .limit(fetch)
     ).all():
         if a.private:
             continue
@@ -569,7 +573,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
         select(MedicalEntry)
         .where(MedicalEntry.show_on_wall == True)  # noqa: E712
         .order_by(MedicalEntry.id.desc())
-        .limit(limit)
+        .limit(fetch)
     ).all():
         if e.private:
             continue
@@ -590,7 +594,7 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
         select(MedicalStudy)
         .where(MedicalStudy.show_on_wall == True)  # noqa: E712
         .order_by(MedicalStudy.id.desc())
-        .limit(limit)
+        .limit(fetch)
     ).all():
         if st.private:
             continue
@@ -608,8 +612,11 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
             "created_at": _iso(st.created_at),
         })
 
-    items.sort(key=lambda x: x.get("created_at") or "", reverse=True)
-    items = items[:limit]
+    items.sort(
+        key=lambda x: (x.get("created_at") or "", str(x.get("id") or "")),
+        reverse=True,
+    )
+    items = items[offset : offset + limit]
 
     # Comentarios de cada actividad (como en una red social)
     keys = [item["id"] for item in items]

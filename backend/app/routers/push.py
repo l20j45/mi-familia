@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import threading
 import time
@@ -16,6 +17,7 @@ from app.security import decode_token
 from app.ws import manager
 
 router = APIRouter(prefix="/api/push", tags=["push"])
+logger = logging.getLogger("app.push")
 
 VAPID_FILE = DATA_DIR / "vapid.json"
 _VAPID: dict | None = None
@@ -175,11 +177,13 @@ def _send_fcm(
             return True
     access = _fcm_access_token(creds)
     if not access:
+        logger.warning("FCM: no se pudo obtener el token de acceso de Google")
         return False
     project_id = creds.get("project_id")
     endpoint = f"https://fcm.googleapis.com/v1/projects/{project_id}/messages:send"
     headers = {"Authorization": f"Bearer {access}"}
     dead: list[str] = []
+    sent = 0
     for token in tokens:
         payload = {
             "message": {
@@ -196,12 +200,23 @@ def _send_fcm(
         try:
             res = httpx.post(endpoint, headers=headers, json=payload, timeout=8.0)
             if res.status_code == 200:
+                sent += 1
                 continue
             text = res.text or ""
             if res.status_code == 404 or "UNREGISTERED" in text or "registration-token-not-registered" in text:
                 dead.append(token)
-        except Exception:
+            else:
+                logger.warning(
+                    "FCM rechazó un envío (%s) area=%s: %s",
+                    res.status_code,
+                    area,
+                    text[:300],
+                )
+        except Exception as exc:
+            logger.warning("FCM error de red area=%s: %s", area, type(exc).__name__)
             continue
+    if sent:
+        logger.info("FCM enviados %s/%s (area=%s route=%s)", sent, len(tokens), area, route)
     if dead:
         with next(get_session()) as session:
             for row in session.exec(select(FcmToken).where(FcmToken.token.in_(dead))).all():  # type: ignore[attr-defined]
@@ -277,6 +292,8 @@ def _send_webpush(
                 if status in (404, 410):
                     session.delete(sub)
                     session.commit()
+                else:
+                    logger.warning("WebPush falló (status %s): %s", status, type(exc).__name__)
 
 
 def _deliver(member_ids: list[int], title: str, body: str, area: str, route: str) -> None:
@@ -284,39 +301,58 @@ def _deliver(member_ids: list[int], title: str, body: str, area: str, route: str
     try:
         _send_webpush(member_ids, title, body, route)
     except Exception:
-        pass
+        logger.exception("Error enviando WebPush area=%s", area)
     manager.notify_members(member_ids, title, body, {"area": area, "route": route})
     try:
         _send_fcm(member_ids, title, body, area, route)
     except Exception:
-        pass
+        logger.exception("Error enviando FCM area=%s", area)
 
 
-def notify(member_ids: list[int], title: str, body: str, area: str | None = None) -> None:
+def notify(
+    member_ids: list[int],
+    title: str,
+    body: str,
+    area: str | None = None,
+    bypass_presence: bool = False,
+) -> None:
     """Avisa a los miembros indicados, respetando sus silencios y la pantalla que ven."""
     ids = list(dict.fromkeys(int(i) for i in member_ids if i is not None))
     if not ids:
         return
-    ids = [i for i in ids if not _suppressed(i, area)]
+    if not bypass_presence:
+        ids = [i for i in ids if not _suppressed(i, area)]
     if area:
         muted = _muted_members(ids, area)
         ids = [i for i in ids if i not in muted]
     if not ids:
+        logger.info("Aviso omitido (area=%s): todos silenciados o viendo la pantalla", area)
         return
     route = AREAS[area][1] if area in AREAS else "dashboard"
+    logger.info("Aviso area=%s route=%s miembros=%s", area, route, ids)
     threading.Thread(
         target=_deliver, args=(ids, title, body, area or "", route), daemon=True
     ).start()
 
 
 def notify_all_except(
-    except_member_id: int, title: str, body: str, area: str | None = None
+    except_member_id: int,
+    title: str,
+    body: str,
+    area: str | None = None,
+    bypass_presence: bool = False,
 ) -> None:
     with next(get_session()) as session:
         from app.models import Member
 
         ids = [m.id for m in session.exec(select(Member)).all()]
-    notify([i for i in ids if i != except_member_id], title, body, area)
+    notify(
+        [i for i in ids if i != except_member_id],
+        title,
+        body,
+        area,
+        bypass_presence=bypass_presence,
+    )
 
 
 class SubscribeInput(BaseModel):

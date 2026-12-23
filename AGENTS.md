@@ -177,7 +177,13 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   al cambiarla uno mismo). Los tokens antiguos sin `jti` se adoptan como
   «Sesión anterior» para poder revocarlos. `api.logout()` revoca la sesión actual.
 - Muro: en la configuración de widgets hay botones «Mostrar todo» y «Ocultar
-  todo» (persistidos en `fw_widgets`).
+  todo» (persistidos en `fw_widgets`). El número de entradas del muro es
+  configurable (20, 50, 100 o Todo; `fw_feed_limit`): `GET /api/activity` acepta
+  `limit` y `offset` con orden estable, y en modo «Todo» las páginas de 50 se
+  cargan solas al acercarse al final (IntersectionObserver + botón de respaldo).
+- Avisos de ubicación: `POST /api/map/me` avisa siempre aunque el otro miembro
+  esté mirando el mapa (`bypass_presence=True`); `push.py` registra los envíos
+  y rechazos de FCM/WebPush en los logs (`app.push`).
 - Gamificación (`app/gamification.py`, `routers/gamification.py`):
   puntos por tareas (`points.py`), cupones con catálogo y reembolsos
   (`coupons.py`), logros automáticos con recompensa única, retos familiares
@@ -203,11 +209,16 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
 - `faster-whisper` (ctranslate2) se instala también en la imagen Docker de la Pi; requiere `libgomp1` y `av==16.1.0` (PyAV 17+ rompe faster-whisper 1.2.1).
 - Modelo perezoso en el volumen `/app/data/whisper`; se elige con `WHISPER_MODEL` (por defecto `base`).
 
-## Despliegue (Raspberry Pi 192.168.50.149)
+## Despliegue (Raspberry Pi 192.168.50.149 vía proxy)
 
 ```bash
 docker compose up -d --build     # app en :9040, SQLite en volumen backend-data
 ```
+
+- Acceso actual: `ssh -p 32801 l20j45@proxy112.r3proxy.com` (antes
+  `proxy111.r3proxy.com:31635`; la IP directa `192.168.50.149` puede no verse
+  desde fuera). Publicación completa:
+  `RELEASE_HOST=l20j45@proxy112.r3proxy.com PI_PORT=32801 RUN_E2E=1 ./scripts/release.sh X.Y.Z "Notas"`.
 
 - `.env` junto al compose: `SECRET_KEY`, `PAPRA_URL`, `PAPRA_API_KEY`, `PAPRA_ORG_ID`
 - Papra corre en la misma Pi (`documentos`, :1221, https://documentos.l20j45.us)

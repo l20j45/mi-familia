@@ -173,7 +173,11 @@ async def share_location(
         if where:
             text += f": {where}"
         notify_all_except(
-            member.id, "Ubicación compartida", f"{text}.", area="map"
+            member.id,
+            "Ubicación compartida",
+            f"{text}.",
+            area="map",
+            bypass_presence=True,  # siempre avisar, aunque el otro esté mirando el mapa
         )
     return data
 

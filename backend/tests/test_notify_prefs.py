@@ -98,6 +98,7 @@ def test_map_share_notifies_family_and_opens_map(client, admin, member, monkeypa
     assert member_id == member["id"]
     assert "Maria" in text and "Casa" in text
     assert calls[0][1]["area"] == "map"
+    assert calls[0][1]["bypass_presence"] is True
     assert "Ubicación" in title
 
     # Las actualizaciones periódicas no repiten el aviso.
@@ -112,3 +113,28 @@ def test_map_share_notifies_family_and_opens_map(client, admin, member, monkeypa
     # El aviso de ubicación se puede silenciar como los demás.
     prefs = client.get("/api/push/prefs", headers=admin).json()
     assert {a["key"]: a for a in prefs["areas"]}["map"]["enabled"] is True
+
+
+def test_location_notification_ignores_current_screen(client, admin, member, monkeypatch):
+    """Aunque el otro miembro esté mirando el mapa, el aviso de ubicación llega."""
+    calls = _capture(monkeypatch)
+    r = client.post(
+        "/api/push/presence", headers=member["headers"], json={"area": "map"}
+    )
+    assert r.status_code == 200
+    # Un aviso normal de mapa sí se suprime por presencia...
+    push_utils.notify([member["id"]], "Mapa", "x", area="map")
+    assert calls == []
+    # ...pero compartir ubicación lo fuerza para no perder el aviso.
+    r = client.post(
+        "/api/map/me",
+        headers=admin,
+        json={"lat": 19.43, "lng": -99.13, "label": "Casa"},
+    )
+    assert r.status_code == 200, r.text
+    assert len(calls) == 1
+    ids, title, body, area, route = calls[0]
+    assert ids == [member["id"]]
+    assert title == "Ubicación compartida"
+    assert "Admin" in body and "Casa" in body
+    assert area == "map" and route == "map"

@@ -724,3 +724,38 @@ test('móvil: Share Target abre el contacto compartido una sola vez', async ({ p
   await expect(page.locator('.contacts')).toBeVisible();
   await expect(page.locator('.modal', { hasText: 'Nuevo contacto' })).toHaveCount(0);
 });
+
+test('muro: límite configurable y carga perezosa de entradas', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  await page.goto('/#settings');
+  const list = await page.request.post('/api/lists', {
+    headers: auth,
+    data: { name: 'Muro E2E', kind: 'todo' },
+  });
+  expect(list.ok()).toBeTruthy();
+  const lid = (await list.json()).id;
+  for (let i = 0; i < 60; i++) {
+    const item = await page.request.post(`/api/lists/${lid}/items`, {
+      headers: auth,
+      data: { text: `Muro E2E ${i}` },
+    });
+    expect(item.ok()).toBeTruthy();
+  }
+
+  await page.goto('/#dashboard');
+  const limit = page.locator('.feed-limit select');
+  await expect(limit).toHaveValue('50');
+  await expect(page.locator('.post')).toHaveCount(50);
+
+  await limit.selectOption('20');
+  await expect(page.locator('.post')).toHaveCount(20);
+  await page.reload();
+  await expect(page.locator('.feed-limit select')).toHaveValue('20');
+  await expect(page.locator('.post')).toHaveCount(20);
+
+  await page.locator('.feed-limit select').selectOption('all');
+  await expect(page.locator('.post')).toHaveCount(50);
+  await page.locator('.feed-more').scrollIntoViewIfNeeded();
+  await expect.poll(() => page.locator('.post').count(), { timeout: 10000 }).toBeGreaterThan(50);
+});

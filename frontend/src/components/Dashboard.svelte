@@ -7,7 +7,7 @@
  import { tempId } from '../lib/optimistic.js';
  import { getCurrentPositionCompat } from '../lib/native.js';
  import { isNativeApp } from '../lib/server.js';
- import { onDestroy } from 'svelte';
+ import { onDestroy, onMount } from 'svelte';
  import {
   Mic, Square, Loader2, MapPin, MessageSquare, Send, Trash2, CalendarPlus, Dices, Search, X, Award,
  } from 'lucide-svelte';
@@ -97,7 +97,24 @@
  ];
  let feedFilter = $state('all');
  let feedSearch = $state('');
- let loadedLimit = 40;
+ const FEED_LIMIT_KEY = 'fw_feed_limit';
+ const FEED_PAGE = 50;
+ const FEED_FILTER_FETCH = 200;
+ function initialFeedLimit() {
+  try {
+   const saved = localStorage.getItem(FEED_LIMIT_KEY);
+   if (['20', '50', '100', 'all'].includes(saved)) return saved;
+  } catch {
+   /* sin almacenamiento */
+  }
+  return '50';
+ }
+ let feedLimit = $state(initialFeedLimit());
+ let feedHasMore = $state(false);
+ let feedLoadingMore = $state(false);
+ let feedSentinel = $state(null);
+ let feedSeq = 0;
+ let feedRefreshTimer = null;
 
  const normalizeText = (value) =>
  String(value ?? '')
@@ -153,16 +170,21 @@
  feedSearch = '';
  }
 
- // Al buscar o filtrar se piden más publicaciones para encontrar también las antiguas.
+ // Al buscar o filtrar se recarga la vista (se piden más publicaciones para
+ // encontrar también las antiguas); con el muro normal se respeta el límite.
+ let filtersReady = false;
  $effect(() => {
- const want = feedFilter !== 'all' || feedSearch.trim() ? 200 : 40;
- if (want === loadedLimit) return;
- clearTimeout(filterTimer);
- filterTimer = setTimeout(() => {
- if (want === loadedLimit) return;
- loadFeed(want);
- }, want > loadedLimit ? 250 : 0);
- return () => clearTimeout(filterTimer);
+  const filter = feedFilter;
+  const search = feedSearch;
+  void filter;
+  void search;
+  if (!filtersReady) {
+   filtersReady = true;
+   return;
+  }
+  clearTimeout(filterTimer);
+  filterTimer = setTimeout(() => loadFeed(), 220);
+  return () => clearTimeout(filterTimer);
  });
 
  onDestroy(() => {
@@ -231,13 +253,123 @@
  }
  }
 
- async function loadFeed(limit = loadedLimit) {
- loadedLimit = limit;
- try {
- const data = await api.get(`/api/activity?limit=${limit}`);
- feed = data.filter((item) => item.type !== 'message');
- } catch { /* 401 handled globally */ }
+ function sortFeed(rows) {
+  return [...rows].sort((a, b) => {
+   const da = a.created_at || '';
+   const db = b.created_at || '';
+   if (da !== db) return da < db ? 1 : -1;
+   return String(b.id || '').localeCompare(String(a.id || ''));
+  });
  }
+
+ async function loadFeed() {
+  const seq = ++feedSeq;
+  const filtered = feedFilter !== 'all' || !!feedSearch.trim();
+  const allMode = feedLimit === 'all' && !filtered;
+  const pageSize = filtered
+   ? FEED_FILTER_FETCH
+   : feedLimit === 'all'
+     ? FEED_PAGE
+     : Number(feedLimit);
+  const requestLimit = allMode ? pageSize + 1 : pageSize;
+  feedLoadingMore = false;
+  try {
+   const data = await api.get(`/api/activity?limit=${requestLimit}&offset=0`);
+   if (seq !== feedSeq) return;
+   const rows = data.filter((item) => item.type !== 'message');
+   feed = rows.slice(0, pageSize);
+   feedHasMore = allMode && data.length > pageSize;
+  } catch {
+   /* 401 handled globally */
+  }
+ }
+
+ async function refreshFeedHead() {
+  // Con «Todo» y páginas ya cargadas, refresca la cabecera sin perder lo antiguo.
+  const filtered = feedFilter !== 'all' || !!feedSearch.trim();
+  if (feedLimit !== 'all' || filtered || feed.length <= FEED_PAGE) {
+   await loadFeed();
+   return;
+  }
+  const seq = ++feedSeq;
+  try {
+   const data = await api.get(`/api/activity?limit=${FEED_PAGE}&offset=0`);
+   if (seq !== feedSeq) return;
+   const fresh = data.filter((item) => item.type !== 'message');
+   const seen = new Set();
+   const merged = [...fresh, ...feed].filter((item) => {
+    if (seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+   });
+   feed = sortFeed(merged);
+  } catch {
+   /* 401 handled globally */
+  }
+ }
+
+ function scheduleFeedRefresh() {
+  clearTimeout(feedRefreshTimer);
+  feedRefreshTimer = setTimeout(() => refreshFeedHead(), 250);
+ }
+
+ async function loadMoreFeed() {
+  if (feedLoadingMore || !feedHasMore) return;
+  if (feedLimit !== 'all' || feedFilter !== 'all' || feedSearch.trim()) return;
+  feedLoadingMore = true;
+  const seq = feedSeq;
+  const offset = feed.length;
+  try {
+   const data = await api.get(`/api/activity?limit=${FEED_PAGE + 1}&offset=${offset}`);
+   if (seq !== feedSeq) return;
+   const rows = data.filter((item) => item.type !== 'message');
+   const page = rows.slice(0, FEED_PAGE);
+   const seen = new Set(feed.map((item) => item.id));
+   feed = [...feed, ...page.filter((item) => !seen.has(item.id))];
+   feedHasMore = data.length > FEED_PAGE;
+  } catch {
+   /* 401 handled globally */
+  } finally {
+   feedLoadingMore = false;
+  }
+ }
+
+ function changeFeedLimit(e) {
+  const value = e.currentTarget.value;
+  if (!['20', '50', '100', 'all'].includes(value)) return;
+  feedLimit = value;
+  try {
+   localStorage.setItem(FEED_LIMIT_KEY, value);
+  } catch {
+   /* sin almacenamiento */
+  }
+  loadFeed();
+ }
+
+ // Al acercarse al final con «Todo», carga la siguiente página por scroll.
+ $effect(() => {
+  const hasItems = feed.length > 0;
+  const filtered = feedFilter !== 'all' || !!feedSearch.trim();
+  if (
+   !hasItems ||
+   !feedSentinel ||
+   !feedHasMore ||
+   feedLoadingMore ||
+   feedLimit !== 'all' ||
+   filtered
+  ) {
+   return;
+  }
+  if (typeof IntersectionObserver === 'undefined') return;
+  const observer = new IntersectionObserver(
+   (entries) => {
+    if (entries.some((entry) => entry.isIntersecting)) loadMoreFeed();
+   },
+   { rootMargin: '500px 0px' }
+  );
+  observer.observe(feedSentinel);
+  return () => observer.disconnect();
+ });
 
  // ---------- comentarios del muro ----------
  function toggleThread(item) {
@@ -374,16 +506,19 @@
  return d.toLocaleDateString('es-ES', { day: 'numeric', month: 'long' });
  }
 
- $effect(() => {
- loadFeed();
- const off = on('*', (m) => {
- if (m.type === 'activity.comment') {
- applyCommentEvent(m.payload);
- return;
- }
- loadFeed();
- });
- return off;
+ onMount(() => {
+  loadFeed();
+  const off = on('*', (m) => {
+   if (m.type === 'activity.comment') {
+    applyCommentEvent(m.payload);
+    return;
+   }
+   scheduleFeedRefresh();
+  });
+  return () => {
+   off();
+   clearTimeout(feedRefreshTimer);
+  };
  });
 
  async function post(e) {
@@ -919,6 +1054,7 @@
 
  <!-- Filtros y búsqueda del muro -->
  <div class="feed-tools">
+ <div class="feed-toolbar">
  <div class="feed-search">
  <Search size={16} strokeWidth={1.5} />
  <input
@@ -939,6 +1075,20 @@
  </button>
  {/if}
  </div>
+ <label class="feed-limit">
+ <span>Mostrar</span>
+ <select
+ value={feedLimit}
+ onchange={changeFeedLimit}
+ aria-label="Entradas visibles del muro"
+ >
+ <option value="20">20 últimas</option>
+ <option value="50">50 últimas</option>
+ <option value="100">100 últimas</option>
+ <option value="all">Todo</option>
+ </select>
+ </label>
+ </div>
  <div class="feed-chips" role="group" aria-label="Filtrar publicaciones por tipo">
  {#each FEED_FILTERS as f (f.id)}
  <button
@@ -958,6 +1108,13 @@
  {feedFiltered.length} {feedFiltered.length === 1 ? 'publicación' : 'publicaciones'} de {feed.length}
  </span>
  <button type="button" class="link" onclick={clearFeedFilters}>Quitar filtros</button>
+ </div>
+ {:else if feed.length}
+ <div class="feed-meta">
+ <span>
+ {feed.length} {feed.length === 1 ? 'publicación' : 'publicaciones'} ·
+ {feedLimit === 'all' ? 'todo el muro' : `últimas ${feedLimit}`}
+ </span>
  </div>
  {/if}
  </div>
@@ -1125,6 +1282,18 @@
  {/if}
  </article>
  {/each}
+
+ {#if feedLimit === 'all' && !feedIsFiltered && feed.length}
+ <div class="feed-more" bind:this={feedSentinel}>
+ {#if feedHasMore}
+ <button type="button" class="ghost" onclick={loadMoreFeed} disabled={feedLoadingMore}>
+ {feedLoadingMore ? 'Cargando más…' : 'Cargar más publicaciones'}
+ </button>
+ {:else}
+ <p class="feed-end">No hay más publicaciones.</p>
+ {/if}
+ </div>
+ {/if}
  </div>
 
  <!-- Sidebar -->
@@ -2311,6 +2480,50 @@
  display: flex;
  flex-direction: column;
  gap: 0.5rem;
+ }
+
+ .feed-toolbar {
+ display: flex;
+ align-items: center;
+ gap: 0.5rem;
+ flex-wrap: wrap;
+ }
+
+ .feed-toolbar .feed-search {
+ flex: 1;
+ min-width: 180px;
+ }
+
+ .feed-limit {
+ display: inline-flex;
+ align-items: center;
+ gap: 0.4rem;
+ color: var(--muted);
+ font-size: 0.8rem;
+ white-space: nowrap;
+ flex-shrink: 0;
+ }
+
+ .feed-limit select {
+ width: auto;
+ padding: 0.45rem 1.8rem 0.45rem 0.65rem;
+ font-size: 0.82rem;
+ }
+
+ .feed-more {
+ display: flex;
+ justify-content: center;
+ padding: 0.35rem 0 0.2rem;
+ }
+
+ .feed-more button {
+ min-height: 40px;
+ }
+
+ .feed-end {
+ margin: 0;
+ color: var(--muted);
+ font-size: 0.82rem;
  }
 
  .feed-search {

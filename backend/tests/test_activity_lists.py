@@ -193,3 +193,29 @@ def test_activity_debts_and_payments(client, admin):
     assert payment["amount"] == 100
     assert payment["debtor_name"] == "Juan Pérez"
     assert payment["member_name"] == "Admin"
+
+
+def test_activity_pagination_offset(client, admin):
+    lst = client.post(
+        "/api/lists", headers=admin, json={"name": "Paginada", "kind": "todo"}
+    )
+    assert lst.status_code == 200, lst.text
+    lid = lst.json()["id"]
+    for i in range(5):
+        r = client.post(
+            f"/api/lists/{lid}/items", headers=admin, json={"text": f"Tarea {i}"}
+        )
+        assert r.status_code == 200, r.text
+
+    full = client.get("/api/activity?limit=10", headers=admin).json()
+    assert len(full) >= 6
+    p1 = client.get("/api/activity?limit=3&offset=0", headers=admin).json()
+    p2 = client.get("/api/activity?limit=3&offset=3", headers=admin).json()
+    assert len(p1) == 3 and len(p2) == 3
+    assert {x["id"] for x in p1}.isdisjoint({x["id"] for x in p2})
+    assert [x["id"] for x in p1 + p2] == [x["id"] for x in full[:6]]
+    # Las fechas siguen en orden descendente en cada página
+    dates = [x["created_at"] for x in p2]
+    assert dates == sorted(dates, reverse=True)
+    p3 = client.get("/api/activity?limit=3&offset=600", headers=admin).json()
+    assert p3 == []
