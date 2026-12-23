@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Mi Familia",
-  "version": "1.7.22",
+  "version": "1.7.23",
   "identifier": "us.l20j45.mifamilia",
   "mainBinaryName": "MiFamilia",
   "build": {
