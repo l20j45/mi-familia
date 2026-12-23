@@ -488,6 +488,49 @@ class PointEntry(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow, index=True)
 
 
+class CouponTemplate(SQLModel, table=True):
+    """Cupón del catálogo familiar gestionado por el administrador."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    title: str
+    description: str = ""
+    kind: str = "reward"  # reward (recompensa personal) | favor
+    cost: int = 10
+    image: str = ""  # ruta relativa dentro de data/media (p. ej. coupons/x.jpg)
+    fulfiller_id: Optional[int] = Field(default=None, foreign_key="member.id")
+    active: bool = True
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class Coupon(SQLModel, table=True):
+    """Cupón emitido: comprado del catálogo o solicitado a medida."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    template_id: Optional[int] = Field(default=None, foreign_key="coupontemplate.id")
+    title: str
+    description: str = ""
+    kind: str = "reward"  # reward | favor
+    cost: int = 0
+    image: str = ""
+    member_id: int = Field(foreign_key="member.id", index=True)  # dueño / beneficiario
+    created_by: int = Field(foreign_key="member.id")  # quien lo compró o solicitó
+    fulfiller_id: Optional[int] = Field(default=None, foreign_key="member.id", index=True)
+    status: str = "pending"  # pending | active | fulfilled | completed | rejected | cancelled | expired
+    is_custom: bool = False
+    resolution_note: str = ""
+    resolved_by: Optional[int] = Field(default=None, foreign_key="member.id")
+    accepted_at: Optional[datetime] = None
+    fulfilled_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    completed_by: Optional[int] = Field(default=None, foreign_key="member.id")
+    cancelled_at: Optional[datetime] = None
+    refunded_at: Optional[datetime] = None
+    refunded_points: int = 0
+    created_at: datetime = Field(default_factory=utcnow, index=True)
+
+
 class ListItemNote(SQLModel, table=True):
     """Seguimiento de un elemento de lista (nota con autor y fecha)."""
 

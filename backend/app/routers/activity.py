@@ -9,6 +9,7 @@ from app.media import media_url
 from app.models import (
     ActivityComment,
     Appointment,
+    Coupon,
     Debt,
     DebtPayment,
     DebtPerson,
@@ -95,6 +96,10 @@ def _activity_owner_id(key: str, session: SessionDep) -> int | None:
         return (row.created_by or row.member_id) if row else None
     if kind == "pointentry":
         row = session.get(PointEntry, value)
+        return row.member_id if row else None
+    if kind == "coupon":
+        tail = key.rsplit("-", 1)[-1]
+        row = session.get(Coupon, ident(tail))
         return row.member_id if row else None
     if kind == "recipe":
         row = session.get(Recipe, value)
@@ -347,6 +352,53 @@ def activity_feed(session: SessionDep, _: CurrentMember, limit: int = 50) -> lis
             "created_at": _iso(pe.created_at),
             **actor(actor_id),
         })
+
+    # Cupones: compra/solicitud, cumplimiento y confirmación.
+    for c in session.exec(select(Coupon).order_by(Coupon.id.desc()).limit(limit)).all():
+        owner = members.get(c.member_id)
+        fulfiller = members.get(c.fulfiller_id) if c.fulfiller_id else None
+        common = {
+            "type": "coupon",
+            "coupon_id": c.id,
+            "title": c.title,
+            "coupon_kind": c.kind,
+            "cost": int(c.cost or 0),
+            "status": c.status,
+            "is_custom": bool(c.is_custom),
+            "owner_name": full_name(owner) if owner else "?",
+            "fulfiller_id": c.fulfiller_id,
+            "fulfiller_name": full_name(fulfiller) if fulfiller else "",
+            "image_url": media_url(c.image) if c.image else "",
+        }
+        requester_id = c.created_by or c.member_id
+        action = "requested" if (c.kind == "favor" or c.is_custom) else "purchased"
+        items.append({
+            **common,
+            "action": action,
+            "id": f"coupon-{c.id}",
+            "member_id": requester_id,
+            **actor(requester_id),
+            "created_at": _iso(c.created_at),
+        })
+        if c.fulfilled_at and c.fulfiller_id:
+            items.append({
+                **common,
+                "action": "fulfilled",
+                "id": f"coupon-fulfilled-{c.id}",
+                "member_id": c.fulfiller_id,
+                **actor(c.fulfiller_id),
+                "created_at": _iso(c.fulfilled_at),
+            })
+        if c.completed_at:
+            done_id = c.completed_by or c.member_id
+            items.append({
+                **common,
+                "action": "completed",
+                "id": f"coupon-completed-{c.id}",
+                "member_id": done_id,
+                **actor(done_id),
+                "created_at": _iso(c.completed_at),
+            })
 
     for r in session.exec(select(Recipe).order_by(Recipe.id.desc()).limit(limit)).all():
         items.append({

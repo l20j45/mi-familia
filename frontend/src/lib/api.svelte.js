@@ -136,6 +136,31 @@ async function request(path, options = {}) {
   return rewriteUrls(await res.json());
 }
 
+async function sendForm(method, path, form) {
+  let res;
+  try {
+    res = await fetch(apiUrl(path), {
+      method,
+      headers: { Authorization: `Bearer ${session.token}` },
+      body: form,
+    });
+  } catch {
+    reportError("No se logró: sin conexión con el servidor");
+    throw new Error("Sin conexión con el servidor");
+  }
+  if (res.status === 401) {
+    clearSession();
+    throw new Error("Sesión expirada");
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    const message = errorFromResponse(res, body);
+    reportError(`No se logró: ${message}`);
+    throw new Error(message);
+  }
+  return rewriteUrls(await res.json());
+}
+
 export const api = {
   get: (path) => request(path),
   post: (path, body) => request(path, { method: "POST", body: JSON.stringify(body) }),
@@ -145,28 +170,11 @@ export const api = {
 
   // Multipart upload (photos, documents) with the session token.
   async postForm(path, form) {
-    let res;
-    try {
-      res = await fetch(apiUrl(path), {
-        method: "POST",
-        headers: { Authorization: `Bearer ${session.token}` },
-        body: form,
-      });
-    } catch {
-      reportError("No se logró: sin conexión con el servidor");
-      throw new Error("Sin conexión con el servidor");
-    }
-    if (res.status === 401) {
-      clearSession();
-      throw new Error("Sesión expirada");
-    }
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      const message = errorFromResponse(res, body);
-      reportError(`No se logró: ${message}`);
-      throw new Error(message);
-    }
-    return rewriteUrls(await res.json());
+    return sendForm('POST', path, form);
+  },
+
+  async patchForm(path, form) {
+    return sendForm('PATCH', path, form);
   },
 
   async login(username, password) {

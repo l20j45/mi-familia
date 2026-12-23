@@ -85,6 +85,7 @@
  { id: 'expense', label: 'Gastos', types: ['expense'] },
  { id: 'debt', label: 'Deudas', types: ['debt', 'debt_payment'] },
  { id: 'list', label: 'Listas', types: ['list_item', 'list_created'] },
+ { id: 'coupon', label: 'Cupones', types: ['coupon'] },
  { id: 'recipe', label: 'Recetas', types: ['recipe'] },
  { id: 'medical', label: 'Salud', types: ['medical'] },
  { id: 'pantry', label: 'Despensa', types: ['pantry'] },
@@ -431,6 +432,23 @@
  case 'points': {
  const sign = item.delta > 0 ? '+' : '';
  return `ajustó ${sign}${item.delta} pts a ${item.target_name}${item.reason ? ` · ${item.reason}` : ''}`;
+ }
+ case 'coupon': {
+  const what = item.is_custom
+   ? `el cupón a medida «${item.title}»`
+   : item.coupon_kind === 'favor'
+    ? `el favor «${item.title}»`
+    : `«${item.title}»`;
+  if (item.action === 'requested') {
+   return `solicitó ${what}${item.cost ? ` · ${item.cost} pts retenidos` : ''}${item.fulfiller_name ? ` · lo cumple ${item.fulfiller_name}` : ''}`;
+  }
+  if (item.action === 'fulfilled') {
+   return `cumplió ${what}`;
+  }
+  if (item.action === 'completed') {
+   return `completó ${what}`;
+  }
+  return `canjeó ${what}${item.cost ? ` · ${item.cost} pts` : ''}`;
  }
  case 'list_created':
  return `creó la lista «${item.list_name}»`;
@@ -957,6 +975,8 @@
  <button type="button" class="link inline-link" onclick={() => goto('debts')}>Ver deudas</button>
  {:else if item.type === 'list_item' || item.type === 'list_created'}
  <button type="button" class="link inline-link" onclick={() => goto('lists')}>Ver lista</button>
+ {:else if item.type === 'coupon'}
+ <button type="button" class="link inline-link" onclick={() => goto('points', { tab: 'coupons' })}>Ver cupones</button>
  {:else if item.type === 'recipe'}
  <button type="button" class="link inline-link" onclick={() => goto('meals', { section: 'recetas' })}>Ver recetas</button>
  {:else if item.type === 'medical'}

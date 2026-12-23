@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from app.database import DATA_DIR, get_session, init_db
 from app.deps import ws_current_member
 from app.routers import (
-    activity, admin, app_update, auth, budget, calendar, chat, contacts, debts, documents,
+    activity, admin, app_update, auth, budget, calendar, chat, contacts, coupons, debts, documents,
     events, finance, gallery, games, home, lists, maintenance, medical, pantry, plan, papra,
     points, schedule, map as map_router, reminders,
     push, recipes, search, settings, transcribe,
@@ -72,6 +72,7 @@ app.include_router(auth.router)
 app.include_router(events.router)
 app.include_router(lists.router)
 app.include_router(points.router)
+app.include_router(coupons.router)
 app.include_router(recipes.router)
 app.include_router(plan.router)
 app.include_router(chat.router)

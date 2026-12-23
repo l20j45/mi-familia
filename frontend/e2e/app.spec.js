@@ -320,3 +320,89 @@ test('puntos: tarea con puntos, resumen e historial, y ajuste del admin', async 
   await page.goto('/#dashboard');
   await expect(page.locator('.post', { hasText: 'completó «Regar E2E»' })).toContainText('+10 pts');
 });
+
+test('cupones: catálogo, canje, uso, cupón a medida con diseñador y rechazo con reembolso', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+
+  // Miembro adicional para aprobar/rechazar el cupón a medida.
+  const createdMember = await page.request.post('/api/auth/members', {
+    headers: auth,
+    data: { name: 'Maria Cupones', username: 'maria_cupones', password: 'pw123456' },
+  });
+  expect(createdMember.ok()).toBeTruthy();
+  const maria = await createdMember.json();
+
+  // Saldo suficiente para el admin.
+  const adjust = await page.request.post('/api/points/adjust', {
+    headers: auth,
+    data: { member_id: (await page.request.get('/api/auth/me', { headers: auth }).then((r) => r.json())).id, delta: 50, reason: 'Prueba E2E cupones' },
+  });
+  expect(adjust.ok()).toBeTruthy();
+
+  // Crear un cupón de recompensa en el catálogo desde Administrar.
+  await page.goto('/#points');
+  await page.getByRole('tab', { name: 'Administrar' }).click();
+  await page.getByRole('button', { name: 'Nuevo cupón' }).click();
+  const catalogModal = page.locator('.modal', { hasText: 'Nuevo cupón del catálogo' });
+  await catalogModal.getByLabel('Nombre del cupón').fill('Tarde de cine E2E');
+  await catalogModal.getByLabel('Descripción (opcional)').fill('Elige película y sofá.');
+  await catalogModal.getByLabel('Coste en puntos del cupón del catálogo').fill('5');
+  await catalogModal.getByRole('button', { name: 'Crear cupón' }).click();
+  await expect(page.locator('.toast')).toContainText('Cupón añadido al catálogo');
+  await expect(page.locator('.template-row', { hasText: 'Tarde de cine E2E' })).toBeVisible();
+
+  // Canjearlo en la tienda y usarlo desde Mis cupones.
+  await page.getByRole('tab', { name: 'Tienda' }).click();
+  const shopCard = page.locator('.catalog-card', { hasText: 'Tarde de cine E2E' });
+  await expect(shopCard).toBeVisible();
+  await shopCard.getByRole('button', { name: /Canjear por 5 pts/ }).click();
+  await expect(page.locator('.toast')).toContainText('Cupón canjeado');
+  await page.getByRole('tab', { name: 'Mis cupones' }).click();
+  const rewardCard = page.locator('.coupon-card', { hasText: 'Tarde de cine E2E' });
+  await expect(rewardCard.locator('.status-chip')).toHaveText('Disponible');
+  await rewardCard.getByRole('button', { name: 'Usar cupón' }).click();
+  await expect(page.locator('.toast')).toContainText('Cupón usado');
+  await expect(rewardCard.locator('.status-chip')).toHaveText('Completado');
+
+  // Solicitar un cupón a medida con imagen generada en el diseñador.
+  await page.getByRole('tab', { name: 'Tienda' }).click();
+  await page.getByRole('button', { name: 'Cupón a medida' }).click();
+  const customForm = page.locator('.custom-form');
+  await customForm.getByLabel('Nombre del cupón').fill('Desayuno E2E');
+  await customForm.getByLabel('Coste en puntos del cupón a medida').fill('7');
+  await customForm.getByLabel('Quién aprueba el cupón a medida').selectOption(String(maria.id));
+  await customForm.getByRole('button', { name: 'Diseñar imagen' }).click();
+  const designer = page.locator('.modal', { hasText: 'Diseñar imagen del cupón' });
+  await expect(designer.locator('canvas')).toBeVisible();
+  await designer.getByRole('button', { name: 'Usar esta imagen' }).click();
+  await expect(customForm.locator('.image-preview img')).toBeVisible();
+  await customForm.getByRole('button', { name: 'Solicitar cupón' }).click();
+  await expect(page.locator('.toast')).toContainText('Solicitud de cupón enviada');
+
+  await page.getByRole('tab', { name: 'Mis cupones' }).click();
+  const pendingCard = page.locator('.coupon-card', { hasText: 'Desayuno E2E' });
+  await expect(pendingCard.locator('.status-chip')).toHaveText('Pendiente de aprobación');
+  await expect(pendingCard.locator('.coupon-img img')).toBeVisible();
+
+  // Maria rechaza la solicitud desde la API; el muro y los puntos se actualizan en vivo.
+  const loginMaria = await page.request.post('/api/auth/token', {
+    form: { username: 'maria_cupones', password: 'pw123456' },
+  });
+  expect(loginMaria.ok()).toBeTruthy();
+  const mariaAuth = { Authorization: `Bearer ${(await loginMaria.json()).access_token}` };
+  const assigned = await page.request.get('/api/coupons', { headers: mariaAuth }).then((r) => r.json());
+  const request = assigned.assigned.find((c) => c.title === 'Desayuno E2E');
+  expect(request).toBeTruthy();
+  const rejected = await page.request.post(`/api/coupons/${request.id}/reject`, {
+    headers: mariaAuth,
+    data: { reason: 'No puedo ese día' },
+  });
+  expect(rejected.ok()).toBeTruthy();
+  await expect(pendingCard.locator('.status-chip')).toHaveText('Rechazado');
+  await expect(pendingCard).toContainText('7 pts devueltos');
+
+  // El muro refleja el cupón solicitado.
+  await page.goto('/#dashboard');
+  await expect(page.locator('.post', { hasText: 'solicitó el cupón a medida «Desayuno E2E»' })).toBeVisible();
+});
