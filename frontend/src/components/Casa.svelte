@@ -374,7 +374,7 @@
 .card {
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 14px;
+ border-radius: var(--radius);
  padding: 0.8rem 0.9rem;
  display: flex;
  flex-direction: column;
@@ -412,7 +412,7 @@
 .photo {
  width: 2.6rem;
  height: 2.6rem;
- border-radius: 10px;
+ border-radius: var(--radius);
  object-fit: cover;
  border: 1px solid var(--border);
  flex-shrink: 0;

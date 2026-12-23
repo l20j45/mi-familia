@@ -616,7 +616,7 @@
 .card {
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 14px;
+ border-radius: var(--radius);
  padding: 0.85rem 1rem;
  }
 
@@ -772,7 +772,7 @@
  }
 
 .chip.red { border-color: #ef4444; color: #ef4444; background: rgb(239 68 68 / 0.12); }
-.chip.blue { border-color: var(--primary); color: var(--primary); background: rgb(79 106 245 / 0.12); }
+.chip.blue { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
 
 .arrow {
  color: var(--muted);

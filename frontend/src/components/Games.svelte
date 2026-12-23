@@ -1607,7 +1607,7 @@
 
   .sheet-box {
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius);
     background: var(--bg);
     padding: 0.4rem 0.6rem;
     min-width: 0;
@@ -1716,7 +1716,7 @@
     width: 100%;
     max-height: 260px;
     object-fit: cover;
-    border-radius: 10px;
+    border-radius: var(--radius);
     border: 1px solid var(--border);
     display: block;
   }
@@ -1990,7 +1990,7 @@
   .modal {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: var(--radius);
     padding: 1.25rem;
     width: min(380px, 100%);
     max-height: 90dvh;

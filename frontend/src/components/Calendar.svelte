@@ -249,7 +249,7 @@
 
 .day.selected {
  border-color: var(--primary);
- box-shadow: 0 0 0 2px rgb(79 106 245 / 0.35);
+ box-shadow: 0 0 0 2px var(--primary);
  }
 
 .num {

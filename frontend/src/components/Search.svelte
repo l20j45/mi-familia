@@ -105,7 +105,7 @@
 .panel {
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 16px;
+ border-radius: var(--radius);
  box-shadow: 0 20px 60px rgb(0 0 0 / 0.4);
  width: min(560px, 100%);
  height: fit-content;
@@ -133,7 +133,7 @@
  width: 100%;
  border: none;
  background: transparent;
- border-radius: 10px;
+ border-radius: var(--radius);
  padding: 0.5rem 0.6rem;
  text-align: left;
  }

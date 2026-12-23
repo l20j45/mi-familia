@@ -542,14 +542,6 @@ const desktop = isDesktopApp();
  </label>
  <p class="hint">Se usa en Gastos, en el muro y en el resumen del mes.</p>
 
- <label>
- Tema
- <select bind:value={theme} disabled={!session.member.is_admin}>
- <option value="dark"> Oscuro</option>
- <option value="light"> Claro</option>
- </select>
- </label>
-
  {#if session.member.is_admin}
  <label class="reg-toggle">
  <input
@@ -921,7 +913,7 @@ const desktop = isDesktopApp();
 .card {
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 16px;
+ border-radius: var(--radius);
  box-shadow: var(--shadow);
  padding: 1.25rem;
  display: flex;
@@ -935,6 +927,24 @@ const desktop = isDesktopApp();
  gap: 0.35rem;
  font-size: 0.9rem;
  font-weight: 600;
+ }
+
+.reg-toggle {
+ flex-direction: row;
+ align-items: center;
+ gap: 0.55rem;
+ font-weight: 500;
+ cursor: pointer;
+ }
+
+.reg-toggle input[type='checkbox'] {
+ width: 18px;
+ height: 18px;
+ min-width: 18px;
+ margin: 0;
+ accent-color: var(--primary);
+ flex-shrink: 0;
+ cursor: pointer;
  }
 
 .auto-row {

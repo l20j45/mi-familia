@@ -147,7 +147,7 @@
 .modal {
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 16px;
+ border-radius: var(--radius);
  padding: 1.25rem;
  width: min(480px, 100%);
  max-height: 90dvh;
@@ -169,7 +169,7 @@
 
 .pick {
  border: 1px dashed var(--border);
- border-radius: 12px;
+ border-radius: var(--radius);
  padding: 0.9rem;
  background: var(--surface-2);
  cursor: pointer;

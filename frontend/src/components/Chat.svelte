@@ -320,7 +320,7 @@
 .bubble {
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 12px;
+ border-radius: var(--radius);
  padding: 0.4rem 0.7rem;
  }
 
@@ -356,9 +356,9 @@
 .voice-status {
  margin: -0.2rem 0 0;
  padding: 0.5rem 0.8rem;
- border-radius: 10px;
- background: rgb(79 106 245 / 0.12);
- border: 1px solid rgb(79 106 245 / 0.35);
+ border-radius: var(--radius);
+ background: var(--primary-soft);
+ border: 1px solid var(--primary);
  color: var(--text);
  font-size: 0.85rem;
  }

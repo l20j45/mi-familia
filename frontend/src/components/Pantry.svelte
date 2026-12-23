@@ -524,7 +524,7 @@
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius);
     padding: 0.7rem 0.85rem;
     display: flex;
     flex-direction: column;
@@ -642,7 +642,7 @@
     gap: 0.65rem;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius);
     padding: 0.55rem 0.65rem;
     min-width: 0;
   }
@@ -727,7 +727,7 @@
   .who-modal {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: var(--radius);
     padding: 1.1rem;
     width: min(360px, 100%);
     display: flex;

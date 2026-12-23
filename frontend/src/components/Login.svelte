@@ -125,8 +125,7 @@
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 20px;
-    box-shadow: 0 10px 40px rgb(15 23 42 / 0.08);
+    border-radius: var(--radius);
     padding: 2.25rem 2rem;
     width: min(380px, 100%);
     display: flex;

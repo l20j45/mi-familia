@@ -117,7 +117,7 @@
  width: min(420px, 100%);
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 18px;
+ border-radius: var(--radius);
  padding: 1.5rem;
  display: flex;
  flex-direction: column;
@@ -127,7 +127,7 @@
 .logo {
  width: 48px;
  height: 48px;
- border-radius: 14px;
+ border-radius: var(--radius);
  display: grid;
  place-items: center;
  background: var(--primary-soft);

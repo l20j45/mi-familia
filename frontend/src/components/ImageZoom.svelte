@@ -280,7 +280,7 @@
     max-height: 82dvh;
     width: auto;
     height: auto;
-    border-radius: 10px;
+    border-radius: var(--radius);
     box-shadow: 0 24px 70px rgb(0 0 0 / 0.55);
     cursor: zoom-in;
     user-select: none;

@@ -70,7 +70,7 @@
   .modal {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: var(--radius);
     padding: 1.25rem;
     width: min(420px, 100%);
     display: flex;

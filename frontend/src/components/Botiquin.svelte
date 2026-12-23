@@ -348,7 +348,7 @@
   text-align: left;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius);
   padding: 0.7rem;
   color: var(--text);
   cursor: pointer;
@@ -362,7 +362,7 @@
 .thumb {
   width: 64px;
   height: 64px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--surface-2);
   display: grid;
@@ -430,7 +430,7 @@
 
 .empty-card {
   border: 1px dashed var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius);
   padding: 1.2rem 1rem;
   display: flex;
   flex-direction: column;

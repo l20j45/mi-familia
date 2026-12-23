@@ -466,7 +466,7 @@
 .modal {
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 16px;
+ border-radius: var(--radius);
  padding: 1.25rem;
  width: min(500px, 100%);
  max-height: 90dvh;
@@ -502,7 +502,7 @@
 .thumb {
  width: 4.5rem;
  height: 4.5rem;
- border-radius: 12px;
+ border-radius: var(--radius);
  object-fit: cover;
  border: 1px solid var(--border);
  }

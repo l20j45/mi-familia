@@ -484,7 +484,7 @@
  margin: 0;
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 10px;
+ border-radius: var(--radius);
  overflow: hidden;
  cursor: pointer;
  position: relative;
@@ -565,7 +565,7 @@
  padding: 0;
  border: 0;
  background: none;
- border-radius: 10px;
+ border-radius: var(--radius);
  overflow: hidden;
  max-width: 100%;
  max-height: 78dvh;
@@ -576,7 +576,7 @@
 .viewer video {
  max-width: 100%;
  max-height: 78dvh;
- border-radius: 10px;
+ border-radius: var(--radius);
  object-fit: contain;
  display: block;
  margin: 0 auto;
@@ -611,7 +611,7 @@
  gap: 0.5rem 0.6rem;
  color: #e2e8f0;
  background: rgb(15 23 42 / 0.6);
- border-radius: 10px;
+ border-radius: var(--radius);
  padding: 0.35rem 0.6rem;
  font-size: 0.85rem;
 }

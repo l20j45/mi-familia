@@ -1562,7 +1562,7 @@
  gap: 0.15rem;
  padding: 0.15rem;
  border: 1px solid var(--border);
- border-radius: 10px;
+ border-radius: var(--radius);
  background: var(--surface);
  }
 
@@ -1630,7 +1630,7 @@
  gap: 0.5rem;
  border: 1px solid var(--border);
  background: var(--surface);
- border-radius: 10px;
+ border-radius: var(--radius);
  padding: 0.5rem 0.7rem;
  text-align: left;
  cursor: pointer;
@@ -1638,7 +1638,7 @@
 
 .list-btn.active {
  border-color: var(--primary);
- background: rgb(79 106 245 / 0.12);
+ background: var(--primary-soft);
  }
 
 .count {
@@ -1651,7 +1651,7 @@
 .panel {
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 14px;
+ border-radius: var(--radius);
  padding: 0.8rem 0.9rem;
  display: flex;
  flex-direction: column;
@@ -1938,7 +1938,7 @@
 .kcol {
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 12px;
+ border-radius: var(--radius);
  padding: 0.6rem;
  display: flex;
  flex-direction: column;
@@ -1970,7 +1970,7 @@
 .kcard {
  background: var(--bg);
  border: 1px solid var(--border);
- border-radius: 10px;
+ border-radius: var(--radius);
  padding: 0.5rem 0.55rem;
  display: flex;
  flex-direction: column;
@@ -2005,7 +2005,7 @@
  pointer-events: none;
  background: var(--surface);
  border: 1px solid var(--primary);
- border-radius: 10px;
+ border-radius: var(--radius);
  padding: 0.45rem 0.6rem;
  box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
  transform: translate(-50%, -120%);
@@ -2251,7 +2251,7 @@
  gap: 0.5rem;
  padding: 0.55rem 0.6rem;
  border: 1px solid var(--border);
- border-radius: 10px;
+ border-radius: var(--radius);
  flex-wrap: wrap;
 }
 

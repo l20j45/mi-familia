@@ -270,7 +270,7 @@
  }
 
 .tag-chip.family {
- background: rgb(79 106 245 / 0.15);
+ background: var(--primary-soft);
  border-color: var(--primary);
  color: var(--primary);
  }

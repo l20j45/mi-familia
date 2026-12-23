@@ -234,7 +234,7 @@
   .modal {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: var(--radius);
     padding: 1rem;
     width: min(620px, 100%);
     max-height: calc(100dvh - 2rem);
@@ -263,7 +263,7 @@
   canvas {
     width: 100%;
     height: auto;
-    border-radius: 12px;
+    border-radius: var(--radius);
     border: 1px solid var(--border);
     display: block;
     background: var(--surface-2);

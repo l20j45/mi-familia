@@ -446,9 +446,9 @@ let errorToastTimer = null;
  syncNativePush();
  });
 
- // Apply the configured theme to the document.
+ // El diseño VoltAgent es solo oscuro: el lienzo es siempre #101010.
  $effect(() => {
- document.documentElement.dataset.theme = settings.theme;
+ document.documentElement.dataset.theme = 'dark';
  });
 
  // Aviso de red: se muestra una banda discreta mientras no haya conexión.
@@ -1022,7 +1022,7 @@ let errorToastTimer = null;
  margin-bottom: 0.5rem;
  min-width: 0;
  cursor: pointer;
- border-radius: 10px;
+ border-radius: var(--radius);
  }
 
 .logo-row:hover {
@@ -1033,7 +1033,7 @@ let errorToastTimer = null;
  width: 36px;
  height: 36px;
  min-width: 36px;
- border-radius: 10px;
+ border-radius: var(--radius);
  background: var(--primary-soft);
  border: 1px solid var(--border);
  color: var(--primary);
@@ -1143,9 +1143,10 @@ let errorToastTimer = null;
  border: none;
  background: transparent;
  color: var(--muted);
- font-size: 0.72rem;
- font-weight: 500;
- letter-spacing: 0;
+ font-size: 0.68rem;
+ font-weight: 600;
+ letter-spacing: 0.14em;
+ text-transform: uppercase;
  padding: 8px 8px 3px;
  text-align: left;
  border-radius: var(--radius-sm);
@@ -1277,7 +1278,7 @@ nav.compact :global(svg) {
  border: none;
  background: transparent;
  color: var(--muted);
- border-radius: 10px;
+ border-radius: var(--radius);
  padding: 0.6rem 0.65rem;
  font-size: 1rem;
  width: 100%;
@@ -1323,7 +1324,7 @@ nav.compact :global(svg) {
  }
 
 .avatar:hover {
- box-shadow: 0 0 0 3px rgb(79 106 245 / 0.4);
+ box-shadow: 0 0 0 3px var(--primary-soft);
  }
 
 .avatar img {
@@ -1453,7 +1454,7 @@ nav.compact :global(svg) {
  left: calc(10px + env(safe-area-inset-left));
  z-index: 45;
  padding: 7px;
- border-radius: 10px;
+ border-radius: var(--radius);
  background: var(--surface);
  border: 1px solid var(--border);
  color: var(--text);
@@ -1610,7 +1611,7 @@ nav.compact :global(svg) {
  min-height: 46px;
  padding: 5px 2px;
  border: none;
- border-radius: 10px;
+ border-radius: var(--radius);
  background: transparent;
  color: var(--muted);
  font-size: 0.68rem;

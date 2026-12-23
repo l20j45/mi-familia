@@ -230,7 +230,7 @@
 .card {
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 14px;
+ border-radius: var(--radius);
  padding: 0.8rem 0.9rem;
  }
 

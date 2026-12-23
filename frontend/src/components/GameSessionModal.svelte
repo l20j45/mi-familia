@@ -692,7 +692,7 @@
   .modal {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: var(--radius);
     padding: 1.15rem;
     width: min(520px, 100%);
     max-height: 90dvh;
@@ -740,7 +740,7 @@
 
   .players-box {
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius);
     padding: 0.55rem 0.7rem 0.7rem;
     margin: 0;
     display: flex;
@@ -855,7 +855,7 @@
     color: var(--primary);
     padding: 0.4rem 0.6rem;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius);
     background: var(--surface-2);
     overflow-wrap: anywhere;
   }
@@ -868,7 +868,7 @@
 
   .sheet-card {
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius);
     padding: 0.55rem;
     background: var(--bg);
     display: flex;
@@ -1021,7 +1021,7 @@
   .thumb {
     width: 52px;
     height: 52px;
-    border-radius: 10px;
+    border-radius: var(--radius);
     object-fit: cover;
     border: 1px solid var(--border);
     flex-shrink: 0;

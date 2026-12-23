@@ -821,7 +821,7 @@
   .modal {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: var(--radius);
     padding: 1.25rem;
     width: min(480px, 100%);
     max-height: 90dvh;
@@ -860,7 +860,7 @@
     background: var(--bg);
     border: 1px solid var(--border);
     padding: 0.22rem;
-    border-radius: 10px;
+    border-radius: var(--radius);
   }
 
   .mode-tabs button {
@@ -912,7 +912,7 @@
   .game-stats {
     border: 1px solid var(--border);
     background: var(--bg);
-    border-radius: 12px;
+    border-radius: var(--radius);
     padding: 0.65rem 0.75rem;
     display: flex;
     flex-direction: column;
@@ -976,7 +976,7 @@
     max-height: 210px;
     overflow-y: auto;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius);
   }
 
   .results li button {
@@ -1019,7 +1019,7 @@
     display: flex;
     gap: 0.75rem;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius);
     padding: 0.65rem;
     background: var(--bg);
     min-width: 0;
@@ -1094,7 +1094,7 @@
   .thumb {
     width: 64px;
     height: 64px;
-    border-radius: 10px;
+    border-radius: var(--radius);
     object-fit: cover;
     border: 1px solid var(--border);
     flex-shrink: 0;

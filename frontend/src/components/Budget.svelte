@@ -645,7 +645,7 @@
  background: rgb(239 68 68 / 0.12);
  border: 1px solid rgb(239 68 68 / 0.5);
  color: #fca5a5;
- border-radius: 12px;
+ border-radius: var(--radius);
  padding: 0.55rem 0.9rem;
  font-size: 0.88rem;
  }
@@ -741,7 +741,7 @@
 .card {
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 14px;
+ border-radius: var(--radius);
  padding: 0.85rem 1rem;
  }
 
@@ -907,7 +907,7 @@
 .spender-group {
  min-width: 0;
  border: 1px solid var(--border);
- border-radius: 12px;
+ border-radius: var(--radius);
  padding: 0.55rem 0.7rem;
  }
 

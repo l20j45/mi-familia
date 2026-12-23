@@ -885,7 +885,7 @@
   .panel {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: var(--radius);
     padding: 1.15rem 1.3rem;
     display: flex;
     flex-direction: column;
@@ -970,7 +970,7 @@
     border: none;
     background: transparent;
     text-align: left;
-    border-radius: 10px;
+    border-radius: var(--radius);
     width: 100%;
   }
 
@@ -1003,7 +1003,7 @@
     gap: 0.5rem;
     margin-top: 0.35rem;
     padding: 0.65rem 0.85rem;
-    border-radius: 12px;
+    border-radius: var(--radius);
     background: var(--primary-soft);
     border: 1px solid var(--border);
     font-size: 0.98rem;
@@ -1113,7 +1113,7 @@
     justify-content: space-between;
     gap: 0.8rem;
     padding: 0.65rem 0.8rem;
-    border-radius: 10px;
+    border-radius: var(--radius);
     background: var(--surface-2);
   }
 

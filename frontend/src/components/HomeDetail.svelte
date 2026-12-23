@@ -212,7 +212,7 @@
 .card {
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 14px;
+ border-radius: var(--radius);
  }
 
 .profile {
@@ -225,7 +225,7 @@
 .photo {
  width: 4.5rem;
  height: 4.5rem;
- border-radius: 14px;
+ border-radius: var(--radius);
  object-fit: cover;
  border: 1px solid var(--border);
  flex-shrink: 0;

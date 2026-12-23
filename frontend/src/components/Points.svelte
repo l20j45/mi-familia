@@ -2497,7 +2497,7 @@
     text-align: left;
     border: 1px solid transparent;
     background: transparent;
-    border-radius: 10px;
+    border-radius: var(--radius);
     padding: 0.45rem 0.5rem;
   }
 
@@ -2685,7 +2685,7 @@
     width: 82px;
     min-width: 82px;
     height: 82px;
-    border-radius: 10px;
+    border-radius: var(--radius);
     background: var(--surface-2);
     border: 1px solid var(--border);
     display: grid;
@@ -2946,7 +2946,7 @@
 
   .image-preview {
     max-width: 280px;
-    border-radius: 10px;
+    border-radius: var(--radius);
     overflow: hidden;
     border: 1px solid var(--border);
     background: var(--surface-2);
@@ -3068,7 +3068,7 @@
     width: 44px;
     height: 44px;
     min-width: 44px;
-    border-radius: 9px;
+    border-radius: var(--radius);
     border: 1px solid var(--border);
     background: var(--surface-2);
     color: var(--primary);
@@ -3223,7 +3223,7 @@
   .modal {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: var(--radius);
     padding: 1.1rem;
     width: min(430px, 100%);
     max-height: calc(100dvh - 2rem);
@@ -3357,7 +3357,7 @@
   .achievement-icon {
     width: 40px;
     height: 40px;
-    border-radius: 10px;
+    border-radius: var(--radius);
     display: grid;
     place-items: center;
     flex-shrink: 0;

@@ -156,7 +156,7 @@
   .modal {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: var(--radius);
     padding: 1.25rem;
     width: min(420px, 100%);
     display: flex;
@@ -177,7 +177,7 @@
   .thumb {
     width: 72px;
     height: 72px;
-    border-radius: 10px;
+    border-radius: var(--radius);
     object-fit: cover;
     border: 1px solid var(--border);
     flex-shrink: 0;

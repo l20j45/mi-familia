@@ -644,7 +644,7 @@
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 14px;
+    border-radius: var(--radius);
     padding: 0.85rem 1rem;
     display: flex;
     flex-direction: column;
@@ -678,7 +678,7 @@
     color: var(--text);
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius);
     padding: 0.5rem 0.65rem;
     min-width: 0;
   }
@@ -752,7 +752,7 @@
     gap: 0.55rem;
     padding: 0.5rem 0.65rem;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius);
   }
 
   .plan-icon {
@@ -842,7 +842,7 @@
     gap: 0.1rem;
     padding: 0.5rem 0.65rem;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius);
     font-size: 0.88rem;
   }
 

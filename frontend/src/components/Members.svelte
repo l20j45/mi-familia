@@ -700,7 +700,7 @@
  gap: 0.1rem;
  padding: 0.45rem 0.55rem;
  border: 1px solid var(--border);
- border-radius: 10px;
+ border-radius: var(--radius);
 }
 
 .mp-totals small {

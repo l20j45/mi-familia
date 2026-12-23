@@ -1510,7 +1510,7 @@
 .composer {
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 16px;
+ border-radius: var(--radius);
  box-shadow: var(--shadow);
  padding: 0.75rem;
  display: flex;
@@ -1527,9 +1527,9 @@
 .voice-status {
  margin: -0.4rem 0 0;
  padding: 0.5rem 0.8rem;
- border-radius: 10px;
- background: rgb(79 106 245 / 0.12);
- border: 1px solid rgb(79 106 245 / 0.35);
+ border-radius: var(--radius);
+ background: var(--primary-soft);
+ border: 1px solid var(--primary);
  color: var(--text);
  font-size: 0.85rem;
  }
@@ -1544,7 +1544,7 @@
  align-items: center;
  gap: 0.6rem;
  padding: 0.6rem 0.8rem;
- border-radius: 12px;
+ border-radius: var(--radius);
  background: rgb(168 85 247 / 0.10);
  border: 1px solid rgb(168 85 247 / 0.4);
  }
@@ -1609,7 +1609,7 @@
 .card {
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 16px;
+ border-radius: var(--radius);
  box-shadow: var(--shadow);
  padding: 1rem 1.1rem;
  }
@@ -1688,7 +1688,7 @@
  width: 100%;
  max-height: 420px;
  object-fit: cover;
- border-radius: 12px;
+ border-radius: var(--radius);
  margin-top: 0.5rem;
  display: block;
  cursor: zoom-in;
@@ -1776,7 +1776,7 @@
  flex: 1;
  min-width: 0;
  background: var(--bg);
- border-radius: 10px;
+ border-radius: var(--radius);
  padding: 0.35rem 0.55rem;
 }
 
@@ -1989,7 +1989,7 @@
  width: 42px;
  min-width: 42px;
  height: 42px;
- border-radius: 10px;
+ border-radius: var(--radius);
  display: flex;
  flex-direction: column;
  align-items: center;
@@ -2117,7 +2117,7 @@
 .lg-thumb {
  width: 42px;
  height: 42px;
- border-radius: 9px;
+ border-radius: var(--radius);
  object-fit: cover;
  border: 1px solid var(--border);
  flex-shrink: 0;
@@ -2174,7 +2174,7 @@
  padding: 0;
  border: 0;
  background: none;
- border-radius: 12px;
+ border-radius: var(--radius);
  overflow: hidden;
  max-width: 94vw;
  max-height: 86dvh;
@@ -2185,7 +2185,7 @@
 .lightbox-zoom img {
  max-width: 94vw;
  max-height: 86dvh;
- border-radius: 12px;
+ border-radius: var(--radius);
  display: block;
  transition: transform 0.28s cubic-bezier(0.22, 0.61, 0.36, 1);
  transform-origin: center center;
@@ -2221,7 +2221,7 @@
 .lightbox img {
  max-width: 100%;
  max-height: 85dvh;
- border-radius: 12px;
+ border-radius: var(--radius);
  }
 
 .close {
@@ -2271,7 +2271,7 @@
  gap: 0.5rem;
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 12px;
+ border-radius: var(--radius);
  padding: 0 0.65rem;
  color: var(--muted);
  }

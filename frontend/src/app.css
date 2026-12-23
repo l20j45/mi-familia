@@ -1,49 +1,32 @@
-/* Design tokens — dirección: sereno, ordenado, cálido en el detalle.
-   Mundo: el corcho y la cocina de casa. Neutros grafito ligeramente cálidos,
-   un solo acento (azul tinta) para la acción primaria y la selección. */
+/* Design tokens — dirección VoltAgent (ver DESIGN.md en la raíz).
+   Lienzo casi negro (#101010), un solo acento verde eléctrico (#00d992),
+   tarjetas con borde hairline de 1 px, Inter + JetBrains Mono. */
 
-:root[data-theme='light'] {
-  --bg: #f7f6f3;
-  --surface: #ffffff;
-  --surface-2: #f1f0ec;
-  --border: #e3e1db;
-  --border-strong: #d3d0c8;
-  --text: #1b1c1e;
-  --muted: #6f7175;
-  --primary: #3355d1;
-  --primary-hover: #2a46b3;
-  --primary-soft: rgb(51 85 209 / 0.10);
-  --danger: #b42318;
-  --ok: #18794e;
-  --warn: #a15c07;
-  --radius: 12px;
-  --radius-sm: 8px;
-  --shadow: 0 1px 2px rgb(20 20 18 / 0.05), 0 2px 8px rgb(20 20 18 / 0.05);
-}
+@import './design-tokens.css';
 
 :root,
+:root[data-theme='light'],
 :root[data-theme='dark'] {
-  --bg: #131417;
-  --surface: #1a1b1f;
-  --surface-2: #22242a;
-  --border: #2b2d34;
-  --border-strong: #3a3d45;
-  --text: #e9e8e4;
-  --muted: #9b9c9f;
-  --primary: #6b8afd;
-  --primary-hover: #8aa2ff;
-  --primary-soft: rgb(107 138 253 / 0.14);
+  --bg: var(--color-canvas);
+  --surface: var(--color-canvas);
+  --surface-2: var(--color-canvas-soft);
+  --border: var(--color-hairline);
+  --border-strong: #5a5553;
+  --text: var(--color-ink);
+  --text-strong: var(--color-ink-strong);
+  --body: var(--color-body);
+  --muted: var(--color-mute);
+  --primary: var(--color-primary);
+  --primary-hover: var(--color-primary-soft);
+  --primary-soft: rgb(0 217 146 / 0.12);
+  --primary-deep: var(--color-primary-deep);
+  --on-primary: var(--color-on-primary);
   --danger: #f97066;
-  --ok: #3ccf91;
+  --ok: var(--color-primary);
   --warn: #e8a33d;
-  --radius: 12px;
-  --radius-sm: 8px;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
-}
-
-:root[data-theme='light'] input[type='date'],
-:root[data-theme='light'] input[type='time'] {
-  color-scheme: light;
+  --radius: var(--radius-md);
+  --shadow: none;
+  color-scheme: dark;
 }
 
 * {
@@ -52,12 +35,21 @@
 
 body {
   margin: 0;
-  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-body-md);
+  font-feature-settings: 'calt', 'rlig';
   background: var(--bg);
   color: var(--text);
   font-size: 15px;
-  line-height: 1.45;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+}
+
+code,
+kbd,
+samp,
+pre {
+  font-family: var(--font-code);
+  font-size: 0.92em;
 }
 
 /* Cifras alineadas: importes, fechas y contadores no bailan */
@@ -70,11 +62,21 @@ table {
   font-variant-numeric: tabular-nums;
 }
 
+/* Los contadores e importes van en monoespaciada, como manda el diseño */
+.amount,
+.count,
+.stat strong,
+.big,
+.clock,
+.hero-time {
+  font-family: var(--font-code);
+}
+
 h1,
 h2,
 h3,
 h4 {
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   font-weight: 500;
 }
 
@@ -108,10 +110,10 @@ input[type='datetime-local'],
 select,
 textarea {
   width: 100%;
-  padding: 8px 10px;
+  padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--bg);
+  background: var(--surface-2);
   color: var(--text);
   transition: border-color 0.12s ease;
 }
@@ -133,18 +135,14 @@ input[type='time'] {
   color-scheme: dark;
 }
 
-:root[data-theme='light'] input[type='date'],
-:root[data-theme='light'] input[type='time'] {
-  color-scheme: light;
-}
-
 button {
   cursor: pointer;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
-  padding: 7px 12px;
+  padding: 8px 14px;
+  font-weight: 500;
   transition: background 0.12s ease, border-color 0.12s ease;
   touch-action: manipulation;
 }
@@ -193,17 +191,14 @@ body.fw-lock {
 button.primary {
   background: var(--primary);
   border-color: var(--primary);
-  color: #0e1116;
-  font-weight: 500;
-}
-
-:root[data-theme='light'] button.primary {
-  color: #fff;
+  color: var(--on-primary);
+  font-weight: 600;
 }
 
 button.primary:hover {
   background: var(--primary-hover);
   border-color: var(--primary-hover);
+  color: var(--on-primary);
 }
 
 button.ghost {
@@ -292,7 +287,7 @@ a:focus-visible {
   gap: 0.65rem;
   padding: 0.75rem 0.85rem;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--bg);
 }
 

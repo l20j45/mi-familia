@@ -387,7 +387,7 @@
 .modal {
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 16px;
+ border-radius: var(--radius);
  padding: 1.25rem;
  width: min(460px, 100%);
  max-height: 90dvh;

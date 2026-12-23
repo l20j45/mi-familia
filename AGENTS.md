@@ -230,17 +230,33 @@ Without the server, run `graphicle context "<question>"` in a terminal.
 
 ## Dirección visual del proyecto
 
-- **Carácter**: sereno, ordenado, cálido en el detalle. Mundo: el corcho y la
-  cocina de casa → neutros grafito ligeramente cálidos.
-- **Un solo acento** (azul tinta) para acción primaria y selección; el color
-  rico se reserva a los datos (calendario, gráficas, avatares de miembros).
+Diseño **VoltAgent** — seguir `DESIGN.md` en la raíz del repositorio para
+color, tipografía, espaciado, formas y componentes. Tokens CSS en
+`frontend/src/design-tokens.css` (importados desde `app.css`); usar `var(--…)`,
+nunca hex, px o fuentes sueltas.
+
+- **Lienzo oscuro único**: `#101010` (`--color-canvas`); no hay tema claro.
+- **Un solo acento**: verde eléctrico `#00d992` (`--color-primary`) para la
+  acción primaria, la selección y los estados; texto sobre el acento `#101010`.
+  El color rico se reserva a los datos (calendario, gráficas, avatares).
+- **Superficies con hairline**: tarjetas con borde de 1 px (`#3d3a39`), sin
+  sombras; inputs y superficies suaves `#1a1a1a`; radios de 6 px en controles y
+  8 px en tarjetas.
+- **Tipografía**: Inter (local vía `@fontsource-variable/inter`) + JetBrains
+  Mono (local) para importes, contadores y código. Titulares con tracking
+  negativo y peso tranquilo; eyebrows de sección en mayúsculas espaciadas.
 - **Iconos**: `lucide-svelte` con trazo 1.5 en navegación, títulos y controles.
   Los emojis solo se usan como contenido de datos del usuario (categorías de
   Casa, tipos de estudio, tipos de deuda), nunca en la navegación ni en títulos.
-- **Copy**: sentence case, sin exclamaciones ni emojis decorativos, títulos de
-  contexto (la fecha en el muro) en vez de saludos.
-- **Superficies**: hairlines de 1px; en oscuro la profundidad viene del escalón
-  de superficie, no de sombras ni glows.
+- **Copy**: sentence case (salvo eyebrows), sin exclamaciones ni emojis
+  decorativos, títulos de contexto (la fecha en el muro) en vez de saludos.
+
+### Design system (getdesign.md)
+
+- Follow `DESIGN.md` at the repository root for color, type, spacing, shapes and components. Use its tokens through the exported theme (CSS variables); never hard-code hex, px or font values. If a font is not available, pick one substitute and write it into `DESIGN.md`, so every page uses the same one.
+- If the project already has finished pages, read one before building another and reuse its logo, fonts, header, footer, buttons, drawings of the product and facts (names, prices, opening hours) exactly. Where a finished page and `DESIGN.md` differ, the finished page wins.
+- What a page shows, and in which order, comes from this product and the request: `DESIGN.md` was made from another company's site, so do not reuse its page story, pictures or copy. Show the product itself on the first screen with the main action beside it. Where `DESIGN.md` gets in the way of the request or the audience, keep its colors and type, and change the sizes and the layout.
+- Before finishing UI work, check the result against `DESIGN.md`, the finished pages and the request.
 
 Las skills viven en `~/.config/opencode/skills/<id>/SKILL.md`; en el repo se
 guardan copias en `docs/skills/` como respaldo.

@@ -237,7 +237,7 @@
 .card {
  background: var(--surface);
  border: 1px solid var(--border);
- border-radius: 14px;
+ border-radius: var(--radius);
  padding: 0.9rem 1rem;
  }
 
@@ -250,7 +250,7 @@
 .photo {
  width: 3.4rem;
  height: 3.4rem;
- border-radius: 12px;
+ border-radius: var(--radius);
  object-fit: cover;
  border: 1px solid var(--border);
  }

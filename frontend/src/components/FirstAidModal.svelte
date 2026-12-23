@@ -375,7 +375,7 @@
 .modal {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--radius);
   padding: 1.25rem;
   width: min(480px, 100%);
   max-height: 90dvh;
@@ -437,7 +437,7 @@ label {
   position: relative;
   width: 92px;
   height: 92px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   border: 1px dashed var(--border);
   background: var(--bg);
   flex-shrink: 0;
