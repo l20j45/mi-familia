@@ -13,9 +13,11 @@ import time
 from pathlib import Path
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from sqlmodel import select
 
 from app.database import DATA_DIR
-from app.deps import CurrentMember
+from app.deps import CurrentMember, SessionDep
+from app.models import Member
 
 logger = logging.getLogger("app.transcribe")
 
@@ -30,9 +32,52 @@ ALLOWED = {".webm", ".mp3", ".m4a", ".wav", ".ogg", ".mp4", ".mpeg", ".mpga"}
 DEFAULT_EXT = ".webm"
 MAX_SIZE = 15 * 1024 * 1024
 
+# Vocabulario y estilo de los dictados de la app. Whisper usa el prompt para
+# reconocer mejor nombres propios, números y términos del hogar.
+BASE_INITIAL_PROMPT = (
+    "Dictado en español de la app familiar Mi Familia. "
+    "Órdenes habituales: añade a la lista de compras, apunta una tarea, "
+    "pon en el menú, recuérdame, ya compré, se acabó, me comí, "
+    "gasté, pagué, recibí un ingreso, cobré, aboné la deuda, "
+    "cita médica, medicina, vacuna, alergia, tensión, glucosa, fiebre, "
+    "despensa, nevera, congelador, receta, calendario, muro, ubicación, "
+    "presupuesto, categoría, mantenimiento, garantía, póliza y suscripción."
+)
+
 
 def _wanted_model() -> str:
     return os.environ.get("WHISPER_MODEL", "base")
+
+
+def _cpu_threads() -> int:
+    raw = os.environ.get("WHISPER_CPU_THREADS", "4").strip()
+    try:
+        threads = int(raw)
+    except ValueError:
+        threads = 4
+    return max(1, min(threads, os.cpu_count() or 4))
+
+
+def build_initial_prompt(session=None) -> str:
+    """Prompt en español con vocabulario de la app y nombres de la familia."""
+    extra = os.environ.get("WHISPER_INITIAL_PROMPT", "").strip()
+    if extra:
+        return extra
+    names: list[str] = []
+    if session is not None:
+        try:
+            rows = session.exec(select(Member)).all()
+        except Exception:
+            rows = []
+        for m in rows:
+            for part in (m.name, m.last_name):
+                value = (part or "").strip()
+                if value and value not in names:
+                    names.append(value)
+    prompt = BASE_INITIAL_PROMPT
+    if names:
+        prompt += " Nombres de la familia: " + ", ".join(names[:24]) + "."
+    return prompt
 
 
 def _get_model():
@@ -52,12 +97,14 @@ def _get_model():
                 detail="Transcripción no disponible: instala faster-whisper (pip install faster-whisper)",
             )
         compute_type = os.environ.get("WHISPER_COMPUTE_TYPE", "int8") or "auto"
+        threads = _cpu_threads()
         started = time.monotonic()
         try:
             model = WhisperModel(
                 name,
                 device="auto",
                 compute_type=compute_type,
+                cpu_threads=threads,
                 download_root=str(WHISPER_DIR),
             )
         except Exception:
@@ -69,10 +116,11 @@ def _get_model():
         _model = model
         _model_name = name
         logger.info(
-            "Whisper %s cargado en %.1fs (compute_type=%s)",
+            "Whisper %s cargado en %.1fs (compute_type=%s, threads=%d)",
             name,
             time.monotonic() - started,
             compute_type,
+            threads,
         )
         return _model
 
@@ -89,6 +137,7 @@ def preload_model() -> None:
 
 @router.post("")
 def transcribe(
+    session: SessionDep,
     file: UploadFile = File(...),
     _: CurrentMember = ...,
     language: str = "es",
@@ -119,6 +168,9 @@ def transcribe(
             language=None if language in ("auto", "") else language,
             vad_filter=True,
             beam_size=1,
+            without_timestamps=True,
+            condition_on_previous_text=False,
+            initial_prompt=build_initial_prompt(session),
         )
         text = " ".join(
             seg.text.strip() for seg in segments if getattr(seg, "text", None) and seg.text.strip()

@@ -138,8 +138,11 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   modelo en el volumen de datos; `WHISPER_MODEL` configurable por entorno y
   `WHISPER_COMPUTE_TYPE` (por defecto `int8`). El modelo se precarga en segundo
   plano al arrancar (`WHISPER_PRELOAD=0` lo desactiva en pruebas), la carga va
-  protegida con lock, se transcribe con `beam_size=1`, archivo temporal seguro
-  y se registra duración/texto en `app.transcribe`. El frontend deduce la
+  protegida con lock, `cpu_threads=4` (`WHISPER_CPU_THREADS`), se transcribe con
+  `beam_size=1`, `without_timestamps=True`, `condition_on_previous_text=False`
+  y un `initial_prompt` en español con vocabulario de la app y los nombres de
+  los miembros (`WHISPER_INITIAL_PROMPT` lo sobrescribe), archivo temporal
+  seguro y se registra duración/texto en `app.transcribe`. El frontend deduce la
   extensión del audio por MIME, muestra segundos transcurridos, avisa si no se
   detectó voz y corta a los 120 s.
 
