@@ -162,6 +162,16 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   por push a los demás; si una lista lleva 5 días parada se recuerda una vez al día.
 - PWA: aviso de "versión nueva" con recarga (`SKIP_WAITING`) y cola offline
   (`lib/outbox.svelte.js`) que guarda las escrituras y las reenvía al volver la red.
+- Offline-first (`lib/localdb.js`, `lib/offline.svelte.js`, `api.svelte.js`):
+  copia local en SQLite embebida (sql.js WASM guardada como blob en IndexedDB
+  `fw_localdb` → `kv`/`sqlite`). Las respuestas GET se guardan por ruta exacta
+  y se sirven si falla la red o el SW responde 503 con `X-FW-Offline: 1`;
+  las escrituras JSON sin red van al outbox. `prefetchOffline` precarga las
+  rutas que piden las vistas (respetando `fw_feed_limit`, semana lunes-ISO de
+  Meals, ventana de eventos de App y variantes `include_inactive` del admin);
+  `resetOfflinePrefetch` corta la tanda al cambiar de sesión. `clearSession`
+  limpia outbox y copia local; nunca se cachean `/api/auth/sessions` ni
+  `/api/calendar/token`.
 - Juegos de mesa (`routers/games.py`, `Games.svelte`): inventario con BGG o
   manual, jugadores (familia + invitados), partidas con puntuaciones, ganador e
   histórico; API BGG con `BGG_API_TOKEN` (sin token se añade a mano).
@@ -201,6 +211,23 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   configurable (20, 50, 100 o Todo; `fw_feed_limit`): `GET /api/activity` acepta
   `limit` y `offset` con orden estable, y en modo «Todo» las páginas de 50 se
   cargan solas al acercarse al final (IntersectionObserver + botón de respaldo).
+- Muro — reacciones y agrupación: `POST /api/activity/{activity_key}/reactions`
+  hace toggle por `(activity_key, member_id, emoji)` (respuesta `created` con
+  `reaction` o `deleted` con id), emite `activity.reaction` por WS y cada item
+  del feed incluye `reactions: []`. `Dashboard.svelte` agrupa ráfagas del mismo
+  miembro y categoría dentro de 5 min estrictos desde el primer elemento
+  (umbral 2 en `list_item`, 3 en el resto; `photo` nunca se agrupa); el grupo se
+  despliega con «Ver detalle · N». Pulsar el resumen abre `ActivityModal` con
+  filas de datos, reacciones (`ReactionBar`), comentarios, enlace directo a la
+  sección y «En calendario» si procede.
+- Salud y calendario: citas médicas y seguimientos con siguiente cita
+  sincronizan un evento (`calendar_event_id` / `calendar_event_start` en los
+  serializadores y en los items `medical`/`event` del muro). Las filas de
+  Salud/Seguimiento muestran un chip «Ver en calendario» y los modales avisan
+  con «Ver en calendario»; `goto('calendar', { eventId })` llega a `Calendar`,
+  que con `focusEventId` abre `EventModal` una sola vez. Al cerrar un modal y
+  navegar en el mismo clic se usa `whenOverlaysClosed` (`lib/overlay.js`) para
+  no apilar otra capa antes de que termine el `history.back()` del anterior.
 - Avisos de ubicación: `POST /api/map/me` avisa siempre aunque el otro miembro
   esté mirando el mapa (`bypass_presence=True`); `push.py` registra los envíos
   y rechazos de FCM/WebPush en los logs (`app.push`).

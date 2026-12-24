@@ -89,7 +89,7 @@ self.addEventListener('fetch', (event) => {
             if (hit) return hit;
             return new Response(JSON.stringify({ detail: 'offline' }), {
               status: 503,
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 'Content-Type': 'application/json', 'X-FW-Offline': '1' },
             });
           }
         })()

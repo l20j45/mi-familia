@@ -4,16 +4,32 @@
   import { Lock } from 'lucide-svelte';
   import { on } from '../lib/realtime.js';
   import { tempId, reconcile, takeById, insertAt, isTemp } from '../lib/optimistic.js';
+  import { whenOverlaysClosed } from '../lib/overlay.js';
   import FollowUpModal from './FollowUpModal.svelte';
   import { openPhotos } from '../lib/photoZoom.svelte.js';
 
-  let { members = [], embedded = false } = $props();
+  let { members = [], embedded = false, goto = null } = $props();
 
   let items = $state([]);
   let filterMember = $state('all');
   let editing = $state(null);
   let error = $state('');
   let loaded = $state(false);
+  let calendarNotice = $state('');
+  let calendarNoticeTimer = null;
+
+  function openCalendarEvent(eventId) {
+    if (eventId) whenOverlaysClosed(() => goto?.('calendar', { eventId }));
+  }
+
+  function showCalendarNotice(saved, wasEdit) {
+    if (!saved?.calendar_event_id) return;
+    calendarNotice = wasEdit
+      ? 'Seguimiento actualizado y sincronizado con el calendario.'
+      : 'Seguimiento añadido; la próxima cita también está en el calendario.';
+    clearTimeout(calendarNoticeTimer);
+    calendarNoticeTimer = setTimeout(() => (calendarNotice = ''), 4000);
+  }
 
   const todayIso = new Date().toISOString().slice(0, 10);
 
@@ -109,6 +125,7 @@
       try {
         const saved = await api.patch(`/api/medical/followups/${existing.id}`, body);
         upsert(saved);
+        showCalendarNotice(saved, true);
       } catch (err) {
         error = err.message;
         upsert(before);
@@ -130,6 +147,7 @@
       saved = await api.post('/api/medical/followups', body);
       reconcile(items, tmp.id, saved);
       sortItems();
+      showCalendarNotice(saved, false);
     } catch (err) {
       error = err.message;
       takeById(items, tmp.id);
@@ -214,6 +232,7 @@
   {/if}
 
   {#if error}<p class="error">{error}</p>{/if}
+  {#if calendarNotice}<p class="cal-notice" role="status">{calendarNotice}</p>{/if}
 
   {#if upcoming.length}
     <section class="card">
@@ -239,6 +258,15 @@
             </span>
             <span class="when next">{fmtDate(f.next_date)}</span>
           </button>
+          {#if f.calendar_event_id}
+            <button
+              type="button"
+              class="cal-link"
+              onclick={() => openCalendarEvent(f.calendar_event_id)}
+              title="Ver en el calendario"
+              aria-label={`Ver ${f.title} en el calendario`}
+            ><Icon name="calendar" size={15} /></button>
+          {/if}
         </div>
       {/each}
     </section>
@@ -271,6 +299,15 @@
           </span>
           <span class="when">{fmtDate(f.day)}</span>
         </button>
+        {#if f.calendar_event_id}
+          <button
+            type="button"
+            class="cal-link"
+            onclick={() => openCalendarEvent(f.calendar_event_id)}
+            title="Ver en el calendario"
+            aria-label={`Ver ${f.title} en el calendario`}
+          ><Icon name="calendar" size={15} /></button>
+        {/if}
       </div>
     {/each}
   </section>
@@ -298,6 +335,10 @@
     onsave={saveFollowup}
     onremove={removeFollowup}
     onupdated={onUpdated}
+    onopencalendar={(eventId) => {
+      editing = null;
+      openCalendarEvent(eventId);
+    }}
     onclose={() => (editing = null)}
   />
 {/if}
@@ -536,5 +577,35 @@
   vertical-align: -0.15em;
   margin-right: 0.3rem;
   color: var(--muted);
+}
+
+.cal-link {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.cal-link:hover,
+.cal-link:focus-visible {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.cal-notice {
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--primary);
+  border-radius: var(--radius);
+  background: var(--primary-soft);
+  color: var(--text);
+  font-size: 0.84rem;
 }
 </style>

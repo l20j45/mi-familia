@@ -6,7 +6,7 @@
  import PrivacyToggle from './PrivacyToggle.svelte';
  import { openPhotos } from '../lib/photoZoom.svelte.js';
 
- let { appt, members = [], onclose, onsave = null, onremove = null, onupdated = null } = $props();
+ let { appt, members = [], onclose, onsave = null, onremove = null, onupdated = null, onopencalendar = null } = $props();
 
  // Una cita recién creada puede seguir con id temporal.
  const existing = $derived(!!appt?.id && !isTemp(appt.id));
@@ -334,6 +334,22 @@
  {/if}
  </div>
 
+ {#if appt?.calendar_event_id && onopencalendar}
+ <p class="hint cal-hint">
+  <Icon name="calendar" size={14} />
+  Esta cita también está en el calendario.
+  <button
+   type="button"
+   class="link"
+   onclick={() => {
+    const eventId = appt.calendar_event_id;
+    onclose();
+    onopencalendar(eventId);
+   }}
+  >Ver en calendario</button>
+ </p>
+ {/if}
+
  {#if error}<p class="error">{error}</p>{/if}
 
  <div class="actions">
@@ -421,6 +437,13 @@
  font-size: 0.82rem;
  color: var(--muted);
  }
+
+.cal-hint {
+ display: flex;
+ align-items: center;
+ gap: 0.35rem;
+ flex-wrap: wrap;
+}
 
 .photo-grid {
  display: grid;

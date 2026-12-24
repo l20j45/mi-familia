@@ -55,6 +55,30 @@ export function hasLayers() {
   return stack.length > 0;
 }
 
+/**
+ * Ejecuta `fn` cuando ya no hay capas ni tránsitos de historial en curso.
+ * Al cerrar un modal y navegar en el mismo clic, la vista de destino no debe
+ * apilar otra capa (p. ej. el evento del calendario) antes de que termine el
+ * `history.back()` que retira la entrada del modal.
+ */
+export function whenOverlaysClosed(fn) {
+  const idle = () =>
+    !stack.length && pending === null && !backInFlight && !onLayerEntry();
+  if (idle()) {
+    fn();
+    return;
+  }
+  let tries = 0;
+  const tick = () => {
+    if (idle() || tries++ > 120) {
+      fn();
+      return;
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
 function applyPending(entry) {
   if (entry.push) {
     history.pushState(entry.state ?? history.state, '', entry.url);
@@ -91,20 +115,31 @@ export function setSectionUrl(url, state = null, { push = false, collapseHome = 
 window.addEventListener('popstate', () => {
   backInFlight = false;
 
+  let popped = false;
   if (stack.length) {
     const close = stack.pop();
     unlock();
     closedByPop.add(close);
     close();
-    return;
+    popped = true;
   }
 
   if (pending !== null) {
+    // Si aún queda alguna capa abierta (p. ej. menú y modal), se sale de
+    // ella antes de aplicar la navegación pendiente.
+    if (popped && stack.length && onLayerEntry()) {
+      backInFlight = true;
+      history.back();
+      return;
+    }
     const entry = pending;
     pending = null;
     applyPending(entry);
     return;
   }
+
+  // Solo se cerró una capa: no hay que hacer nada más.
+  if (popped) return;
 
   // Entrada de una capa cerrada desde la interfaz: se salta sola para no
   // gastar un botón atrás del usuario.

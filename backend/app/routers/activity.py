@@ -10,6 +10,7 @@ from app.gamification import ACHIEVEMENTS_BY_KEY
 from app.models import (
     AchievementUnlock,
     ActivityComment,
+    ActivityReaction,
     Appointment,
     Challenge,
     ChallengeAward,
@@ -42,6 +43,10 @@ router = APIRouter(prefix="/api/activity", tags=["activity"])
 
 class CommentInput(BaseModel):
     text: str
+
+
+class ReactionInput(BaseModel):
+    emoji: str
 
 
 def _member(session: SessionDep, member_id: int) -> Member | None:
@@ -194,8 +199,15 @@ def activity_feed(
         items.append({
             "type": "event",
             "id": f"event-{e.id}",
+            "event_id": e.id,
             "title": e.title,
+            "notes": e.notes,
             "start": e.start_at.isoformat(),
+            "end": e.end_at.isoformat(),
+            "all_day": bool(e.all_day),
+            "recurrence": e.recurrence or "",
+            "source_type": e.source_type or "",
+            "source_id": e.source_id,
             "member_id": e.member_id,
             "member_name": full_name(member) if member else "Toda la familia",
             "member_color": member.color if member else "#475569",
@@ -522,6 +534,24 @@ def activity_feed(
             "patient_color": patient.color if patient else "#64748b",
         }
 
+    source_events = {
+        (ev.source_type, ev.source_id): ev
+        for ev in session.exec(
+            select(Event).where(Event.source_type.in_(["appointment", "followup"]))
+        ).all()
+    }
+
+    def calendar_fields(source_type: str, source_id: int) -> dict:
+        ev = source_events.get((source_type, source_id))
+        if ev is None:
+            return {"calendar_event_id": None, "calendar_event_start": None,
+                    "calendar_event_title": None}
+        return {
+            "calendar_event_id": ev.id,
+            "calendar_event_start": ev.start_at.isoformat(),
+            "calendar_event_title": ev.title,
+        }
+
     for f in session.exec(
         select(FollowUp)
         .where(FollowUp.show_on_wall == True)  # noqa: E712
@@ -540,6 +570,7 @@ def activity_feed(
             "place": f.place,
             "day": f.day.isoformat() if f.day else None,
             "next_date": f.next_date.isoformat() if f.next_date else None,
+            **calendar_fields("followup", f.id),
             "member_id": f.created_by,
             **patient_fields(f.member_id),
             **actor(f.created_by),
@@ -563,6 +594,7 @@ def activity_feed(
             "place": a.place,
             "at": a.at.isoformat(),
             "status": a.status,
+            **calendar_fields("appointment", a.id),
             "member_id": a.created_by,
             **patient_fields(a.member_id),
             **actor(a.created_by),
@@ -640,9 +672,80 @@ def activity_feed(
                 "text": c.text,
                 "created_at": _iso(c.created_at),
             })
+    reactions_by_key: dict[str, list[dict]] = {key: [] for key in keys}
+    if keys:
+        rows = session.exec(
+            select(ActivityReaction)
+            .where(ActivityReaction.activity_key.in_(keys))  # type: ignore[attr-defined]
+            .order_by(ActivityReaction.id)
+        ).all()
+        for reaction in rows:
+            member = members.get(reaction.member_id) if reaction.member_id else None
+            fields = _fields(member)
+            reactions_by_key.setdefault(reaction.activity_key, []).append({
+                "id": reaction.id,
+                "activity_key": reaction.activity_key,
+                "member_id": reaction.member_id,
+                "member_name": fields["member_name"],
+                "member_color": fields["member_color"],
+                "emoji": reaction.emoji,
+                "created_at": _iso(reaction.created_at),
+            })
     for item in items:
         item["comments"] = by_key.get(item["id"], [])
+        item["reactions"] = reactions_by_key.get(item["id"], [])
     return items
+
+
+@router.post("/{activity_key}/reactions")
+async def toggle_reaction(
+    activity_key: str, body: ReactionInput, session: SessionDep, member: CurrentMember
+) -> dict:
+    key = (activity_key or "").strip()
+    emoji = (body.emoji or "").strip()
+    if not key or len(key) > 120:
+        raise HTTPException(status_code=422, detail="Actividad inválida")
+    if not emoji or len(emoji) > 16:
+        raise HTTPException(status_code=422, detail="Reacción inválida")
+    existing = session.exec(
+        select(ActivityReaction).where(
+            ActivityReaction.activity_key == key,
+            ActivityReaction.member_id == member.id,
+            ActivityReaction.emoji == emoji,
+        )
+    ).first()
+    fields = _fields(member)
+    if existing is not None:
+        reaction_id = existing.id
+        session.delete(existing)
+        session.commit()
+        payload = {
+            "action": "deleted",
+            "id": reaction_id,
+            "activity_key": key,
+            "member_id": member.id,
+            "emoji": emoji,
+        }
+        await manager.broadcast("activity.reaction", payload)
+        return payload
+    reaction = ActivityReaction(
+        activity_key=key, member_id=member.id, emoji=emoji
+    )
+    session.add(reaction)
+    session.commit()
+    session.refresh(reaction)
+    data = {
+        "id": reaction.id,
+        "activity_key": reaction.activity_key,
+        "member_id": reaction.member_id,
+        "member_name": fields["member_name"],
+        "member_color": fields["member_color"],
+        "emoji": reaction.emoji,
+        "created_at": _iso(reaction.created_at),
+    }
+    payload = {"action": "created", "reaction": data}
+    await manager.broadcast("activity.reaction", payload)
+    return payload
 
 
 @router.post("/{activity_key}/comments")

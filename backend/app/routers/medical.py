@@ -24,6 +24,7 @@ from app.medical_calendar import (
 from app.models import (
     Appointment,
     AppointmentPhoto,
+    Event,
     FirstAidItem,
     FollowUp,
     FollowUpPhoto,
@@ -326,6 +327,21 @@ def _serialize_appt_photo(p: AppointmentPhoto, session: SessionDep) -> dict:
     }
 
 
+def _calendar_link(session: SessionDep, source_type: str, source_id: int) -> dict:
+    """Id y fecha del evento de calendario generado desde Salud (si existe)."""
+    event = session.exec(
+        select(Event).where(
+            Event.source_type == source_type,
+            Event.source_id == source_id,
+        )
+    ).first()
+    return {
+        "calendar_event_id": event.id if event else None,
+        "calendar_event_start": event.start_at.isoformat() if event else None,
+        "calendar_event_title": event.title if event else None,
+    }
+
+
 def _serialize_appt(a: Appointment, session: SessionDep) -> dict:
     member = session.get(Member, a.member_id)
     photos = session.exec(
@@ -348,6 +364,7 @@ def _serialize_appt(a: Appointment, session: SessionDep) -> dict:
         "show_on_wall": bool(a.show_on_wall),
         "created_by": a.created_by,
         "photos": [_serialize_appt_photo(p, session) for p in photos],
+        **_calendar_link(session, "appointment", a.id),
     }
 
 
@@ -466,6 +483,7 @@ def _serialize_followup(f: FollowUp, session: SessionDep) -> dict:
         "show_on_wall": bool(f.show_on_wall),
         "created_by": f.created_by,
         "photos": [_serialize_followup_photo(p, session) for p in photos],
+        **_calendar_link(session, "followup", f.id),
     }
 
 
@@ -562,6 +580,7 @@ async def create_appointment(
     session.add(appt)
     session.commit()
     session.refresh(appt)
+    await sync_appointment_event(session, appt)
     data = _serialize_appt(appt, session)
     await manager.broadcast(
         "appointment.created", data,
@@ -573,7 +592,6 @@ async def create_appointment(
             f"{data['member_name']}: {appt.title} — {appt.at:%d/%m %H:%M}",
             area="salud",
         )
-    await sync_appointment_event(session, appt)
     return data
 
 
@@ -698,11 +716,11 @@ async def update_appointment(
     session.add(appt)
     session.commit()
     session.refresh(appt)
+    await sync_appointment_event(session, appt)
     data = _serialize_appt(appt, session)
     await _broadcast_visibility(
         "appointment.updated", data, appt, was_private, "appointment.deleted"
     )
-    await sync_appointment_event(session, appt)
     return data
 
 
@@ -1262,6 +1280,7 @@ async def create_followup(
     session.add(followup)
     session.commit()
     session.refresh(followup)
+    await sync_followup_event(session, followup)
     data = _serialize_followup(followup, session)
     await manager.broadcast(
         "followup.created",
@@ -1275,7 +1294,6 @@ async def create_followup(
             f"{data['member_name']}: {followup.title}",
             area="salud",
         )
-    await sync_followup_event(session, followup)
     return data
 
 
@@ -1398,11 +1416,11 @@ async def update_followup(
     session.add(followup)
     session.commit()
     session.refresh(followup)
+    await sync_followup_event(session, followup)
     data = _serialize_followup(followup, session)
     await _broadcast_visibility(
         "followup.updated", data, followup, was_private, "followup.deleted"
     )
-    await sync_followup_event(session, followup)
     return data
 
 

@@ -12,6 +12,7 @@
  import { pushLayer, setSectionUrl, hasLayers } from './lib/overlay.js';
  import { setViewBackHandler } from './lib/back.js';
  import { initOutbox, outbox, flushOutbox, onOutboxDropped } from './lib/outbox.svelte.js';
+ import { prefetchOffline, resetOfflinePrefetch } from './lib/offline.svelte.js';
  import Calendar from './components/Calendar.svelte';
  import Lists from './components/Lists.svelte';
  import Members from './components/Members.svelte';
@@ -72,6 +73,7 @@
  let casaCategory = $state(null); // {cat, n} when arriving from a Casa submenu
  let listKind = $state(null); // 'shopping' | 'todo' from the Lists submenu
  let saludTab = $state(null); // 'appointments' | 'records' from the Salud submenu
+ let calendarEventId = $state(null); // evento que se abre al llegar desde el muro o Salud
  let mealSection = $state(null); // 'plan' | 'recetas' from the Comidas submenu
  let pointsTab = $state(null); // 'summary' | 'shop' | … from Inicio / Listas
  const desktopApp = isDesktopApp();
@@ -419,6 +421,7 @@ let errorToastTimer = null;
  loadEvents();
  loadMembers();
  loadLists();
+ void prefetchOffline();
  if (!hasLayers()) refreshKey += 1;
  }
 
@@ -444,11 +447,13 @@ let errorToastTimer = null;
  loadSettings();
  registerServiceWorker();
  initOutbox();
+ setTimeout(() => void prefetchOffline(), 1200);
  bindLocationSharingVisibility();
  untrack(() => locationSharing.resume());
  }
  return () => {
  disconnectWS();
+ resetOfflinePrefetch();
  locationSharing.pause();
  };
  });
@@ -766,6 +771,7 @@ let errorToastTimer = null;
 : null;
  }
  if (v === 'lists') listKind = opts?.kind ?? null;
+ if (v === 'calendar') calendarEventId = opts?.eventId ?? null;
  if (v === 'salud') saludTab = opts?.tab ?? null;
  if (v === 'meals') mealSection = opts?.section ?? null;
  if (v === 'points') pointsTab = opts?.tab ?? null;
@@ -945,7 +951,7 @@ let errorToastTimer = null;
  {#if view === 'dashboard'}
  <Dashboard {events} {members} {lists} goto={switchView} />
  {:else if view === 'calendar'}
- <Calendar {events} {members} onsave={applyEvent} ondelete={removeEvent} />
+ <Calendar {events} {members} focusEventId={calendarEventId} onsave={applyEvent} ondelete={removeEvent} />
  {:else if view === 'schedule'}
  <Schedule {members} />
  {:else if view === 'map'}
@@ -975,9 +981,9 @@ let errorToastTimer = null;
  {:else if view === 'maintenance'}
  <Maintenance />
  {:else if view === 'salud'}
- <Salud {members} initialTab={saludTab} />
+ <Salud {members} initialTab={saludTab} goto={switchView} />
  {:else if view === 'seguimiento'}
- <Seguimiento {members} />
+ <Seguimiento {members} goto={switchView} />
  {:else if view === 'botiquin'}
  <Botiquin />
  {:else if view === 'kiosk'}

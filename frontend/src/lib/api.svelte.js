@@ -1,6 +1,7 @@
 // Tiny API client + auth state shared across the app.
 
-import { enqueue } from "./outbox.svelte.js";
+import { enqueue, clearOutbox } from "./outbox.svelte.js";
+import { cacheGet, cacheSet, cacheClear } from "./localdb.js";
 import { tempId } from "./optimistic.js";
 import { apiUrl, rewriteUrls, isNativeApp, isDesktopApp } from "./server.js";
 
@@ -39,6 +40,9 @@ export function clearSession() {
   localStorage.removeItem(MEMBER_KEY);
   // Al cerrar sesión se deja de compartir la ubicación automáticamente.
   localStorage.removeItem("fw_map_periodic");
+  // La copia local y la cola pueden contener datos privados: se borran al salir.
+  clearOutbox();
+  void cacheClear();
 }
 
 // Refresh the logged-in member's own data (profile edits) in storage.
@@ -94,17 +98,62 @@ function errorFromResponse(res, body) {
   return `Error ${res.status}`;
 }
 
+function isOfflineResponse(res) {
+  return res.status === 503 && res.headers.get("X-FW-Offline") === "1";
+}
+
+// Nunca se guardan en la copia local los tokens ni la lista de sesiones.
+function shouldCache(path) {
+  return (
+    !path.startsWith("/api/auth/sessions") &&
+    !path.startsWith("/api/calendar/token")
+  );
+}
+
+async function offlineRead(path, silent = false) {
+  const cached = await cacheGet(path);
+  if (cached !== undefined) return rewriteUrls(cached);
+  if (!silent) reportError("Sin conexión y sin copia local de estos datos");
+  throw new Error("Sin conexión con el servidor");
+}
+
 async function request(path, options = {}) {
+  const method = (options.method ?? "GET").toUpperCase();
+  const { silent = false, ...fetchOptions } = options;
   const headers = { "Content-Type": "application/json", ...options.headers };
   if (session.token) headers.Authorization = `Bearer ${session.token}`;
+
+  if (method === "GET") {
+    const tokenAtStart = session.token;
+    let res;
+    try {
+      res = await fetch(apiUrl(path), { ...fetchOptions, headers });
+    } catch (err) {
+      // Sin red: se sirve la copia local de la última respuesta.
+      return offlineRead(path, silent);
+    }
+    if (isOfflineResponse(res)) return offlineRead(path, silent);
+    if (res.status === 401) {
+      clearSession();
+      throw new Error("Sesión expirada");
+    }
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(errorFromResponse(res, body));
+    }
+    const data = rewriteUrls(await res.json());
+    // Guarda la copia local en segundo plano para no frenar la interfaz,
+    // salvo que la sesión haya cambiado mientras llegaba la respuesta.
+    if (shouldCache(path) && session.token === tokenAtStart) void cacheSet(path, data);
+    return data;
+  }
+
   let res;
   try {
-    res = await fetch(apiUrl(path), { ...options, headers });
+    res = await fetch(apiUrl(path), { ...fetchOptions, headers });
   } catch (err) {
     // Sin red: las escrituras JSON se guardan y se reenvían al volver.
-    const method = (options.method ?? "GET").toUpperCase();
     const queueable =
-      method !== "GET" &&
       typeof options.body === "string" &&
       !path.startsWith("/api/auth/");
     if (!queueable) {
@@ -129,8 +178,7 @@ async function request(path, options = {}) {
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     const message = errorFromResponse(res, body);
-    const method = (options.method ?? "GET").toUpperCase();
-    if (method !== "GET") reportError(`No se logró: ${message}`);
+    reportError(`No se logró: ${message}`);
     throw new Error(message);
   }
   return rewriteUrls(await res.json());
@@ -162,7 +210,7 @@ async function sendForm(method, path, form) {
 }
 
 export const api = {
-  get: (path) => request(path),
+  get: (path, opts = {}) => request(path, { ...opts, method: "GET" }),
   post: (path, body) => request(path, { method: "POST", body: JSON.stringify(body) }),
   put: (path, body) => request(path, { method: "PUT", body: JSON.stringify(body) }),
   patch: (path, body) => request(path, { method: "PATCH", body: JSON.stringify(body) }),

@@ -612,6 +612,15 @@ class ActivityComment(SQLModel, table=True):
     text: str
     created_at: datetime = Field(default_factory=utcnow)
 
+class ActivityReaction(SQLModel, table=True):
+    """Reacción (emoji) de un miembro a una actividad del muro."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    activity_key: str = Field(index=True)
+    member_id: int = Field(foreign_key="member.id")
+    emoji: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+
 
 class Recipe(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)

@@ -8,7 +8,8 @@ let seq = 0;
 
 export function tempId(prefix = 'tmp') {
   seq += 1;
-  return `${prefix}-${Date.now()}-${seq}`;
+  // Todas las filas temporales empiezan por `tmp-` para reconocerlas con isTemp().
+  return `tmp-${prefix}-${Date.now()}-${seq}`;
 }
 
 export function isTemp(id) {

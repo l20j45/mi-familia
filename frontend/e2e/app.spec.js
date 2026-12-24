@@ -729,14 +729,19 @@ test('muro: límite configurable y carga perezosa de entradas', async ({ page })
   await login(page);
   const auth = { Authorization: `Bearer ${await token(page)}` };
   await page.goto('/#settings');
-  const list = await page.request.post('/api/lists', {
-    headers: auth,
-    data: { name: 'Muro E2E', kind: 'todo' },
-  });
-  expect(list.ok()).toBeTruthy();
-  const lid = (await list.json()).id;
+  // Tres listas intercaladas: las entradas no se agrupan entre sí (cada
+  // list_item es de una lista distinta) y el muro conserva 60 publicaciones.
+  const listIds = [];
+  for (let n = 0; n < 3; n++) {
+    const list = await page.request.post('/api/lists', {
+      headers: auth,
+      data: { name: `Muro E2E ${n}`, kind: 'todo' },
+    });
+    expect(list.ok()).toBeTruthy();
+    listIds.push((await list.json()).id);
+  }
   for (let i = 0; i < 60; i++) {
-    const item = await page.request.post(`/api/lists/${lid}/items`, {
+    const item = await page.request.post(`/api/lists/${listIds[i % 3]}/items`, {
       headers: auth,
       data: { text: `Muro E2E ${i}` },
     });
@@ -758,6 +763,327 @@ test('muro: límite configurable y carga perezosa de entradas', async ({ page })
   await expect(page.locator('.post')).toHaveCount(50);
   await page.locator('.feed-more').scrollIntoViewIfNeeded();
   await expect.poll(() => page.locator('.post').count(), { timeout: 10000 }).toBeGreaterThan(50);
+});
+
+test('muro: reacciones persistentes y detalle en modal', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  const tag = Date.now();
+  const listName = `Reacciones E2E ${tag}`;
+  const itemText = `Reacción E2E ${tag}`;
+  const list = await page.request.post('/api/lists', {
+    headers: auth,
+    data: { name: listName, kind: 'todo' },
+  });
+  expect(list.ok()).toBeTruthy();
+  const lid = (await list.json()).id;
+  const created = await page.request.post(`/api/lists/${lid}/items`, {
+    headers: auth,
+    data: { text: itemText },
+  });
+  expect(created.ok()).toBeTruthy();
+
+  await page.goto('/#dashboard');
+  const post = page.locator('.post', { hasText: itemText });
+  await expect(post).toBeVisible();
+  await post.getByRole('button', { name: 'Elegir reacción' }).click();
+  await post.locator('.picker button', { hasText: '👍' }).click();
+  const chip = post.locator('.reaction-chip', { hasText: '👍' });
+  await expect(chip).toContainText('1');
+  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+
+  // Se guardó en el servidor.
+  const stored = async () => {
+    const res = await page.request.get('/api/activity?limit=200&offset=0', { headers: auth });
+    const rows = await res.json();
+    const row = rows.find((r) => r.type === 'list_item' && r.text === itemText);
+    return (row?.reactions ?? []).map((r) => r.emoji).join(',');
+  };
+  await expect.poll(stored).toBe('👍');
+
+  await page.reload();
+  const loaded = page.locator('.post', { hasText: itemText });
+  await expect(loaded.locator('.reaction-chip', { hasText: '👍' })).toContainText('1');
+
+  // Pulsar el resumen abre el detalle en modal, con reacciones incluidas.
+  await loaded.locator('.summary-btn').click();
+  const modal = page.locator('.overlay .modal');
+  await expect(modal).toBeVisible();
+  await expect(modal.locator('.lead')).toContainText(`añadió «${itemText}» a ${listName}`);
+  await expect(modal.locator('.reaction-chip', { hasText: '👍' })).toContainText('1');
+  await modal.locator('.actions button', { hasText: 'Cerrar' }).click();
+  await expect(modal).toHaveCount(0);
+
+  // Quitar la reacción (toggle) se refleja al momento y en el servidor.
+  await loaded.locator('.reaction-chip', { hasText: '👍' }).click();
+  await expect(loaded.locator('.reaction-chip', { hasText: '👍' })).toHaveCount(0);
+  await expect.poll(stored).toBe('');
+  await page.reload();
+  await expect(
+    page.locator('.post', { hasText: itemText }).locator('.reaction-chip', { hasText: '👍' })
+  ).toHaveCount(0);
+});
+
+test('muro: agrupa ráfagas de la misma lista y abre el detalle de cada elemento', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  const tag = Date.now();
+  const listName = `Agrupada E2E ${tag}`;
+  const list = await page.request.post('/api/lists', {
+    headers: auth,
+    data: { name: listName, kind: 'shopping' },
+  });
+  expect(list.ok()).toBeTruthy();
+  const lid = (await list.json()).id;
+  const names = [`Pan ${tag}`, `Leche ${tag}`, `Huevos ${tag}`];
+  for (const text of names) {
+    const item = await page.request.post(`/api/lists/${lid}/items`, {
+      headers: auth,
+      data: { text },
+    });
+    expect(item.ok()).toBeTruthy();
+  }
+
+  await page.goto('/#dashboard');
+  await page.reload();
+  const group = page.locator('.post.group-post', {
+    hasText: `añadió 3 productos a ${listName}`,
+  });
+  await expect(group).toBeVisible();
+  await expect(group.locator('.group-detail')).toHaveCount(0);
+
+  await group.locator('.group-toggle').click();
+  await expect(group.locator('.group-child')).toHaveCount(3);
+  await expect(group).toContainText(names[0]);
+  await expect(group).toContainText(names[2]);
+
+  // Reacción compacta en un elemento del grupo.
+  const child = group.locator('.group-child', { hasText: names[0] });
+  await child.getByRole('button', { name: 'Elegir reacción' }).click();
+  await child.locator('.picker button', { hasText: '🎉' }).click();
+  await expect(child.locator('.reaction-chip', { hasText: '🎉' })).toContainText('1');
+
+  // Pulsar un elemento abre su detalle en modal, con reacción y enlace a Listas.
+  await child.locator('.group-row').click();
+  const modal = page.locator('.overlay .modal');
+  await expect(modal.locator('.lead')).toContainText(`añadió «${names[0]}» a ${listName}`);
+  await expect(modal.locator('.reaction-chip', { hasText: '🎉' })).toContainText('1');
+  await modal.getByRole('button', { name: 'Ver lista' }).click();
+  await expect(page.locator('.lists')).toBeVisible();
+  await expect(page.locator('.list-btn', { hasText: listName })).toBeVisible();
+});
+
+test('salud: cita y seguimiento enlazados avisan y abren el evento en el calendario', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  const me = await page.request.get('/api/auth/me', { headers: auth }).then((r) => r.json());
+  const tag = Date.now();
+  const apptTitle = `Cita enlazada E2E ${tag}`;
+  const followTitle = `Control enlazado E2E ${tag}`;
+  const isoDay = (offset) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  const apptDay = isoDay(10);
+  const followDay = isoDay(20);
+
+  const apptRes = await page.request.post('/api/medical/appointments', {
+    headers: auth,
+    data: {
+      member_id: me.id,
+      title: apptTitle,
+      at: `${apptDay}T10:30:00`,
+      show_on_wall: true,
+    },
+  });
+  expect(apptRes.ok()).toBeTruthy();
+  const appt = await apptRes.json();
+  expect(appt.calendar_event_id).toBeTruthy();
+  expect(appt.calendar_event_start).toContain(apptDay);
+
+  const followRes = await page.request.post('/api/medical/followups', {
+    headers: auth,
+    data: {
+      member_id: me.id,
+      kind: 'control',
+      title: followTitle,
+      next_date: followDay,
+      show_on_wall: true,
+    },
+  });
+  expect(followRes.ok()).toBeTruthy();
+  const follow = await followRes.json();
+  expect(follow.calendar_event_id).toBeTruthy();
+  expect(follow.calendar_event_start).toContain(followDay);
+
+  const eventModal = page.locator('.overlay form.modal', { hasText: 'Editar evento' });
+  const openCalButton = page.getByRole('button', { name: `Ver ${apptTitle} en el calendario` });
+
+  // Desde la fila de la cita en Salud se abre el evento en Calendario.
+  await page.goto('/#salud');
+  await page.reload();
+  await expect(page.locator('.salud')).toBeVisible();
+  await expect(openCalButton).toBeVisible();
+  await openCalButton.click();
+  await expect(page.locator('.cal')).toBeVisible();
+  await expect(eventModal).toBeVisible();
+  await expect(eventModal.getByLabel('Título')).toHaveValue(`Cita médica: ${apptTitle}`);
+  await expect(eventModal).toContainText('Este evento viene de Salud');
+  await eventModal.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(eventModal).toHaveCount(0);
+  // Al cerrar el modal no se reabre solo.
+  await page.waitForTimeout(350);
+  await expect(eventModal).toHaveCount(0);
+
+  // El modal de la cita avisa y enlaza al evento.
+  await page.goto('/#salud');
+  await page.reload();
+  await expect(page.locator('.salud')).toBeVisible();
+  await page.locator('.salud .row-main', { hasText: apptTitle }).click();
+  const apptModal = page.locator('.overlay form.modal', { hasText: 'Editar cita' });
+  await expect(apptModal).toBeVisible();
+  await expect(apptModal).toContainText('Esta cita también está en el calendario.');
+  await apptModal.getByRole('button', { name: 'Ver en calendario' }).click();
+  await expect(apptModal).toHaveCount(0);
+  await expect(eventModal).toBeVisible();
+  await expect(eventModal.getByLabel('Título')).toHaveValue(`Cita médica: ${apptTitle}`);
+  await eventModal.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(eventModal).toHaveCount(0);
+
+  // Seguimiento: fila y modal enlazan con su evento de todo el día.
+  await page.goto('/#seguimiento');
+  await page.reload();
+  await expect(page.locator('.seguimiento')).toBeVisible();
+  await page.getByRole('button', { name: `Ver ${followTitle} en el calendario` }).click();
+  await expect(eventModal).toBeVisible();
+  await expect(eventModal.getByLabel('Título')).toHaveValue(`Siguiente cita: ${followTitle}`);
+  await eventModal.getByRole('button', { name: 'Cancelar' }).click();
+
+  await page.goto('/#seguimiento');
+  await page.reload();
+  await page.locator('.seguimiento .row-main', { hasText: followTitle }).click();
+  const followModal = page.locator('.overlay form.modal', { hasText: 'Editar seguimiento' });
+  await expect(followModal).toBeVisible();
+  await expect(followModal).toContainText('Este seguimiento también está en el calendario.');
+  await followModal.getByRole('button', { name: 'Ver en calendario' }).click();
+  await expect(followModal).toHaveCount(0);
+  await expect(eventModal).toBeVisible();
+  await expect(eventModal.getByLabel('Título')).toHaveValue(`Siguiente cita: ${followTitle}`);
+  await eventModal.getByRole('button', { name: 'Cancelar' }).click();
+
+  // En el muro: enlace directo en la cita y desde el detalle en la del seguimiento.
+  await page.goto('/#dashboard');
+  await page.reload();
+  const apptPost = page.locator('.post', { hasText: `agendó la cita médica «${apptTitle}»` });
+  await expect(apptPost).toBeVisible();
+  await apptPost.getByRole('button', { name: 'En calendario', exact: true }).click();
+  await expect(eventModal).toBeVisible();
+  await expect(eventModal.getByLabel('Título')).toHaveValue(`Cita médica: ${apptTitle}`);
+  await eventModal.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(page.locator('.cal')).toBeVisible();
+
+  // Se vuelve al muro para abrir el detalle del seguimiento.
+  await page.goto('/#dashboard');
+  const followPost = page.locator('.post', {
+    hasText: `compartió el control «${followTitle}»`,
+  });
+  await expect(followPost).toBeVisible();
+  await followPost.locator('.summary-btn').click();
+  const detail = page.locator('.overlay .modal');
+  await expect(detail.locator('.lead')).toContainText(followTitle);
+  await detail.locator('button.calendar-link').click();
+  await expect(detail).toHaveCount(0);
+  await expect(eventModal).toBeVisible();
+  await expect(eventModal.getByLabel('Título')).toHaveValue(`Siguiente cita: ${followTitle}`);
+  await eventModal.getByRole('button', { name: 'Cancelar' }).click();
+});
+
+test('offline: lee de la copia local SQLite/IndexedDB, encola escrituras y las borra al salir', async ({ page, context }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  const me = await page.request.get('/api/auth/me', { headers: auth }).then((r) => r.json());
+  const tag = Date.now();
+  const person = await page.request.post('/api/debts/people', {
+    headers: auth,
+    data: { name: `Prestamista offline ${tag}` },
+  });
+  expect(person.ok()).toBeTruthy();
+  const personData = await person.json();
+  const debtText = `Deuda offline E2E ${tag}`;
+  const debt = await page.request.post('/api/debts', {
+    headers: auth,
+    data: {
+      lender_person_id: personData.id,
+      debtor_id: me.id,
+      amount: 77.5,
+      description: debtText,
+    },
+  });
+  expect(debt.ok()).toBeTruthy();
+
+  // La recarga dispara la precarga y guarda la copia en SQLite (IndexedDB).
+  const debtsCached = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === '/api/debts' && r.request().method() === 'GET',
+    { timeout: 20000 }
+  );
+  await page.reload();
+  await expect(page.locator('.dash')).toBeVisible();
+  await debtsCached;
+
+  const idbBytes = () =>
+    page.evaluate(async () => {
+      const idb = await new Promise((resolve, reject) => {
+        const req = indexedDB.open('fw_localdb', 1);
+        req.onupgradeneeded = () => {
+          if (!req.result.objectStoreNames.contains('kv')) req.result.createObjectStore('kv');
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      const size = await new Promise((resolve) => {
+        const tx = idb.transaction('kv', 'readonly');
+        const get = tx.objectStore('kv').get('sqlite');
+        get.onsuccess = () =>
+          resolve(get.result instanceof Uint8Array ? get.result.byteLength : 0);
+        get.onerror = () => resolve(0);
+      });
+      idb.close();
+      return size;
+    });
+  await expect.poll(idbBytes, { timeout: 10000 }).toBeGreaterThan(0);
+
+  // Sin red: la vista de Deudas se sirve desde la copia local.
+  await context.setOffline(true);
+  await page.evaluate(() => {
+    location.hash = '#debts';
+  });
+  await expect(page.locator('.debts')).toBeVisible();
+  await expect(page.locator('.debts .debt', { hasText: debtText })).toBeVisible();
+
+  // Sin red: una escritura se encola en el outbox y se anuncia.
+  await page.evaluate(() => {
+    location.hash = '#lists';
+  });
+  await expect(page.locator('.lists')).toBeVisible();
+  await page.getByRole('button', { name: '+ Lista' }).click();
+  await page
+    .locator('input[placeholder="Nombre de la lista (Ej. Supermercado)"]')
+    .fill(`Lista offline E2E ${tag}`);
+  await page.getByRole('button', { name: 'Crear', exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('fw_outbox') ?? '[]').length))
+    .toBe(1);
+  await expect(page.locator('.notice')).toContainText('1 cambios en espera');
+
+  // Cerrar sesión sin red limpia la cola, el token y la copia local.
+  await page.getByRole('button', { name: 'Cerrar sesión' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Bienvenida de vuelta' })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('fw_outbox'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('fw_token'))).toBeNull();
+  await expect.poll(idbBytes, { timeout: 10000 }).toBe(0);
+  await context.setOffline(false);
 });
 
 test('asistente: un ingreso dictado con miles españoles se registra bien', async ({ page }) => {

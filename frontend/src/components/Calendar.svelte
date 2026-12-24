@@ -2,7 +2,7 @@
  import { api } from '../lib/api.svelte.js';
  import EventModal from './EventModal.svelte';
 
- let { events, members, onsave = null, ondelete = null } = $props();
+ let { events, members, onsave = null, ondelete = null, focusEventId = null } = $props();
 
  const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
  'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -89,6 +89,26 @@
  selected = ev.start.slice(0, 10);
  editing = { date: ev.start.slice(0, 10), event: ev };
  }
+
+ // Al llegar desde el muro o Salud se abre directamente el evento enlazado.
+ let focusedId = null;
+ $effect(() => {
+ if (!focusEventId) {
+ focusedId = null;
+ return;
+ }
+ if (focusEventId === focusedId) return;
+ const ev = events.find((e) => e.id === focusEventId || e.base_id === focusEventId);
+ if (!ev) return;
+ focusedId = focusEventId;
+ const day = ev.start.slice(0, 10);
+ const d = new Date(`${day}T00:00:00`);
+ if (!Number.isNaN(d.getTime())) {
+ year = d.getFullYear();
+ month = d.getMonth();
+ }
+ openEdit(ev);
+ });
 
  function fmtTime(iso) {
  return iso.slice(11, 16);

@@ -15,6 +15,7 @@
     onsave = null,
     onremove = null,
     onupdated = null,
+    onopencalendar = null,
   } = $props();
 
   // Un seguimiento recién creado puede seguir con id temporal.
@@ -365,6 +366,22 @@
       {/if}
     </div>
 
+    {#if followup?.calendar_event_id && onopencalendar}
+      <p class="hint cal-hint">
+        <Icon name="calendar" size={14} />
+        Este seguimiento también está en el calendario.
+        <button
+          type="button"
+          class="link"
+          onclick={() => {
+            const eventId = followup.calendar_event_id;
+            onclose();
+            onopencalendar(eventId);
+          }}
+        >Ver en calendario</button>
+      </p>
+    {/if}
+
     {#if error}<p class="error">{error}</p>{/if}
 
     <div class="actions">
@@ -474,6 +491,13 @@ label {
   margin: 0;
   font-size: 0.82rem;
   color: var(--muted);
+}
+
+.cal-hint {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
 }
 
 .photo-grid {

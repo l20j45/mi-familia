@@ -5,6 +5,7 @@
  import { createRecorder } from '../lib/voice.js';
  import { parseIntent, executeIntent } from '../lib/assistant.js';
  import { tempId } from '../lib/optimistic.js';
+ import { whenOverlaysClosed } from '../lib/overlay.js';
  import { getCurrentPositionCompat } from '../lib/native.js';
  import { isNativeApp } from '../lib/server.js';
  import { onDestroy, onMount } from 'svelte';
@@ -13,6 +14,8 @@
  } from 'lucide-svelte';
   import Icon from './Icon.svelte';
  import EventModal from './EventModal.svelte';
+ import ActivityModal from './ActivityModal.svelte';
+ import ReactionBar from './ReactionBar.svelte';
 
  let { events, members, lists, goto } = $props();
 
@@ -85,6 +88,8 @@
  let commentDrafts = $state({});
  let commentBusy = $state({});
  let commentErrors = $state({});
+ let groupOpen = $state({});
+ let detailId = $state(null);
  let calendarItem = $state(null); // actividad que se convertirá en evento
  let calendarToast = $state('');
  let calendarTimer = null;
@@ -178,6 +183,123 @@
  });
 
  const feedIsFiltered = $derived(feedFilter !== 'all' || !!feedSearch.trim());
+
+ // Agrupa ráfagas de una misma persona en la misma lista/acción (5 min):
+ // p. ej. varias tareas completadas o varios productos añadidos seguidos.
+ const GROUP_WINDOW_MS = 5 * 60 * 1000;
+
+ function groupCategory(item) {
+  if (!item?.member_id || !item?.created_at || item.type === 'photo') return '';
+  switch (item.type) {
+   case 'list_item':
+    return `list_item:${item.action}:${item.list_id}`;
+   case 'list_created':
+    return 'list_created';
+   case 'coupon':
+    return `coupon:${item.action}`;
+   case 'medical':
+    return `medical:${item.medical_kind}`;
+   default:
+    return item.type;
+  }
+ }
+
+ function groupSummary(items) {
+  const n = items.length;
+  const first = items[0];
+  switch (first.type) {
+   case 'list_item': {
+    const what = first.list_kind === 'shopping' ? 'productos' : 'tareas';
+    return first.action === 'done'
+     ? `completó ${n} ${what} en ${first.list_name}`
+     : `añadió ${n} ${what} a ${first.list_name}`;
+   }
+   case 'list_created':
+    return `creó ${n} listas`;
+   case 'expense':
+    return `registró ${n} gastos`;
+   case 'event':
+    return `creó ${n} eventos en el calendario`;
+   case 'medical':
+    if (first.medical_kind === 'appointment') return `registró ${n} citas médicas`;
+    if (first.medical_kind === 'followup') return `actualizó ${n} seguimientos médicos`;
+    return `añadió ${n} registros de salud`;
+   case 'pantry':
+    return `añadió ${n} productos a la despensa`;
+   case 'recipe':
+    return `añadió ${n} recetas`;
+   case 'coupon':
+    return `movió ${n} cupones`;
+   case 'points':
+    return `ajustó puntos ${n} veces`;
+   case 'gift':
+    return `hizo ${n} regalos de puntos`;
+   case 'achievement':
+    return `desbloqueó ${n} logros`;
+   case 'challenge':
+    return `superó ${n} retos`;
+   case 'debt':
+    return `registró ${n} deudas`;
+   case 'debt_payment':
+    return `registró ${n} abonos de deuda`;
+   case 'schedule':
+    return `añadió ${n} entradas al horario`;
+   default:
+    return `registró ${n} acciones`;
+  }
+ }
+
+ const feedGroups = $derived.by(() => {
+  const groups = [];
+  let current = null;
+  for (const item of feedFiltered) {
+   const cat = groupCategory(item);
+   const ts = item.created_at ? new Date(item.created_at).getTime() : 0;
+   if (
+    current &&
+    cat &&
+    cat === current.cat &&
+    item.member_id === current.member_id &&
+    ts &&
+    current.firstTime &&
+    Math.abs(current.firstTime - ts) <= GROUP_WINDOW_MS
+   ) {
+    current.items.push(item);
+    continue;
+   }
+   current = {
+    member_id: item.member_id,
+    cat,
+    items: [item],
+    firstTime: ts,
+   };
+   groups.push(current);
+  }
+  const out = [];
+  for (const g of groups) {
+   const threshold = g.items[0]?.type === 'list_item' ? 2 : 3;
+   if (g.cat && g.items.length >= threshold) {
+    out.push({
+     kind: 'group',
+     key: `group-${g.items[0].id}`,
+     items: g.items,
+     summary: groupSummary(g.items),
+     member_name: g.items[0].member_name,
+     member_avatar: g.items[0].member_avatar,
+     member_color: g.items[0].member_color,
+    });
+   } else {
+    for (const item of g.items) {
+     out.push({ kind: 'single', key: item.id, item });
+    }
+   }
+  }
+  return out;
+ });
+
+ function toggleGroup(key) {
+  groupOpen[key] = !groupOpen[key];
+ }
 
  function clearFeedFilters() {
  feedFilter = 'all';
@@ -385,6 +507,134 @@
   return () => observer.disconnect();
  });
 
+ // ---------- reacciones del muro ----------
+ function applyReactionEvent(p) {
+  if (!p?.activity_key) return;
+  const item = findFeedItem(p.activity_key);
+  if (!item) return;
+  const current = item.reactions ?? [];
+  if (p.action === 'deleted') {
+   item.reactions = current.filter((r) => r.id !== p.id);
+   return;
+  }
+  const r = p.reaction;
+  if (!r || !r.activity_key) return;
+  if (current.some((x) => x.id === r.id)) return;
+  const temp = current.find(
+   (x) => String(x.id).startsWith('tmp-') && x.member_id === r.member_id && x.emoji === r.emoji
+  );
+  if (temp) item.reactions = current.map((x) => (x.id === temp.id ? r : x));
+  else item.reactions = [...current, r];
+ }
+
+ async function toggleReaction(item, emoji) {
+  if (!item || !emoji || String(item.id).startsWith('tmp-') || !session.member) return;
+  const live = findFeedItem(item.id) ?? item;
+  const before = [...(live.reactions ?? [])];
+  const mine = before.find(
+   (r) => r.member_id === session.member.id && r.emoji === emoji
+  );
+  if (mine) {
+   live.reactions = before.filter((r) => r.id !== mine.id);
+  } else {
+   live.reactions = [
+    ...before,
+    {
+     id: tempId('reaction'),
+     activity_key: live.id,
+     member_id: session.member.id,
+     member_name: `${session.member.name ?? ''} ${session.member.last_name ?? ''}`.trim(),
+     member_color: session.member.color ?? '#64748b',
+     emoji,
+     created_at: new Date().toISOString(),
+    },
+   ];
+  }
+  try {
+   const res = await api.post(
+    `/api/activity/${encodeURIComponent(live.id)}/reactions`,
+    { emoji }
+   );
+   if (res?.action === 'created' && res.reaction) {
+    applyReactionEvent({
+     action: 'created',
+     reaction: res.reaction,
+     activity_key: res.reaction.activity_key ?? live.id,
+    });
+   } else if (res?.action === 'deleted') {
+    applyReactionEvent({ ...res, activity_key: res.activity_key ?? live.id });
+   }
+  } catch {
+   const cur = findFeedItem(live.id) ?? live;
+   cur.reactions = before;
+  }
+ }
+
+ // ---------- detalle de una actividad ----------
+ const detailItem = $derived(detailId ? findFeedItem(detailId) : null);
+
+ function detailRoute(item) {
+  if (!item) return null;
+  switch (item.type) {
+   case 'location':
+    return { view: 'map', opts: null, label: 'Abrir en el mapa' };
+   case 'debt':
+   case 'debt_payment':
+    return { view: 'debts', opts: null, label: 'Ver deudas' };
+   case 'list_item':
+   case 'list_created':
+    return { view: 'lists', opts: { kind: item.list_kind || null }, label: 'Ver lista' };
+   case 'coupon':
+    return { view: 'points', opts: { tab: 'coupons' }, label: 'Ver cupones' };
+   case 'achievement':
+    return { view: 'points', opts: { tab: 'achievements' }, label: 'Ver logros' };
+   case 'challenge':
+    return { view: 'points', opts: { tab: 'challenges' }, label: 'Ver retos' };
+   case 'gift':
+    return { view: 'points', opts: { tab: 'gifts' }, label: 'Ver regalos' };
+   case 'recipe':
+    return { view: 'meals', opts: { section: 'recetas' }, label: 'Ver recetas' };
+   case 'medical':
+    return {
+     view: 'salud',
+     opts: {
+      tab:
+       item.medical_kind === 'appointment'
+        ? 'appointments'
+        : item.medical_kind === 'followup'
+          ? 'followups'
+          : 'records',
+     },
+     label: 'Ver en Salud',
+    };
+   case 'pantry':
+    return { view: 'pantry', opts: null, label: 'Ver despensa' };
+   case 'schedule':
+    return { view: 'schedule', opts: null, label: 'Ver horario' };
+   default:
+    return null;
+  }
+ }
+
+ const detailAction = $derived(detailItem ? detailRoute(detailItem) : null);
+
+ function openDetail(item) {
+  if (!item) return;
+  detailId = item.id;
+ }
+
+ function openDetailTarget() {
+  const target = detailAction;
+  detailId = null;
+  if (!target) return;
+  goto(target.view, target.opts);
+ }
+
+ function openCalendarEvent(eventId) {
+  detailId = null;
+  if (eventId) whenOverlaysClosed(() => goto('calendar', { eventId }));
+ }
+
  // ---------- comentarios del muro ----------
  function toggleThread(item) {
  openThreads[item.id] = !openThreads[item.id];
@@ -525,6 +775,10 @@
   const off = on('*', (m) => {
    if (m.type === 'activity.comment') {
     applyCommentEvent(m.payload);
+    return;
+   }
+   if (m.type === 'activity.reaction') {
+    applyReactionEvent(m.payload);
     return;
    }
    scheduleFeedRefresh();
@@ -1161,154 +1415,214 @@
  </div>
  {/if}
 
- {#each feedFiltered as item (item.id)}
- <article class="card post">
- <div class="head">
- <span class="avatar" style={item.member_avatar ? '': `background:${item.member_color}`}>
- {#if item.member_avatar}
- <img src={item.member_avatar} alt={item.member_name} />
- {:else}
- {initials(item.member_name)}
- {/if}
- </span>
- <p class="summary">
- <strong>{item.member_name}</strong>
- <span class="what">{summaryText(item)}</span>
- <small class="when">{ago(item.created_at)}</small>
- {#if item.type === 'location'}
- <button type="button" class="link inline-link" onclick={() => goto('map')}>Ver en el mapa</button>
- {:else if item.type === 'debt' || item.type === 'debt_payment'}
- <button type="button" class="link inline-link" onclick={() => goto('debts')}>Ver deudas</button>
- {:else if item.type === 'list_item' || item.type === 'list_created'}
- <button type="button" class="link inline-link" onclick={() => goto('lists')}>Ver lista</button>
- {:else if item.type === 'coupon'}
- <button type="button" class="link inline-link" onclick={() => goto('points', { tab: 'coupons' })}>Ver cupones</button>
- {:else if item.type === 'achievement'}
- <button type="button" class="link inline-link" onclick={() => goto('points', { tab: 'achievements' })}>Ver logros</button>
- {:else if item.type === 'challenge'}
- <button type="button" class="link inline-link" onclick={() => goto('points', { tab: 'challenges' })}>Ver retos</button>
- {:else if item.type === 'gift'}
- <button type="button" class="link inline-link" onclick={() => goto('points', { tab: 'gifts' })}>Ver regalos</button>
- {:else if item.type === 'recipe'}
- <button type="button" class="link inline-link" onclick={() => goto('meals', { section: 'recetas' })}>Ver recetas</button>
- {:else if item.type === 'medical'}
- <button
- type="button"
- class="link inline-link"
- onclick={() =>
- goto('salud', {
- tab:
- item.medical_kind === 'appointment'
- ? 'appointments'
- : item.medical_kind === 'followup'
- ? 'followups'
- : 'records',
- })
- }
- >Ver en Salud</button>
- {/if}
- </p>
- </div>
+ {#each feedGroups as group (group.key)}
+ {#if group.kind === 'group'}
+ <article class="card post group-post">
+  <div class="head">
+   <span class="avatar" style={group.member_avatar ? '': `background:${group.member_color}`}>
+    {#if group.member_avatar}
+     <img src={group.member_avatar} alt={group.member_name} />
+    {:else}
+     {initials(group.member_name)}
+    {/if}
+   </span>
+   <p class="summary">
+    <strong>{group.member_name}</strong>
+    <button
+     type="button"
+     class="what summary-btn"
+     onclick={() => toggleGroup(group.key)}
+     aria-expanded={!!groupOpen[group.key]}
+     title="Ver qué hizo"
+    >{group.summary}</button>
+    <small class="when">{ago(group.items[0].created_at)}</small>
+    <button
+     type="button"
+     class="link inline-link group-toggle"
+     onclick={() => toggleGroup(group.key)}
+     aria-expanded={!!groupOpen[group.key]}
+    >{groupOpen[group.key] ? 'Ocultar detalle' : `Ver detalle · ${group.items.length}`}</button>
+   </p>
+  </div>
 
- {#if item.type === 'photo'}
- <div class="body">
- {#if item.caption}<p class="msg">{item.caption}</p>{/if}
- {#if item.is_video}
- <video src={mediaUrl(item.url)} controls preload="metadata" class="media">
- <track kind="captions" src="data:text/vtt;charset=utf-8,WEBVTT%0A" label="Sin subtítulos" />
- </video>
- {:else}
- <button
- type="button"
- class="media-btn"
- aria-label={item.caption || 'Ver foto'}
- onclick={() => { viewerZoom = false; viewer = mediaUrl(item.url); }}
- >
- <img src={mediaUrl(item.thumb)} alt={item.caption || 'Foto'} class="media" loading="lazy" />
- </button>
- {/if}
- </div>
- {/if}
-
- <div class="post-actions">
- <button
- type="button"
- class="post-action"
- class:active={openThreads[item.id]}
- onclick={() => toggleThread(item)}
- aria-expanded={!!openThreads[item.id]}
- title="Comentar"
- >
- <MessageSquare size={15} strokeWidth={1.5} />
- Comentar
- {#if (item.comments ?? []).length}
- <span class="post-count">{(item.comments ?? []).length}</span>
- {/if}
- </button>
- {#if item.type !== 'event'}
- <button
- type="button"
- class="post-action"
- onclick={() => askCalendar(item)}
- title="Añadir al calendario"
- >
- <CalendarPlus size={15} strokeWidth={1.5} />
- Calendario
- </button>
- {/if}
- </div>
-
- {#if openThreads[item.id]}
- <div class="comments">
- {#each (item.comments ?? []) as c (c.id)}
- <div class="comment">
- <span class="comment-avatar" style={c.member_avatar ? '': `background:${c.member_color || 'var(--muted)'}`}>
- {#if c.member_avatar}
- <img src={c.member_avatar} alt={c.member_name} />
- {:else}
- {initials(c.member_name)}
- {/if}
- </span>
- <div class="comment-main">
- <div class="comment-head">
- <strong>{c.member_name}</strong>
- <small>{ago(c.created_at)}</small>
- </div>
- <p class="comment-text">{c.text}</p>
- </div>
- {#if canDeleteComment(c) && !String(c.id).startsWith('tmp-')}
- <button
- type="button"
- class="ghost comment-del"
- onclick={() => removeComment(item, c)}
- title="Borrar comentario"
- aria-label="Borrar comentario"
- ><Trash2 size={14} strokeWidth={1.5} /></button>
- {/if}
- </div>
- {:else}
- <p class="comments-empty">Sin comentarios todavía. Escribe el primero.</p>
- {/each}
- <form class="comment-form" onsubmit={(e) => { e.preventDefault(); addComment(item); }}>
- <input
- type="text"
- placeholder="Escribe un comentario…"
- aria-label="Escribe un comentario"
- maxlength="1000"
- bind:value={commentDrafts[item.id]}
- />
- <button
- class="primary comment-send"
- type="submit"
- disabled={commentBusy[item.id] || !(commentDrafts[item.id] ?? '').trim()}
- title="Enviar comentario"
- aria-label="Enviar comentario"
- ><Send size={15} strokeWidth={1.5} /></button>
- </form>
- {#if commentErrors[item.id]}<p class="comment-error">{commentErrors[item.id]}</p>{/if}
- </div>
- {/if}
+  {#if groupOpen[group.key]}
+   <div class="group-detail">
+    {#each group.items as child (child.id)}
+     <div class="group-child">
+      <button type="button" class="group-row" onclick={() => openDetail(child)} title="Ver detalle">
+       <span class="group-row-text">{summaryText(child)}</span>
+       <small class="when">{ago(child.created_at)}</small>
+      </button>
+      <ReactionBar item={child} onreact={toggleReaction} compact />
+     </div>
+    {/each}
+   </div>
+  {/if}
  </article>
+ {:else}
+ {@const item = group.item}
+ <article class="card post">
+  <div class="head">
+   <span class="avatar" style={item.member_avatar ? '': `background:${item.member_color}`}>
+    {#if item.member_avatar}
+     <img src={item.member_avatar} alt={item.member_name} />
+    {:else}
+     {initials(item.member_name)}
+    {/if}
+   </span>
+   <p class="summary">
+    <strong>{item.member_name}</strong>
+    <button
+     type="button"
+     class="what summary-btn"
+     onclick={() => openDetail(item)}
+     title="Ver detalle"
+    >{summaryText(item)}</button>
+    <small class="when">{ago(item.created_at)}</small>
+    {#if item.type === 'event' || item.calendar_event_id}
+     <button
+      type="button"
+      class="link inline-link"
+      onclick={() => openCalendarEvent(item.type === 'event' ? item.event_id : item.calendar_event_id)}
+     >En calendario</button>
+    {/if}
+    {#if item.type === 'location'}
+     <button type="button" class="link inline-link" onclick={() => goto('map')}>Ver en el mapa</button>
+    {:else if item.type === 'debt' || item.type === 'debt_payment'}
+     <button type="button" class="link inline-link" onclick={() => goto('debts')}>Ver deudas</button>
+    {:else if item.type === 'list_item' || item.type === 'list_created'}
+     <button type="button" class="link inline-link" onclick={() => goto('lists')}>Ver lista</button>
+    {:else if item.type === 'coupon'}
+     <button type="button" class="link inline-link" onclick={() => goto('points', { tab: 'coupons' })}>Ver cupones</button>
+    {:else if item.type === 'achievement'}
+     <button type="button" class="link inline-link" onclick={() => goto('points', { tab: 'achievements' })}>Ver logros</button>
+    {:else if item.type === 'challenge'}
+     <button type="button" class="link inline-link" onclick={() => goto('points', { tab: 'challenges' })}>Ver retos</button>
+    {:else if item.type === 'gift'}
+     <button type="button" class="link inline-link" onclick={() => goto('points', { tab: 'gifts' })}>Ver regalos</button>
+    {:else if item.type === 'recipe'}
+     <button type="button" class="link inline-link" onclick={() => goto('meals', { section: 'recetas' })}>Ver recetas</button>
+    {:else if item.type === 'medical'}
+     <button
+      type="button"
+      class="link inline-link"
+      onclick={() =>
+       goto('salud', {
+        tab:
+         item.medical_kind === 'appointment'
+          ? 'appointments'
+          : item.medical_kind === 'followup'
+           ? 'followups'
+           : 'records',
+       })
+      }
+     >Ver en Salud</button>
+    {/if}
+   </p>
+  </div>
+
+  {#if item.type === 'photo'}
+   <div class="body">
+    {#if item.caption}<p class="msg">{item.caption}</p>{/if}
+    {#if item.is_video}
+     <video src={mediaUrl(item.url)} controls preload="metadata" class="media">
+      <track kind="captions" src="data:text/vtt;charset=utf-8,WEBVTT%0A" label="Sin subtítulos" />
+     </video>
+    {:else}
+     <button
+      type="button"
+      class="media-btn"
+      aria-label={item.caption || 'Ver foto'}
+      onclick={() => { viewerZoom = false; viewer = mediaUrl(item.url); }}
+     >
+      <img src={mediaUrl(item.thumb)} alt={item.caption || 'Foto'} class="media" loading="lazy" />
+     </button>
+    {/if}
+   </div>
+  {/if}
+
+  <div class="post-actions">
+   <button
+    type="button"
+    class="post-action"
+    class:active={openThreads[item.id]}
+    onclick={() => toggleThread(item)}
+    aria-expanded={!!openThreads[item.id]}
+    title="Comentar"
+   >
+    <MessageSquare size={15} strokeWidth={1.5} />
+    Comentar
+    {#if (item.comments ?? []).length}
+     <span class="post-count">{(item.comments ?? []).length}</span>
+    {/if}
+   </button>
+   {#if item.type !== 'event'}
+    <button
+     type="button"
+     class="post-action"
+     onclick={() => askCalendar(item)}
+     title="Añadir al calendario"
+    >
+     <CalendarPlus size={15} strokeWidth={1.5} />
+     Calendario
+    </button>
+   {/if}
+  </div>
+
+  <ReactionBar {item} onreact={toggleReaction} />
+
+  {#if openThreads[item.id]}
+   <div class="comments">
+    {#each (item.comments ?? []) as c (c.id)}
+     <div class="comment">
+      <span class="comment-avatar" style={c.member_avatar ? '': `background:${c.member_color || 'var(--muted)'}`}>
+       {#if c.member_avatar}
+        <img src={c.member_avatar} alt={c.member_name} />
+       {:else}
+        {initials(c.member_name)}
+       {/if}
+      </span>
+      <div class="comment-main">
+       <div class="comment-head">
+        <strong>{c.member_name}</strong>
+        <small>{ago(c.created_at)}</small>
+       </div>
+       <p class="comment-text">{c.text}</p>
+      </div>
+      {#if canDeleteComment(c) && !String(c.id).startsWith('tmp-')}
+       <button
+        type="button"
+        class="ghost comment-del"
+        onclick={() => removeComment(item, c)}
+        title="Borrar comentario"
+        aria-label="Borrar comentario"
+       ><Trash2 size={14} strokeWidth={1.5} /></button>
+      {/if}
+     </div>
+    {:else}
+     <p class="comments-empty">Sin comentarios todavía. Escribe el primero.</p>
+    {/each}
+    <form class="comment-form" onsubmit={(e) => { e.preventDefault(); addComment(item); }}>
+     <input
+      type="text"
+      placeholder="Escribe un comentario…"
+      aria-label="Escribe un comentario"
+      maxlength="1000"
+      bind:value={commentDrafts[item.id]}
+     />
+     <button
+      class="primary comment-send"
+      type="submit"
+      disabled={commentBusy[item.id] || !(commentDrafts[item.id] ?? '').trim()}
+      title="Enviar comentario"
+      aria-label="Enviar comentario"
+     ><Send size={15} strokeWidth={1.5} /></button>
+    </form>
+    {#if commentErrors[item.id]}<p class="comment-error">{commentErrors[item.id]}</p>{/if}
+   </div>
+  {/if}
+ </article>
+ {/if}
  {/each}
 
  {#if feedLimit === 'all' && !feedIsFiltered && feed.length}
@@ -1668,6 +1982,18 @@
  {/if}
 {/snippet}
 
+{#if detailItem}
+ <ActivityModal
+  item={detailItem}
+  summary={summaryText(detailItem)}
+  onclose={() => (detailId = null)}
+  onreact={toggleReaction}
+  onopencalendar={openCalendarEvent}
+  onopen={detailAction ? openDetailTarget : null}
+  openLabel={detailAction?.label ?? ''}
+ />
+{/if}
+
 {#if calendarItem && calendarPreset}
  <EventModal
  date={calendarPreset.date}
@@ -1703,9 +2029,10 @@
 <style>
 .dash {
  display: grid;
- grid-template-columns: 1fr;
+ grid-template-columns: minmax(0, 1fr);
  gap: 1rem;
  max-width: 100%;
+ min-width: 0;
  }
 
  /* En móvil los widgets se apilan debajo del muro, a ancho completo */
@@ -1890,6 +2217,81 @@
  border: none;
  background: none;
  font-size: 0.82rem;
+ }
+
+ .summary-btn {
+  display: inline;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  line-height: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 2px;
+  transition: text-decoration-color 0.15s ease;
+ }
+
+ .summary-btn:hover,
+ .summary-btn:focus-visible {
+  text-decoration-color: var(--primary);
+ }
+
+ .group-toggle {
+  font-size: 0.8rem;
+ }
+
+ .group-detail {
+  margin-top: 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-left: 2.35rem;
+ }
+
+ .group-child {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.45rem 0.55rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+ }
+
+ .group-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-size: 0.84rem;
+  line-height: 1.4;
+  cursor: pointer;
+ }
+
+ .group-row:hover .group-row-text {
+  color: var(--primary);
+ }
+
+ .group-row-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+ }
+
+ .group-row .when {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
  }
 
  .post .body {
@@ -2101,6 +2503,7 @@
  display: flex;
  flex-direction: column;
  gap: 0.75rem;
+ min-width: 0;
  }
 
 .side-tools {

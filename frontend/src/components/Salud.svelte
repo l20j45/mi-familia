@@ -5,6 +5,7 @@
  import PrivacyToggle from './PrivacyToggle.svelte';
  import { on } from '../lib/realtime.js';
  import { tempId, reconcile, takeById, insertAt, isTemp } from '../lib/optimistic.js';
+ import { whenOverlaysClosed } from '../lib/overlay.js';
  import AppointmentModal from './AppointmentModal.svelte';
  import MemberHealth from './MemberHealth.svelte';
  import Seguimiento from './Seguimiento.svelte';
@@ -12,7 +13,7 @@
  import Pendientes from './Pendientes.svelte';
  import { openPhotos } from '../lib/photoZoom.svelte.js';
 
- let { members = [], initialTab = null } = $props();
+ let { members = [], initialTab = null, goto = null } = $props();
 
  const TABS = [
  { key: 'appointments', label: ' Citas médicas' },
@@ -48,6 +49,21 @@
  let editingAppt = $state(null);
  let healthMember = $state(null); // mini-perfil abierto
  let error = $state('');
+ let calendarNotice = $state('');
+ let calendarNoticeTimer = null;
+
+ function openCalendarEvent(eventId) {
+ if (eventId) whenOverlaysClosed(() => goto?.('calendar', { eventId }));
+ }
+
+ function showCalendarNotice(saved, wasEdit) {
+ if (!saved?.calendar_event_id) return;
+ calendarNotice = wasEdit
+ ? 'Cita actualizada y sincronizada con el calendario.'
+ : 'Cita añadida; también está en el calendario.';
+ clearTimeout(calendarNoticeTimer);
+ calendarNoticeTimer = setTimeout(() => (calendarNotice = ''), 4000);
+ }
 
  // signos vitales
  let vitalMember = $state('');
@@ -307,6 +323,7 @@
  try {
  const saved = await api.patch(`/api/medical/appointments/${existing.id}`, body);
  upsertAppt(saved);
+ showCalendarNotice(saved, true);
  } catch (err) {
  error = err.message;
  upsertAppt(before);
@@ -320,6 +337,7 @@
  saved = await api.post('/api/medical/appointments', body);
  reconcile(appts, tmp.id, saved);
  refreshAppointments();
+ showCalendarNotice(saved, false);
  } catch (err) {
  error = err.message;
  takeById(appts, tmp.id);
@@ -424,6 +442,7 @@
  </div>
 
  {#if error}<p class="error">{error}</p>{/if}
+ {#if calendarNotice}<p class="cal-notice" role="status">{calendarNotice}</p>{/if}
 
  {#if tab === 'appointments'}
  <section class="card">
@@ -444,6 +463,15 @@
  </span>
  <span class="when">{fmtWhen(a.at)}</span>
  </button>
+ {#if a.calendar_event_id}
+ <button
+ type="button"
+ class="cal-link"
+ onclick={() => openCalendarEvent(a.calendar_event_id)}
+ title="Ver en el calendario"
+ aria-label={`Ver ${a.title} en el calendario`}
+ ><Icon name="calendar" size={15} /></button>
+ {/if}
  </div>
  {:else}
  <p class="empty">Sin citas programadas</p>
@@ -469,6 +497,15 @@
  </span>
  <span class="when">{fmtWhen(a.at)}</span>
  </button>
+ {#if a.calendar_event_id}
+ <button
+ type="button"
+ class="cal-link"
+ onclick={() => openCalendarEvent(a.calendar_event_id)}
+ title="Ver en el calendario"
+ aria-label={`Ver ${a.title} en el calendario`}
+ ><Icon name="calendar" size={15} /></button>
+ {/if}
  </div>
  {/each}
  </section>
@@ -568,7 +605,7 @@
  {/each}
  </section>
  {:else if tab === 'followups'}
- <Seguimiento {members} embedded />
+ <Seguimiento {members} {goto} embedded />
  {:else if tab === 'diet'}
  <Dieta {members} embedded />
  {:else if tab === 'pending'}
@@ -584,6 +621,10 @@
  onsave={saveAppt}
  onremove={removeAppt}
  onupdated={onApptUpdated}
+ onopencalendar={(eventId) => {
+ editingAppt = null;
+ openCalendarEvent(eventId);
+ }}
  onclose={() => (editingAppt = null)}
  />
 {/if}
@@ -835,5 +876,35 @@
  vertical-align: -0.15em;
  margin-right: 0.3rem;
  color: var(--muted);
+}
+
+.cal-link {
+ display: grid;
+ place-items: center;
+ flex: 0 0 auto;
+ width: 2rem;
+ height: 2rem;
+ padding: 0;
+ border: 1px solid var(--border);
+ border-radius: var(--radius-sm, 6px);
+ background: var(--surface-2);
+ color: var(--muted);
+ cursor: pointer;
+}
+
+.cal-link:hover,
+.cal-link:focus-visible {
+ border-color: var(--primary);
+ color: var(--primary);
+}
+
+.cal-notice {
+ margin: 0;
+ padding: 0.45rem 0.7rem;
+ border: 1px solid var(--primary);
+ border-radius: var(--radius);
+ background: var(--primary-soft);
+ color: var(--text);
+ font-size: 0.84rem;
 }
 </style>

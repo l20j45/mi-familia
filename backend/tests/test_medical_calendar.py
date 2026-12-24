@@ -205,3 +205,65 @@ def test_calendar_sync_backfill_and_ics_stable_token(client, admin):
     with Session(database.engine) as s:
         rows = s.exec(select(Event)).all()
         assert any(e.source_type == "followup" and e.title == "Siguiente cita: Receta bariatra" for e in rows)
+
+
+def test_medical_responses_include_calendar_link_and_wall(client, admin):
+    r = client.post(
+        "/api/medical/appointments",
+        headers=admin,
+        json={
+            "member_id": 1,
+            "title": "Bariatra enlace",
+            "at": "2027-04-05T09:30:00",
+            "show_on_wall": True,
+        },
+    )
+    assert r.status_code == 200, r.text
+    appt = r.json()
+    assert appt["calendar_event_id"]
+    assert appt["calendar_event_start"] == "2027-04-05T09:30:00"
+    assert "Bariatra enlace" in appt["calendar_event_title"]
+
+    events = _events(client, admin, "2027-04-01", "2027-04-30")
+    ev = next(e for e in events if e["id"] == appt["calendar_event_id"])
+    assert ev["source_type"] == "appointment" and ev["source_id"] == appt["id"]
+
+    feed = client.get("/api/activity?limit=100", headers=admin).json()
+    wall = next(i for i in feed if i["id"] == f"appointment-{appt['id']}")
+    assert wall["calendar_event_id"] == appt["calendar_event_id"]
+    assert wall["calendar_event_start"] == "2027-04-05T09:30:00"
+
+    # Cambiar la cita mantiene el mismo evento enlazado
+    r = client.patch(
+        f"/api/medical/appointments/{appt['id']}",
+        headers=admin,
+        json={
+            "member_id": 1,
+            "title": "Bariatra enlace",
+            "at": "2027-04-06T11:00:00",
+            "show_on_wall": True,
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["calendar_event_id"] == appt["calendar_event_id"]
+    assert r.json()["calendar_event_start"] == "2027-04-06T11:00:00"
+
+    # Seguimiento con próxima cita: también enlazado (respuesta y muro)
+    r = client.post(
+        "/api/medical/followups",
+        headers=admin,
+        json={
+            "member_id": 1,
+            "kind": "control",
+            "title": "Control enlazado",
+            "next_date": "2027-05-10",
+            "show_on_wall": True,
+        },
+    )
+    assert r.status_code == 200, r.text
+    fol = r.json()
+    assert fol["calendar_event_id"]
+    assert fol["calendar_event_start"].startswith("2027-05-10")
+    feed = client.get("/api/activity?limit=100", headers=admin).json()
+    wall_f = next(i for i in feed if i["id"] == f"followup-{fol['id']}")
+    assert wall_f["calendar_event_id"] == fol["calendar_event_id"]

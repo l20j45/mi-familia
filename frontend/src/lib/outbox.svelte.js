@@ -37,6 +37,17 @@ export function loadOutbox() {
   outbox.count = read().length;
 }
 
+/** Vacía la cola (al cerrar sesión no debe quedar nada de otro miembro). */
+export function clearOutbox() {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    /* sin almacenamiento */
+  }
+  outbox.count = 0;
+  outbox.notice = '';
+}
+
 export function enqueue({ method, path, body }) {
   const items = read();
   if (items.length >= MAX) items.shift();
