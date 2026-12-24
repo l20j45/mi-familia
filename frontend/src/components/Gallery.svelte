@@ -166,14 +166,16 @@
     const form = new FormData();
     form.append('file', file);
     form.append('caption', '');
+    let keepPreview = false;
     try {
      const saved = await api.postForm('/api/gallery', form);
      reconcileByUid(tmp.uid, saved);
+     keepPreview = !!saved?.queued;
     } catch (err) {
      photos = photos.filter((p) => p.uid !== tmp.uid);
      error = err.message;
     } finally {
-     URL.revokeObjectURL(url);
+     if (!keepPreview) URL.revokeObjectURL(url);
     }
    }
   } finally {

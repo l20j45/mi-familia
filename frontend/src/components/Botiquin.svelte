@@ -94,7 +94,7 @@
           form.append('file', pendingPhoto);
           try {
             const withPhoto = await api.postForm(`/api/medical/firstaid/${existing.id}/photo`, form);
-            upsert(withPhoto);
+            if (!withPhoto?.queued) upsert(withPhoto);
           } catch (err) {
             error = `Se guardó el elemento, pero la foto falló: ${err.message}`;
           }
@@ -129,7 +129,7 @@
       form.append('file', pendingPhoto);
       try {
         const withPhoto = await api.postForm(`/api/medical/firstaid/${saved.id}/photo`, form);
-        upsert(withPhoto);
+        if (!withPhoto?.queued) upsert(withPhoto);
       } catch (err) {
         error = `Se añadió el elemento, pero la foto falló: ${err.message}`;
       }

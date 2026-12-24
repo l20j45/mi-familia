@@ -156,8 +156,10 @@
       const form = new FormData();
       form.append('file', ready);
       const data = await api.postForm(`/api/medical/firstaid/${item.id}/photo`, form);
-      photoUrl = data.image_url ?? '';
-      syncParent(data);
+      if (!data?.queued) {
+        photoUrl = data.image_url ?? '';
+        syncParent(data);
+      }
     } catch (err) {
       error = err.message;
     } finally {
@@ -220,7 +222,8 @@
         if (pendingFile) {
           const form = new FormData();
           form.append('file', pendingFile);
-          saved = await api.postForm(`/api/medical/firstaid/${saved.id}/photo`, form);
+          const withPhoto = await api.postForm(`/api/medical/firstaid/${saved.id}/photo`, form);
+          if (!withPhoto?.queued) saved = withPhoto;
         }
       }
       syncParent(saved);

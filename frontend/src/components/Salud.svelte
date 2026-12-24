@@ -350,7 +350,7 @@
  form.append('caption', p.caption ?? '');
  try {
  const updated = await api.postForm(`/api/medical/appointments/${saved.id}/photos`, form);
- upsertAppt(updated);
+ if (!updated?.queued) upsertAppt(updated);
  } catch (err) {
  error = err.message || 'No se pudo subir alguna foto.';
  }

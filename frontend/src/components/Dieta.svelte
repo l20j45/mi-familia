@@ -254,7 +254,7 @@
         seen.add(f.id);
         return true;
       });
-      if (preview) URL.revokeObjectURL(preview);
+      if (preview && !saved?.queued) URL.revokeObjectURL(preview);
     } catch (err) {
       files = files.filter((f) => f.id !== tempIdValue);
       if (preview) URL.revokeObjectURL(preview);

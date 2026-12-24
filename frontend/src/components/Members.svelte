@@ -188,6 +188,7 @@
  profileBusy = true;
  const before = session.member.avatar;
  const preview = URL.createObjectURL(file);
+ let queued = false;
  // Optimista: la foto se ve ya mientras se sube
  updateSessionMember({ ...session.member, avatar: preview });
  try {
@@ -195,14 +196,19 @@
  const form = new FormData();
  form.append('file', ready);
  const updated = await api.postForm('/api/auth/profile/photo', form);
+ if (updated?.queued) {
+ queued = true;
+ profileMsg = 'Foto guardada en cola; se enviará al recuperar la conexión';
+ } else {
  updateSessionMember(updated);
  profileMsg = 'Foto actualizada';
+ }
  setTimeout(() => (profileMsg = ''), 2500);
  } catch (err) {
  updateSessionMember({ ...session.member, avatar: before });
  profileError = `No se logró cambiar la foto: ${err.message}`;
  } finally {
- URL.revokeObjectURL(preview);
+ if (!queued) URL.revokeObjectURL(preview);
  profileBusy = false;
  }
  }

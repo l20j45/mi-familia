@@ -171,7 +171,12 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   Meals, ventana de eventos de App y variantes `include_inactive` del admin);
   `resetOfflinePrefetch` corta la tanda al cambiar de sesión. `clearSession`
   limpia outbox y copia local; nunca se cachean `/api/auth/sessions` ni
-  `/api/calendar/token`.
+  `/api/calendar/token`. Las subidas multipart (fotos y PDFs de salud, dieta,
+  documentos Papra, galería, casa, despensa, recetas, juegos…) también se
+  encolan si falla la red o se agotan 120 s: los metadatos van en `fw_outbox`
+  y los blobs en IndexedDB (`fw_upload_queue`/`files`); al reenviar se sustituye
+  el id temporal por el real del registro creado antes, y si `navigator.onLine`
+  sigue en true se reintenta a los 4 s.
 - Juegos de mesa (`routers/games.py`, `Games.svelte`): inventario con BGG o
   manual, jugadores (familia + invitados), partidas con puntuaciones, ganador e
   histórico; API BGG con `BGG_API_TOKEN` (sin token se añade a mano).

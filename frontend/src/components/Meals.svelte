@@ -256,7 +256,9 @@
  form.append('file', p.file);
  form.append('caption', p.caption ?? '');
  try {
- data = await api.postForm(`/api/recipes/${recipeId}/photos`, form);
+ const updated = await api.postForm(`/api/recipes/${recipeId}/photos`, form);
+ if (updated?.queued) continue;
+ data = updated;
  const i = recipes.findIndex((r) => r.id === recipeId);
  if (i !== -1) recipes[i] = data;
  } catch (err) {

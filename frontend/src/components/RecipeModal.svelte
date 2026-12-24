@@ -56,7 +56,7 @@
         form.append('file', file);
         form.append('caption', '');
         const data = await api.postForm(`/api/recipes/${recipe.id}/photos`, form);
-        photos = data.photos ?? [];
+        if (!data?.queued) photos = data.photos ?? [];
       }
     } catch (err) {
       error = err.message;

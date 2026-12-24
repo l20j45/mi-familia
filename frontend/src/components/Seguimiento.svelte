@@ -159,7 +159,7 @@
       form.append('caption', p.caption ?? '');
       try {
         const updated = await api.postForm(`/api/medical/followups/${saved.id}/photos`, form);
-        upsert(updated);
+        if (!updated?.queued) upsert(updated);
       } catch (err) {
         error = err.message || 'No se pudo subir alguna foto.';
       }

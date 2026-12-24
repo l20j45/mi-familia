@@ -122,17 +122,19 @@
  // Optimista: se ve la foto elegida mientras se sube
  const preview = URL.createObjectURL(file);
  const previous = item.image;
+ let queued = false;
  item.image = preview;
  try {
  const form = new FormData();
  form.append('file', file);
  const saved = await api.postForm(`/api/maintenance/${item.id}/photo`, form);
- applySaved(saved);
+ if (saved?.queued) queued = true;
+ else applySaved(saved);
  } catch (err) {
  error = err.message;
  item.image = previous;
  } finally {
- URL.revokeObjectURL(preview);
+ if (!queued) URL.revokeObjectURL(preview);
  }
  }
 </script>

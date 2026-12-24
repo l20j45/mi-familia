@@ -274,12 +274,16 @@
       const form = new FormData();
       form.append('file', file);
       const res = await api.postForm('/api/games/import-csv', form);
-      const added = Number(res?.added) || 0;
-      const skipped = Number(res?.skipped) || 0;
-      csvNotice =
-        `${added} ${added === 1 ? 'juego importado' : 'juegos importados'}` +
-        (skipped ? ` · ${skipped} omitidos porque ya estaban` : '');
-      await load();
+      if (res?.queued) {
+        csvNotice = 'Importación guardada en cola; se completará al recuperar la conexión.';
+      } else {
+        const added = Number(res?.added) || 0;
+        const skipped = Number(res?.skipped) || 0;
+        csvNotice =
+          `${added} ${added === 1 ? 'juego importado' : 'juegos importados'}` +
+          (skipped ? ` · ${skipped} omitidos porque ya estaban` : '');
+        await load();
+      }
       setTimeout(() => (csvNotice = ''), 6000);
     } catch (err) {
       error = err.message;
@@ -431,7 +435,8 @@
         try {
           const form = new FormData();
           form.append('file', photo);
-          saved = await api.postForm(`/api/games/${saved.id}/image`, form);
+          const up = await api.postForm(`/api/games/${saved.id}/image`, form);
+          if (!up?.queued) saved = up;
         } catch (e) {
           error = e.message;
         }
@@ -464,7 +469,8 @@
         try {
           const form = new FormData();
           form.append('file', photo);
-          saved = await api.postForm(`/api/games/${id}/image`, form);
+          const up = await api.postForm(`/api/games/${id}/image`, form);
+          if (!up?.queued) saved = up;
         } catch (e) {
           error = e.message;
         }
@@ -562,7 +568,8 @@
         try {
           const form = new FormData();
           form.append('file', photo);
-          saved = await api.postForm(`/api/games/sessions/${saved.id}/image`, form);
+          const up = await api.postForm(`/api/games/sessions/${saved.id}/image`, form);
+          if (!up?.queued) saved = up;
         } catch (e) {
           error = e.message;
         }
@@ -603,7 +610,8 @@
         try {
           const form = new FormData();
           form.append('file', photo);
-          saved = await api.postForm(`/api/games/sessions/${id}/image`, form);
+          const up = await api.postForm(`/api/games/sessions/${id}/image`, form);
+          if (!up?.queued) saved = up;
         } catch (e) {
           error = e.message;
         }

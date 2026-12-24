@@ -1086,6 +1086,146 @@ test('offline: lee de la copia local SQLite/IndexedDB, encola escrituras y las b
   await context.setOffline(false);
 });
 
+test('offline: encola fotos y PDFs y los envía al volver la conexión', async ({ page, context }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  const tag = Date.now();
+  const apptTitle = `Cita con foto offline ${tag}`;
+  const dietName = `dieta-offline-${tag}.pdf`;
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64'
+  );
+
+  const uploadDbCount = () =>
+    page.evaluate(async () => {
+      const idb = await new Promise((resolve, reject) => {
+        const req = indexedDB.open('fw_upload_queue', 1);
+        req.onupgradeneeded = () => {
+          if (!req.result.objectStoreNames.contains('files')) req.result.createObjectStore('files');
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      const count = await new Promise((resolve) => {
+        const tx = idb.transaction('files', 'readonly');
+        const req = tx.objectStore('files').count();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(0);
+      });
+      idb.close();
+      return count;
+    });
+  const queue = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem('fw_outbox') ?? '[]'));
+
+  // Cargar Salud y Dieta con red para que la vista funcione sin conexión.
+  await page.goto('/#salud');
+  await expect(page.locator('.salud')).toBeVisible();
+  await page.locator('.salud .tabs button', { hasText: 'Dieta' }).click();
+  await expect(page.getByRole('heading', { name: /Dieta del bariatra/ })).toBeVisible();
+  await page.locator('.salud .tabs button', { hasText: 'Citas médicas' }).click();
+
+  await context.setOffline(true);
+
+  // Cita nueva con foto: se encolan la cita (JSON) y su foto (multipart).
+  await page.getByRole('button', { name: '+ Cita' }).click();
+  const apptModal = page.locator('.overlay form.modal');
+  await expect(apptModal).toContainText('Nueva cita médica');
+  await apptModal
+    .getByLabel('Motivo (Ej. Pediatría, Analítica, Dentista)')
+    .fill(apptTitle);
+  await apptModal.locator('input[type="file"][accept="image/*"]').setInputFiles({
+    name: 'cita-offline.png',
+    mimeType: 'image/png',
+    buffer: png,
+  });
+  await apptModal.getByRole('button', { name: 'Crear cita' }).click();
+  await expect(apptModal).toHaveCount(0);
+  await expect.poll(async () => (await queue()).length).toBe(2);
+  await expect(page.locator('.notice')).toContainText('2 cambios en espera');
+
+  // Dieta del bariatra en PDF: también se encola sin red.
+  await page.locator('.salud .tabs button', { hasText: 'Dieta' }).click();
+  await expect(page.getByRole('heading', { name: /Dieta del bariatra/ })).toBeVisible();
+  await page
+    .locator('input[type="file"][accept=".pdf,application/pdf,image/*"]')
+    .setInputFiles({
+      name: dietName,
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.4 dieta offline de prueba'),
+    });
+  await expect.poll(async () => (await queue()).length).toBe(3);
+
+  const queued = await queue();
+  expect(queued[0].method).toBe('POST');
+  expect(queued[0].path).toBe('/api/medical/appointments');
+  expect(queued[0].clientId).toBeTruthy();
+  expect(queued[1].kind).toBe('form');
+  // La ruta de la foto conserva el id temporal; al volver la red se reescribe
+  // con el id real que devuelve el servidor al crear la cita.
+  expect(queued[1].path).toBe(`/api/medical/appointments/${queued[0].clientId}/photos`);
+  expect(queued[1].entries.some((e) => e.type === 'file')).toBeTruthy();
+  expect(queued[2].kind).toBe('form');
+  expect(queued[2].path).toBe('/api/medical/diets/files');
+  expect(
+    queued[2].entries.some((e) => e.type === 'file' && e.filename === dietName)
+  ).toBeTruthy();
+  await expect.poll(uploadDbCount, { timeout: 10000 }).toBe(2);
+
+  // Al volver la conexión se reenvía todo en orden y se limpian los blobs.
+  await context.setOffline(false);
+  await expect.poll(async () => (await queue()).length, { timeout: 20000 }).toBe(0);
+  await expect.poll(uploadDbCount, { timeout: 10000 }).toBe(0);
+
+  const apptsRes = await page.request.get('/api/medical/appointments', { headers: auth });
+  const appts = await apptsRes.json();
+  const created = appts.find((a) => a.title === apptTitle);
+  expect(created).toBeTruthy();
+  expect(created.photos?.length).toBe(1);
+
+  const dietsRes = await page.request.get('/api/medical/diets', { headers: auth });
+  const diets = await dietsRes.json();
+  expect(diets.files.some((f) => f.original_name === dietName)).toBeTruthy();
+});
+
+test('offline: una subida fallida con red aparente se encola y se reintenta', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64'
+  );
+  const galleryCount = async () => {
+    const res = await page.request.get('/api/gallery', { headers: auth });
+    return (await res.json()).length;
+  };
+  const before = await galleryCount();
+
+  await page.goto('/#gallery');
+  await expect(page.locator('.gallery')).toBeVisible();
+
+  // La red del navegador dice estar online, pero la subida falla (móvil con
+  // poca cobertura): el archivo debe quedar en cola y reintentarse solo.
+  await page.route('**/api/gallery', async (route) => {
+    if (route.request().method() === 'POST') await route.abort();
+    else await route.continue();
+  });
+  await page.locator('input[type="file"][accept*="image/*"]').setInputFiles({
+    name: 'galeria-offline.png',
+    mimeType: 'image/png',
+    buffer: png,
+  });
+  const queued = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem('fw_outbox') ?? '[]').length);
+  await expect.poll(queued, { timeout: 5000 }).toBe(1);
+  await expect(page.locator('.notice')).toContainText('El archivo se enviará');
+
+  await page.unroute('**/api/gallery');
+  await expect.poll(queued, { timeout: 15000 }).toBe(0);
+  await expect.poll(galleryCount, { timeout: 10000 }).toBe(before + 1);
+});
+
 test('asistente: un ingreso dictado con miles españoles se registra bien', async ({ page }) => {
   await login(page);
   const auth = { Authorization: `Bearer ${await token(page)}` };

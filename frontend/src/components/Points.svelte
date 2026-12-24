@@ -623,7 +623,7 @@
       showToast('Solicitud de cupón enviada');
       customOpen = false;
       resetCustom();
-      loadSummary();
+      if (!saved?.queued) loadSummary();
     } catch (err) {
       couponsData = before;
       custom.error = err.message;
@@ -946,7 +946,7 @@
         ? await api.patchForm(`/api/coupons/templates/${editingId}`, form)
         : await api.postForm('/api/coupons/templates', form);
       if (editingId) {
-        templates = templates.map((t) => (t.id === saved.id ? saved : t));
+        if (!saved?.queued) templates = templates.map((t) => (t.id === saved.id ? saved : t));
       } else {
         reconcile(templates, optimistic.id, saved);
       }
@@ -973,7 +973,7 @@
     form.append('active', nextActive ? 'true' : 'false');
     try {
       const saved = await api.patchForm(`/api/coupons/templates/${tpl.id}`, form);
-      templates = templates.map((t) => (t.id === saved.id ? saved : t));
+      if (!saved?.queued) templates = templates.map((t) => (t.id === saved.id ? saved : t));
       showToast(nextActive ? 'Cupón activado en la tienda' : 'Cupón desactivado de la tienda');
     } catch (err) {
       templates = before;

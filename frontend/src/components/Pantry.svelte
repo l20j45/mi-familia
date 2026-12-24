@@ -156,15 +156,18 @@
   // Sube la foto de un producto ya guardado (id real) y sustituye la vista
   // previa local por la URL del servidor. Si falla, conserva el producto.
   async function uploadPhoto(row, file, previewUrl, prevImage) {
-    if (isTemp(row.id)) {
+    if (isTemp(row.id) && !row.queued) {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       return;
     }
     const form = new FormData();
     form.append('file', file);
+    let queued = false;
     try {
       const updated = await api.postForm(`/api/pantry/${row.id}/photo`, form);
-      if (items.some((x) => x.id === updated.id)) {
+      if (updated?.queued) {
+        queued = true;
+      } else if (items.some((x) => x.id === updated.id)) {
         items = sortItems(items.map((x) => (x.id === updated.id ? updated : x)));
       }
     } catch (err) {
@@ -174,7 +177,7 @@
         items = items.map((x) => (x.id === row.id ? { ...x, image: prevImage } : x));
       }
     } finally {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      if (previewUrl && !queued) URL.revokeObjectURL(previewUrl);
     }
   }
 
@@ -238,8 +241,13 @@
     form.append('file', file);
     try {
       const res = await api.postForm('/api/pantry/import', form);
-      importResult = res;
-      const rows = res.created ?? [];
+      if (res?.queued) {
+        importResult = { created_count: 0, errors: [], queued: true };
+        importError = '';
+      } else {
+        importResult = res;
+      }
+      const rows = res.queued ? [] : res.created ?? [];
       if (rows.length) {
         const existing = new Set(items.map((x) => x.id));
         const fresh = rows.filter((row) => !existing.has(row.id));
@@ -593,9 +601,15 @@
       {#if importError}<p class="error" role="alert">{importError}</p>{/if}
       {#if importResult}
         <div class="import-result" role="status">
-          <p class="ok">
-            {`${importResult.created_count} ${importResult.created_count === 1 ? 'producto añadido' : 'productos añadidos'}${importFileName ? ` desde ${importFileName}` : ''}.`}
-          </p>
+          {#if importResult.queued}
+            <p class="ok">
+              {`Importación guardada en cola${importFileName ? ` (${importFileName})` : ''}; se aplicará al recuperar la conexión.`}
+            </p>
+          {:else}
+            <p class="ok">
+              {`${importResult.created_count} ${importResult.created_count === 1 ? 'producto añadido' : 'productos añadidos'}${importFileName ? ` desde ${importFileName}` : ''}.`}
+            </p>
+          {/if}
           {#if importResult.errors?.length}
             <p class="hint">Filas con error ({importResult.errors.length}):</p>
             <ul class="import-errors">

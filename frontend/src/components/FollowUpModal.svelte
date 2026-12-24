@@ -112,8 +112,10 @@
         form.append('file', ready);
         form.append('caption', '');
         const data = await api.postForm(`/api/medical/followups/${followup.id}/photos`, form);
-        photos = data.photos ?? [];
-        syncParent(data);
+        if (!data?.queued) {
+          photos = data.photos ?? [];
+          syncParent(data);
+        }
       }
     } catch (err) {
       error = err.message;
@@ -199,7 +201,8 @@
           const form = new FormData();
           form.append('file', p.file);
           form.append('caption', p.caption);
-          saved = await api.postForm(`/api/medical/followups/${saved.id}/photos`, form);
+          const updated = await api.postForm(`/api/medical/followups/${saved.id}/photos`, form);
+          if (!updated?.queued) saved = updated;
         }
       }
       syncParent(saved);

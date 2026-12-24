@@ -128,7 +128,7 @@
  photoTask = task;
  task
  .then((res) => {
- image = res.image;
+ if (!res?.queued) image = res.image;
  })
  .catch((err) => {
  error = err.message;
@@ -198,14 +198,15 @@
  if (photo) {
  try {
  const up = await photo;
- saved = { ...saved, image: up.image };
+ if (!up?.queued) saved = { ...saved, image: up.image };
  } catch { /* el error de la foto ya se mostró */ }
  }
  if (photoFile) {
  try {
  const form = new FormData();
  form.append('file', photoFile);
- saved = await api.postForm(`/api/home/${saved.id}/photo`, form);
+ const up = await api.postForm(`/api/home/${saved.id}/photo`, form);
+ if (!up?.queued) saved = up;
  } catch (err) {
  alert(`No se pudo subir la foto: ${err.message}`);
  }

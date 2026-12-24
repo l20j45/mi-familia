@@ -1,6 +1,6 @@
 // Tiny API client + auth state shared across the app.
 
-import { enqueue, clearOutbox } from "./outbox.svelte.js";
+import { enqueue, enqueueForm, uploadQueueInfo, clearOutbox } from "./outbox.svelte.js";
 import { cacheGet, cacheSet, cacheClear } from "./localdb.js";
 import { tempId } from "./optimistic.js";
 import { apiUrl, rewriteUrls, isNativeApp, isDesktopApp } from "./server.js";
@@ -110,6 +110,17 @@ function shouldCache(path) {
   );
 }
 
+// Id numérico de la última parte de la ruta (para conservar el id al encolar
+// un PATCH/PUT/DELETE de un registro existente).
+function lastIdFromPath(path) {
+  const parts = String(path).split("?")[0].split("/").filter(Boolean);
+  for (let i = parts.length - 1; i >= 0; i--) {
+    if (/^\d+$/.test(parts[i])) return Number(parts[i]);
+    if (String(parts[i]).startsWith("tmp-")) return parts[i];
+  }
+  return null;
+}
+
 async function offlineRead(path, silent = false) {
   const cached = await cacheGet(path);
   if (cached !== undefined) return rewriteUrls(cached);
@@ -160,16 +171,22 @@ async function request(path, options = {}) {
       reportError("No se logró: sin conexión con el servidor");
       throw err;
     }
-    enqueue({ method, path, body: options.body });
     let body = {};
     try {
       body = JSON.parse(options.body);
     } catch {
       /* cuerpo no JSON */
     }
-    return method === "DELETE"
-      ? { ok: true, queued: true }
-      : { ...body, id: tempId("off"), queued: true };
+    const clientId = method === "POST" ? tempId("off") : null;
+    enqueue({ method, path, body: options.body, clientId });
+    if (method === "DELETE") return { ok: true, queued: true };
+    if (clientId) return { ...body, id: clientId, queued: true };
+    const existingId = lastIdFromPath(path);
+    return {
+      ...body,
+      ...(existingId != null ? { id: existingId } : {}),
+      queued: true,
+    };
   }
   if (res.status === 401) {
     clearSession();
@@ -184,17 +201,41 @@ async function request(path, options = {}) {
   return rewriteUrls(await res.json());
 }
 
-async function sendForm(method, path, form) {
+async function sendForm(method, path, form, opts = {}) {
+  // Sin red o con una subida que no termina: el archivo (foto, PDF…) queda
+  // guardado en IndexedDB y se reenvía en orden al volver la conexión.
+  const queue = async () => {
+    try {
+      const info = uploadQueueInfo(method, path);
+      await enqueueForm({ method, path, form, clientId: info.clientId });
+      return { id: info.id, queued: true };
+    } catch (err) {
+      reportError(
+        `No se logró: ${err?.message || "no se pudo guardar el archivo para enviarlo después"}`
+      );
+      throw new Error(err?.message || "Sin conexión con el servidor");
+    }
+  };
+  const controller =
+    typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller
+    ? setTimeout(() => controller.abort(), 120000)
+    : null;
   let res;
   try {
     res = await fetch(apiUrl(path), {
       method,
       headers: { Authorization: `Bearer ${session.token}` },
       body: form,
+      ...(controller ? { signal: controller.signal } : {}),
     });
   } catch {
-    reportError("No se logró: sin conexión con el servidor");
-    throw new Error("Sin conexión con el servidor");
+    if (timer) clearTimeout(timer);
+    return queue();
+  }
+  if (timer) clearTimeout(timer);
+  if (isOfflineResponse(res) || [502, 503, 504].includes(res.status)) {
+    return queue();
   }
   if (res.status === 401) {
     clearSession();
@@ -203,8 +244,8 @@ async function sendForm(method, path, form) {
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     const message = errorFromResponse(res, body);
-    reportError(`No se logró: ${message}`);
-    throw new Error(message);
+    if (!opts.silent) reportError(`No se logró: ${message}`);
+    throw Object.assign(new Error(message), { status: res.status, data: body });
   }
   return rewriteUrls(await res.json());
 }
@@ -216,13 +257,13 @@ export const api = {
   patch: (path, body) => request(path, { method: "PATCH", body: JSON.stringify(body) }),
   del: (path) => request(path, { method: "DELETE" }),
 
-  // Multipart upload (photos, documents) with the session token.
-  async postForm(path, form) {
-    return sendForm('POST', path, form);
+  // Multipart upload (photos, documents); se encola si falla la red o tarda.
+  async postForm(path, form, opts = {}) {
+    return sendForm('POST', path, form, opts);
   },
 
-  async patchForm(path, form) {
-    return sendForm('PATCH', path, form);
+  async patchForm(path, form, opts = {}) {
+    return sendForm('PATCH', path, form, opts);
   },
 
   // Descarga autenticada (PDF, exporter…). Devuelve el nombre del archivo.

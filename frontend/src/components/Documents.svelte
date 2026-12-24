@@ -1,7 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
  import { api, session } from '../lib/api.svelte.js';
- import { apiUrl, rewriteUrls } from '../lib/server.js';
+ import { apiUrl } from '../lib/server.js';
  import { tempId, reconcile, takeById, insertAt, patchById, isTemp } from '../lib/optimistic.js';
 
  let docs = $state([]);
@@ -55,24 +55,23 @@
  form.append('file', file);
  if (tag) form.append('tag', tag);
  try {
- const res = await fetch(apiUrl('/api/papra/documents'), {
- method: 'POST',
- headers: { Authorization: `Bearer ${session.token}` },
- body: form,
- });
- const body = rewriteUrls(await res.json().catch(() => ({})));
- if (!res.ok) {
+ const saved = await api.postForm('/api/papra/documents', form, { silent: true });
+ if (saved?.queued) {
+ // El archivo queda en cola; la fila sigue visible hasta que se envíe.
+ patchById(docs, tmp.id, { estado: 'En cola' });
+ continue;
+ }
+ reconcile(docs, tmp.id, saved);
+ } catch (err) {
  // 409: Papra ya tiene ese nombre; si el backend devuelve el
  // documento existente, la fila temporal se convierte en él.
- const dup = body.document ?? (body.id && body.name ? body: null);
- if (res.status === 409 && dup) {
+ const dup =
+ err?.status === 409 &&
+ (err.data?.document ?? (err.data?.id && err.data?.name ? err.data : null));
+ if (dup) {
  reconcile(docs, tmp.id, dup);
  continue;
  }
- throw new Error(body.detail ?? `Error subiendo ${file.name}`);
- }
- reconcile(docs, tmp.id, body);
- } catch (err) {
  takeById(docs, tmp.id);
  error = err.message;
  }
