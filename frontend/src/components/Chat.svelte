@@ -13,6 +13,20 @@
  let recorder = createRecorder();
  let recording = $state(false);
  let transcribing = $state(false);
+ let transcribeElapsed = $state(0);
+
+ $effect(() => {
+ if (!transcribing) {
+  transcribeElapsed = 0;
+  return;
+ }
+ const started = Date.now();
+ transcribeElapsed = 0;
+ const timer = setInterval(() => {
+  transcribeElapsed = Math.floor((Date.now() - started) / 1000);
+ }, 500);
+ return () => clearInterval(timer);
+ });
 
  // Destinatario: null = chat familiar; un miembro = conversación privada
  let { members = [] } = $props();
@@ -205,7 +219,7 @@
  {#if recording}
  Escuchando… pulsa el botón de parar cuando termines de hablar y lo transcribiré aquí para que lo revises
  {:else}
- Transcribiendo tu voz… (la primera vez se descarga el modelo de Whisper, puede tardar unos minutos)
+ Transcribiendo tu voz…{#if transcribeElapsed > 0} · {transcribeElapsed} s{/if}
  {/if}
  </p>
  {/if}

@@ -3,6 +3,8 @@
 import { registerPlugin } from '@capacitor/core';
 import { isNativeApp, getServerBase } from './server.js';
 import { api, session } from './api.svelte.js';
+import { hasLayers } from './overlay.js';
+import { runViewBackHandler } from './back.js';
 
 const NativePush = registerPlugin('NativePush');
 const AppUpdater = registerPlugin('AppUpdater');
@@ -13,12 +15,18 @@ export async function initNative() {
   if (!isNativeApp()) return;
   try {
     const { App } = await import('@capacitor/app');
-    await App.addListener('backButton', ({ canGoBack }) => {
-      // El botón atrás cierra modales/capas (historial) antes de salir.
-      if (canGoBack || window.history.length > 1) {
+    await App.addListener('backButton', async () => {
+      // El gesto/botón atrás cierra primero modales, buscador y menú; después
+      // vuelve al muro desde cualquier sección y solo sale si ya está en él.
+      if (hasLayers()) {
         window.history.back();
-      } else {
-        App.exitApp();
+        return;
+      }
+      if (runViewBackHandler()) return;
+      try {
+        await App.exitApp();
+      } catch {
+        /* sin app nativa */
       }
     });
   } catch {

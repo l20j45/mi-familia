@@ -43,6 +43,8 @@ export const VOICE_GROUPS = [
     items: [
       { say: 'Pagué 25 euros de luz', type: 'expense', does: 'Registra un gasto de 25 en Servicios.' },
       { say: 'Gasté veinte euros en farmacia', type: 'expense', does: 'Registra 20 en Salud.' },
+      { say: 'Recibí 11.000 pesos de su rifa para Daniel', type: 'income', does: 'Registra un ingreso de 11.000 para Daniel.' },
+      { say: 'Me pagaron 500 euros por un trabajo', type: 'income', does: 'Registra un ingreso de 500.' },
       { say: 'Le debo 20 a Juan', type: 'debt', does: 'Anota una deuda tuya con Juan.' },
       { say: 'Juan me debe 15', type: 'debt', does: 'Anota que Juan te debe 15.' },
       { say: 'Pagué 10 de la deuda con Juan', type: 'debt_payment', does: 'Registra un abono de 10 en esa deuda.' },

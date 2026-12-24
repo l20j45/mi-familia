@@ -759,3 +759,102 @@ test('muro: límite configurable y carga perezosa de entradas', async ({ page })
   await page.locator('.feed-more').scrollIntoViewIfNeeded();
   await expect.poll(() => page.locator('.post').count(), { timeout: 10000 }).toBeGreaterThan(50);
 });
+
+test('asistente: un ingreso dictado con miles españoles se registra bien', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  const input = page.getByLabel('Escribe un mensaje o una orden');
+  await input.fill('agrega un nuevo ingreso que es para Daniel de su rifa son 11.000 pesos');
+  const card = page.locator('.intent-card');
+  await expect(card).toContainText('Registrar ingreso de 11000');
+  await card.getByRole('button', { name: 'Crear' }).click();
+  await expect(page.locator('.voice-status')).toContainText('Ingreso registrado: Rifa (11.000)');
+
+  const now = new Date();
+  const res = await page.request.get(
+    `/api/finance/incomes?year=${now.getFullYear()}&month=${now.getMonth() + 1}`,
+    { headers: auth }
+  );
+  expect(res.ok()).toBeTruthy();
+  const incomes = await res.json();
+  expect(incomes.some((i) => i.title === 'Rifa' && i.amount === 11000)).toBeTruthy();
+});
+
+test.describe('móvil', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('móvil: menú, atrás al muro, filtros sin desbordar e Inicio arriba', async ({ page }) => {
+    await page.goto('/');
+    await page.getByLabel('Usuario').fill(ADMIN.username);
+    await page.getByLabel('Contraseña').fill(ADMIN.password);
+    await page.getByRole('button', { name: 'Entrar' }).click();
+    await expect(page.locator('.dash')).toBeVisible();
+    const auth = { Authorization: `Bearer ${await token(page)}` };
+    const list = await page.request.post('/api/lists', {
+      headers: auth,
+      data: { name: 'Muro móvil', kind: 'todo' },
+    });
+    expect(list.ok()).toBeTruthy();
+    const lid = (await list.json()).id;
+    for (let i = 0; i < 25; i++) {
+      const item = await page.request.post(`/api/lists/${lid}/items`, {
+        headers: auth,
+        data: { text: `Muro móvil ${i}` },
+      });
+      expect(item.ok()).toBeTruthy();
+    }
+    await page.reload();
+    await expect(page.locator('.dash')).toBeVisible();
+
+    // Filtros del muro compactos y dentro de la pantalla.
+    await expect(page.locator('.feed-filter-mobile select')).toBeVisible();
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+    const filterBox = await page.locator('.feed-filter-mobile select').boundingBox();
+    const limitBox = await page.locator('.feed-limit select').boundingBox();
+    expect(filterBox.height).toBeGreaterThan(30);
+    expect(filterBox.x).toBeGreaterThanOrEqual(0);
+    expect(limitBox.x + limitBox.width).toBeLessThanOrEqual(390);
+
+    await page.locator('.feed-filter-mobile select').selectOption('list');
+    await expect(page.locator('.feed-chips')).toBeHidden();
+    await expect(page.locator('.feed-meta')).toContainText('Quitar filtros');
+    await page.locator('.feed-filter-mobile select').selectOption('all');
+
+    // «Inicio» estando en el muro sube arriba.
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
+    await page.locator('.bottom-nav button', { hasText: 'Inicio' }).click();
+    await expect.poll(() => page.evaluate(() => window.scrollY), { timeout: 4000 }).toBeLessThan(5);
+
+    // Menú lateral: «Colapsar todo» / «Desplegar todo» funciona y muestra su estado.
+    await page.locator('.bottom-nav button', { hasText: 'Más' }).tap();
+    await expect(page.locator('.layout')).toHaveClass(/menu-open/);
+    const toggle = page.locator('.compact-toggle');
+    await expect(toggle).toContainText('Desplegar todo');
+    await toggle.tap();
+    await expect(toggle).toContainText('Colapsar todo');
+    await expect(page.locator('.group-items')).toHaveCount(5);
+    await toggle.tap();
+    await expect(toggle).toContainText('Desplegar todo');
+    await expect(page.locator('.group-items')).toHaveCount(0);
+
+    // Atrás con el menú abierto solo cierra el menú, sin salir del muro.
+    await page.goBack();
+    await expect(page.locator('.layout')).not.toHaveClass(/menu-open/);
+    await expect(page.locator('.dash')).toBeVisible();
+
+    // Navegar a otra sección y volver con atrás al muro.
+    await page.locator('.bottom-nav button', { hasText: 'Más' }).tap();
+    await toggle.tap();
+    await page.locator('.rail button', { hasText: 'Calendario' }).first().tap();
+    await expect(page.locator('.cal')).toBeVisible();
+    expect(page.url()).toContain('#calendar');
+    await page.goBack();
+    await expect(page.locator('.dash')).toBeVisible();
+    expect(page.url()).not.toContain('#calendar');
+  });
+});

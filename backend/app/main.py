@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
@@ -41,6 +42,11 @@ async def lifespan(app: FastAPI):
     except Exception:
         pass  # el calendario no debe impedir que arranque la app
     task = asyncio.create_task(_reminder_loop())
+    # Whisper tarda ~50 s en cargar en la Pi: se precarga en segundo plano para
+    # que el primer dictado responda enseguida.
+    from app.routers import transcribe as transcribe_router
+
+    threading.Thread(target=transcribe_router.preload_model, name="whisper-preload", daemon=True).start()
     try:
         yield
     finally:

@@ -6,6 +6,12 @@ import { parseIntent, normalize } from './assistantParse.js';
 
 export { parseIntent };
 
+function formatAmount(n) {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return String(n ?? '');
+  return new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 }).format(num);
+}
+
 function localDateIso(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
@@ -313,6 +319,19 @@ export async function executeIntent(intent, text, lists, members = [], opts = {}
     if (!event) return 'No encontré ese evento';
     await api.del(`/api/events/${event.base_id ?? event.id}`);
     return `Evento eliminado: ${event.title}`;
+  }
+
+  if (intent.type === 'income') {
+    const member = resolveMember(members, intent.forName);
+    await api.post('/api/finance/incomes', {
+      title: intent.title,
+      amount: intent.amount,
+      day: todayIso,
+      member_id: member?.id ?? null,
+    });
+    const who = member ? ` — ${member.name}` : '';
+    const title = intent.title && intent.title !== 'Ingreso' ? `${intent.title} ` : '';
+    return `Ingreso registrado: ${title}(${formatAmount(intent.amount)})${who}`;
   }
 
   if (intent.type === 'expense') {

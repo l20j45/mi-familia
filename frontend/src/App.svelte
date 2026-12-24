@@ -10,6 +10,7 @@
  import { api, session, settings, loadSettings, updateSessionMember } from './lib/api.svelte.js';
  import { connectWS, disconnectWS, on, onReconnect } from './lib/realtime.js';
  import { pushLayer, setSectionUrl, hasLayers } from './lib/overlay.js';
+ import { setViewBackHandler } from './lib/back.js';
  import { initOutbox, outbox, flushOutbox, onOutboxDropped } from './lib/outbox.svelte.js';
  import Calendar from './components/Calendar.svelte';
  import Lists from './components/Lists.svelte';
@@ -107,14 +108,16 @@
  localStorage.setItem('fw_rail_collapsed', railCollapsed ? '1': '0');
  }
 
- // Arrastrar el drawer hacia la izquierda para cerrarlo.
+ // Arrastrar el drawer hacia la izquierda para cerrarlo y deslizar desde el
+ // borde izquierdo para abrirlo (siempre en horizontal, sin robar taps ni scroll).
  let dragX = $state(null);
  let touchStart = null;
+ let edgeSwipe = null;
 
  function onRailTouchStart(e) {
  if (!mobileMenu) return;
  const t = e.touches[0];
- touchStart = { x: t.clientX, y: t.clientY };
+ touchStart = { x: t.clientX, y: t.clientY, dragging: false };
  }
 
  function onRailTouchMove(e) {
@@ -122,22 +125,67 @@
  const t = e.touches[0];
  const dx = t.clientX - touchStart.x;
  const dy = t.clientY - touchStart.y;
- // Si el gesto va en vertical, es scroll del menú: no se interviene.
- if (Math.abs(dy) > Math.abs(dx)) {
- touchStart = null;
- dragX = null;
- return;
+ if (!touchStart.dragging) {
+  if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) {
+   // Scroll vertical del menú: no se interviene.
+   touchStart = null;
+   dragX = null;
+   return;
+  }
+  if (Math.abs(dx) < 10 || dx > 0) return;
+  touchStart.dragging = true;
  }
  dragX = Math.min(0, dx);
  }
 
  function onRailTouchEnd() {
  if (!touchStart) return;
+ const dragging = touchStart.dragging;
  const dx = dragX ?? 0;
  touchStart = null;
  dragX = null;
- if (dx < -60) closeMenu();
+ if (dragging && dx < -60) closeMenu();
  }
+
+ function onEdgeTouchStart(e) {
+ if (desktopApp || mobileMenu || !session.member || hasLayers()) return;
+ if (typeof window === 'undefined' || window.innerWidth > 900) return;
+ const t = e.touches[0];
+ if (!t || t.clientX > 28) return;
+ edgeSwipe = { x: t.clientX, y: t.clientY };
+ }
+
+ function onEdgeTouchMove(e) {
+ if (!edgeSwipe) return;
+ const t = e.touches[0];
+ if (!t) return;
+ const dx = t.clientX - edgeSwipe.x;
+ const dy = t.clientY - edgeSwipe.y;
+ if (dx > 44 && dx > Math.abs(dy) * 1.5) {
+  edgeSwipe = null;
+  openMenu();
+ } else if (Math.abs(dy) > 24 || dx < -12) {
+  edgeSwipe = null;
+ }
+ }
+
+ function onEdgeTouchEnd() {
+ edgeSwipe = null;
+ }
+
+ $effect(() => {
+ if (typeof window === 'undefined' || desktopApp) return;
+ window.addEventListener('touchstart', onEdgeTouchStart, { passive: true });
+ window.addEventListener('touchmove', onEdgeTouchMove, { passive: true });
+ window.addEventListener('touchend', onEdgeTouchEnd, { passive: true });
+ window.addEventListener('touchcancel', onEdgeTouchEnd, { passive: true });
+ return () => {
+  window.removeEventListener('touchstart', onEdgeTouchStart);
+  window.removeEventListener('touchmove', onEdgeTouchMove);
+  window.removeEventListener('touchend', onEdgeTouchEnd);
+  window.removeEventListener('touchcancel', onEdgeTouchEnd);
+ };
+ });
 
  // Sin conexión: la app sigue usable con lo cargado, pero hay que decirlo.
  let online = $state(navigator.onLine);
@@ -288,18 +336,17 @@ let errorToastTimer = null;
  for (const g of MENU_GROUPS) openGroups[g.label] = false;
  }
 
+ const allGroupsOpen = $derived(MENU_GROUPS.every((g) => !!openGroups[g.label]));
+
  function toggleCompactNav() {
- navCompact = !navCompact;
+ const expand = !allGroupsOpen;
+ navCompact = !expand;
  localStorage.setItem('fw_nav_compact', navCompact ? '1' : '0');
- const narrow = isNarrow();
- const active = MENU_GROUPS.find((g) => g.items.includes(view));
  const next = {};
- for (const g of MENU_GROUPS) {
- next[g.label] = navCompact ? false : !narrow || g === active;
- }
+ for (const g of MENU_GROUPS) next[g.label] = expand;
  openGroups = next;
  localStorage.setItem('fw_groups_v2', JSON.stringify(next));
- if (navCompact) {
+ if (!expand) {
  openSubs = {};
  localStorage.setItem('fw_subs_v2', '{}');
  }
@@ -414,14 +461,40 @@ let errorToastTimer = null;
  if (HASH_VIEWS.has(route)) switchView(route);
  });
 
- // Enlace o aviso web que cambia el hash (#map): abre esa sección.
+ // Enlaces, atrás/adelante del navegador y gesto de Android: sincroniza la
+ // vista con la entrada del historial (el muro es siempre la base).
  $effect(() => {
- const onHash = () => {
- const route = location.hash.replace('#', '').split('?')[0];
- if (HASH_VIEWS.has(route)) untrack(() => switchView(route));
+ const sync = () => {
+ const st = history.state;
+ const hash = location.hash.replace('#', '').split('?')[0];
+ const route =
+ st && HASH_VIEWS.has(st.fwView)
+ ? st.fwView
+: HASH_VIEWS.has(hash)
+? hash
+: 'dashboard';
+ if (route !== view) untrack(() => switchView(route, { fromHistory: true }));
  };
- window.addEventListener('hashchange', onHash);
- return () => window.removeEventListener('hashchange', onHash);
+ window.addEventListener('popstate', sync);
+ window.addEventListener('hashchange', sync);
+ return () => {
+ window.removeEventListener('popstate', sync);
+ window.removeEventListener('hashchange', sync);
+ };
+ });
+
+ // Botón/gesto atrás de la app nativa cuando no hay capas abiertas: vuelve al muro.
+ $effect(() => {
+ return setViewBackHandler(() => {
+ if (!session.member || view === 'dashboard') return false;
+ switchView('dashboard');
+ return true;
+ });
+ });
+
+ // Prepara el historial cuando ya hay sesión (también en enlaces profundos).
+ $effect(() => {
+ if (session.token && session.member) initViewHistory();
  });
 
  // Latido de pantalla actual para no avisar de lo que ya se está viendo.
@@ -636,10 +709,57 @@ let errorToastTimer = null;
  }
  }
 
+ function viewUrl(v) {
+ return v === 'dashboard' ? `${location.pathname}${location.search}` : `#${v}`;
+ }
+
+ let historyReady = false;
+
+ // Deja siempre el muro como entrada base: así el botón/gesto atrás de
+ // Android o del navegador vuelve al muro desde cualquier otra sección.
+ function initViewHistory() {
+ if (historyReady) return;
+ historyReady = true;
+ const cur = view;
+ history.replaceState({ ...(history.state ?? {}), fwView: 'dashboard' }, '', viewUrl('dashboard'));
+ if (cur !== 'dashboard') history.pushState({ fwView: cur }, '', viewUrl(cur));
+ }
+
+ function syncViewHistory(oldView, v, opts = null) {
+ if (opts?.fromHistory) return;
+ const state = { fwView: v };
+ if (history.state?.fwLayer) {
+ // El menú móvil o el buscador dejó su entrada encima: al salir de la capa
+ // se apila la sección sobre el muro o se sustituye la sección anterior.
+ setSectionUrl(viewUrl(v), state, {
+ push: oldView === 'dashboard' && v !== 'dashboard',
+ collapseHome: v === 'dashboard' && oldView !== 'dashboard',
+ });
+ return;
+ }
+ if (v === 'dashboard') {
+ if (oldView !== 'dashboard' && history.state?.fwView && history.state.fwView !== 'dashboard') {
+ history.back();
+ } else {
+ history.replaceState({ ...(history.state ?? {}), ...state }, '', viewUrl(v));
+ }
+ return;
+ }
+ if (v === oldView) return;
+ setSectionUrl(viewUrl(v), state, { push: history.state?.fwView === 'dashboard' });
+ }
+
+ function scrollDashboardTop(smooth) {
+ if (typeof window === 'undefined') return;
+ const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+ window.scrollTo({ top: 0, behavior: smooth && !reduce ? 'smooth': 'auto' });
+ }
+
  function switchView(v, opts = null) {
- closeMenu({ keepEntry: true });
+ const oldView = view;
+ if (!opts?.fromHistory) closeMenu({ keepEntry: true });
  view = v;
- setSectionUrl(v === 'dashboard' ? location.pathname : `#${v}`);
+ syncViewHistory(oldView, v, opts);
  if (v === 'casa') {
  casaCategory = opts?.cat
  ? { cat: opts.cat, n: (casaCategory?.n ?? 0) + 1 }
@@ -659,6 +779,10 @@ let errorToastTimer = null;
  localStorage.setItem('fw_groups_v2', JSON.stringify(openGroups));
  }
  }
+ }
+ if (v === 'dashboard') {
+ const smooth = oldView === 'dashboard';
+ requestAnimationFrame(() => scrollDashboardTop(smooth));
  }
  }
 </script>
@@ -713,14 +837,15 @@ let errorToastTimer = null;
  <nav class:compact={navCompact}>
  {@render navItem('dashboard')}
  <button
+ type="button"
  class="compact-toggle"
  class:active={navCompact}
  onclick={toggleCompactNav}
- aria-pressed={navCompact}
- title={navCompact ? 'Desplegar todos los grupos': 'Colapsar todos los grupos y reducir el menú'}
+ aria-expanded={allGroupsOpen}
+ title={allGroupsOpen ? 'Colapsar todos los grupos y reducir el menú': 'Desplegar todos los grupos'}
  >
- <span class="ic">{#if navCompact}<Maximize2 size={18} strokeWidth={1.5} />{:else}<Minimize2 size={18} strokeWidth={1.5} />{/if}</span>
- <span class="label">{navCompact ? 'Desplegar todo': 'Colapsar todo'}</span>
+ <span class="ic">{#if allGroupsOpen}<Minimize2 size={18} strokeWidth={1.5} />{:else}<Maximize2 size={18} strokeWidth={1.5} />{/if}</span>
+ <span class="label">{allGroupsOpen ? 'Colapsar todo': 'Desplegar todo'}</span>
  </button>
 
  {#if railCollapsed && !isNarrow()}

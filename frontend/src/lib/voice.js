@@ -27,6 +27,30 @@ export function voiceErrorMessage(err) {
   return message || 'No se pudo acceder al micrófono.';
 }
 
+const ALLOWED_EXT = new Set(['.webm', '.mp3', '.m4a', '.wav', '.ogg', '.mp4', '.mpeg', '.mpga']);
+const TRANSCRIBE_TIMEOUT_MS = 120_000;
+
+const MIME_EXT = {
+  'audio/webm': 'webm',
+  'audio/ogg': 'ogg',
+  'audio/mp4': 'm4a',
+  'audio/x-m4a': 'm4a',
+  'audio/mpeg': 'mp3',
+  'audio/wav': 'wav',
+  'audio/x-wav': 'wav',
+};
+
+/** Extensión/nombre del archivo según el MIME real grabado (iOS usa mp4, Android webm/ogg). */
+export function audioFilename(blob) {
+  const type = String(blob?.type || '').split(';')[0].trim().toLowerCase();
+  let ext = MIME_EXT[type];
+  if (!ext && type.startsWith('audio/')) {
+    ext = type.slice(6).replace(/[^a-z0-9]/g, '');
+  }
+  if (!ALLOWED_EXT.has(`.${ext}`)) ext = 'webm';
+  return `nota.${ext}`;
+}
+
 export function createRecorder() {
   let rec = null;
   let chunks = [];
@@ -63,18 +87,36 @@ export function createRecorder() {
       stream = null;
 
       const form = new FormData();
-      form.append('file', blob, 'nota.webm');
-      const res = await fetch(apiUrl('/api/transcribe'), {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${session.token}` },
-        body: form,
-      });
+      form.append('file', blob, audioFilename(blob));
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), TRANSCRIBE_TIMEOUT_MS);
+      let res;
+      try {
+        res = await fetch(apiUrl('/api/transcribe'), {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${session.token}` },
+          body: form,
+          signal: ctrl.signal,
+        });
+      } catch (err) {
+        if (err?.name === 'AbortError') {
+          throw new Error('La transcripción tardó demasiado. Inténtalo de nuevo con una nota más corta.');
+        }
+        throw new Error('No se pudo conectar para transcribir el audio. Revisa la conexión.');
+      } finally {
+        clearTimeout(timer);
+      }
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.detail ?? 'No se pudo transcribir el audio');
+        const detail = Array.isArray(body.detail) ? body.detail[0]?.msg : body.detail;
+        throw new Error(detail ?? 'No se pudo transcribir el audio');
       }
       const data = await res.json();
-      return data.text ?? '';
+      const text = String(data.text ?? '').trim();
+      if (!text) {
+        throw new Error('No se detectó voz en el audio. Inténtalo de nuevo hablando más cerca del micrófono.');
+      }
+      return text;
     },
   };
 }

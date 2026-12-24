@@ -213,6 +213,33 @@ eq(parseIntent('publica en el muro que ya llegamos').type, 'note');
   eq(i.forName, 'daniel');
 }
 
+// Ingresos y cifras con separador de miles español
+{
+  const a = parseIntent('agrega un nuevo ingreso que es para Daniel de su rifa son 11.000 pesos');
+  eq(a.type, 'income');
+  eq(a.amount, 11000);
+  eq(a.title, 'Rifa');
+  eq(a.forName, 'daniel');
+  const b = parseIntent('Ingreso 10.000 pesos al nombre de Daniel');
+  eq(b.type, 'income');
+  eq(b.amount, 10000);
+  eq(b.forName, 'daniel');
+  eq(b.title, 'Ingreso');
+  const c = parseIntent('Me pagaron 500 euros por un trabajo');
+  eq(c.type, 'income');
+  eq(c.amount, 500);
+  eq(c.title, 'Trabajo');
+  eq(parseIntent('Recibí 1.250,75 de intereses').amount, 1250.75);
+  eq(parseIntent('pagué 10.000 de luz').amount, 10000);
+  eq(parseIntent('gasté 1.250,75 en farmacia').amount, 1250.75);
+  eq(parseIntent('gasté 45,50 en farmacia').amount, 45.5);
+  eq(parseIntent('gasté 10.000 de luz').title, 'Luz');
+  eq(parseIntent('le debo 10.000 a Juan').amount, 10000);
+  eq(parseIntent('pagué 10.000 de la deuda con Juan').amount, 10000);
+  eq(parseIntent('Gasté 20 en un ingreso al museo').type, 'expense');
+  eq(parseIntent('Dile a María que recibí 50 euros').type, 'message');
+}
+
 // Sin intención → se publica como nota simple
 eq(parseIntent('hola familia, qué tal el día'), null);
 

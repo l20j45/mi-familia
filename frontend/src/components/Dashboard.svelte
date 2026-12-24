@@ -65,6 +65,20 @@
  let recorder = createRecorder();
  let recording = $state(false);
  let transcribing = $state(false);
+ let transcribeElapsed = $state(0);
+
+ $effect(() => {
+ if (!transcribing) {
+  transcribeElapsed = 0;
+  return;
+ }
+ const started = Date.now();
+ transcribeElapsed = 0;
+ const timer = setInterval(() => {
+  transcribeElapsed = Math.floor((Date.now() - started) / 1000);
+ }, 500);
+ return () => clearInterval(timer);
+ });
  let intentBusy = $state(false);
  let intentResult = $state('');
  let openThreads = $state({}); // actividades con comentarios abiertos
@@ -1047,7 +1061,7 @@
  {#if recording}
  Escuchando… pulsa el botón de parar cuando termines de hablar y lo transcribiré aquí para que lo revises
  {:else}
- Transcribiendo tu voz… (la primera vez se descarga el modelo de Whisper, puede tardar unos minutos)
+ Transcribiendo tu voz…{#if transcribeElapsed > 0} · {transcribeElapsed} s{/if}
  {/if}
  </p>
  {/if}
@@ -1075,6 +1089,19 @@
  </button>
  {/if}
  </div>
+ <div class="feed-controls">
+ <label class="feed-filter-mobile">
+ <select
+ value={feedFilter}
+ onchange={(e) => (feedFilter = e.currentTarget.value)}
+ aria-label="Filtrar publicaciones por tipo"
+ title="Filtrar por tipo"
+ >
+ {#each FEED_FILTERS as f (f.id)}
+ <option value={f.id}>{f.label}</option>
+ {/each}
+ </select>
+ </label>
  <label class="feed-limit">
  <span>Mostrar</span>
  <select
@@ -1088,6 +1115,7 @@
  <option value="all">Todo</option>
  </select>
  </label>
+ </div>
  </div>
  <div class="feed-chips" role="group" aria-label="Filtrar publicaciones por tipo">
  {#each FEED_FILTERS as f (f.id)}
@@ -2480,6 +2508,8 @@
  display: flex;
  flex-direction: column;
  gap: 0.5rem;
+ min-width: 0;
+ max-width: 100%;
  }
 
  .feed-toolbar {
@@ -2487,11 +2517,25 @@
  align-items: center;
  gap: 0.5rem;
  flex-wrap: wrap;
+ min-width: 0;
  }
 
  .feed-toolbar .feed-search {
- flex: 1;
- min-width: 180px;
+ flex: 1 1 180px;
+ min-width: 0;
+ }
+
+ .feed-controls {
+ display: flex;
+ align-items: center;
+ gap: 0.5rem;
+ flex-shrink: 0;
+ flex-wrap: wrap;
+ min-width: 0;
+ }
+
+ .feed-filter-mobile {
+ display: none;
  }
 
  .feed-limit {
@@ -2508,6 +2552,46 @@
  width: auto;
  padding: 0.45rem 1.8rem 0.45rem 0.65rem;
  font-size: 0.82rem;
+ }
+
+ @media (max-width: 639px) {
+ .feed-toolbar {
+ flex-direction: column;
+ align-items: stretch;
+ gap: 0.45rem;
+ }
+
+ .feed-toolbar .feed-search {
+ flex: 0 0 auto;
+ width: 100%;
+ }
+
+ .feed-controls {
+ display: grid;
+ grid-template-columns: minmax(0, 1fr) auto;
+ align-items: center;
+ gap: 0.45rem;
+ }
+
+ .feed-filter-mobile {
+ display: block;
+ min-width: 0;
+ }
+
+ .feed-filter-mobile select {
+ width: 100%;
+ min-width: 0;
+ padding: 0.45rem 1.8rem 0.45rem 0.65rem;
+ font-size: 0.82rem;
+ }
+
+ .feed-limit > span {
+ display: none;
+ }
+
+ .feed-tools .feed-chips {
+ display: none;
+ }
  }
 
  .feed-more {

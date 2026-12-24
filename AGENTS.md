@@ -118,6 +118,10 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
 
 ## Estado funcional (resumen)
 
+- Asistente de voz: además de gastos y deudas reconoce ingresos
+  (`assistantParse.js` + `executeIntent` → `/api/finance/incomes`), con
+  importes en formato español (`10.000` → 10000, `1.250,75` → 1250.75) para
+  ingresos, gastos y deudas.
 - Fases 1–6 completas: calendario (recurrencias), listas con categorías
   dinámicas + conversión a tarea/calendario, chat familiar + privado, galería,
   finanzas (gastos, ingresos, límites por categoría, balance, anual), deudas con
@@ -131,12 +135,25 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
 - App de escritorio nativa con Tauri 2 (sin Electron) para macOS/Windows/Linux,
   configurada con el servidor configurable, micrófono y firma ad hoc.
 - Dictado: faster-whisper instalado en la imagen Docker de la Pi (ARM64) con
-  modelo en el volumen de datos; `WHISPER_MODEL` configurable por entorno.
+  modelo en el volumen de datos; `WHISPER_MODEL` configurable por entorno y
+  `WHISPER_COMPUTE_TYPE` (por defecto `int8`). El modelo se precarga en segundo
+  plano al arrancar (`WHISPER_PRELOAD=0` lo desactiva en pruebas), la carga va
+  protegida con lock, se transcribe con `beam_size=1`, archivo temporal seguro
+  y se registra duración/texto en `app.transcribe`. El frontend deduce la
+  extensión del audio por MIME, muestra segundos transcurridos, avisa si no se
+  detectó voz y corta a los 120 s.
 
 - Móvil: menú lateral como drawer con grupos plegados, barra inferior de
   accesos (Inicio, Calendario, Listas, Chat, Más), botón atrás de Android
-  cierra menú/buscador/modales (`lib/overlay.js` + acción `backguard`), sin
-  scroll de fondo y con áreas seguras (`env(safe-area-inset-*)`).
+  cierra menú/buscador/modales (`lib/overlay.js` + acción `backguard`), si no
+  hay capas vuelve al muro desde cualquier sección y solo sale de la app si ya
+  está en él (`lib/native.js` + `lib/back.js`); en navegador/PWA el historial
+  de vistas mantiene el muro como entrada base (`App.svelte`, `overlay.js`). El
+  drawer se cierra deslizando a la izquierda y se abre deslizando desde el
+  borde izquierdo; «Colapsar todo / Desplegar todo» abre o cierra todos los
+  grupos y refleja su estado. «Inicio» estando en el muro sube arriba. En
+  móvil los filtros del muro usan un `<select>` compacto en vez de los chips.
+  Sin scroll de fondo y con áreas seguras (`env(safe-area-inset-*)`).
 - Listas: orden manual persistido (`position` + `PATCH /api/lists/order`),
   buscador, deshacer borrados y "vaciar hechos". Al añadir a la compra se avisa
   por push a los demás; si una lista lleva 5 días parada se recuerda una vez al día.

@@ -156,10 +156,37 @@ function splitItems(text) {
 }
 
 function extractForName(text) {
-  const m = String(text ?? '').match(/para\s+([a-záéíóúüñ]{2,})\s*$/i);
+  const re = /\b(?:para|a\s+nombre\s+de|al\s+nombre\s+de)\s+([a-záéíóúüñ]{2,})\b/gi;
+  let m;
+  while ((m = re.exec(String(text ?? '')))) {
+    const name = normalize(m[1]);
+    if (!NAME_STOP.has(name)) return name;
+  }
+  return null;
+}
+
+/**
+ * Interpreta un importe en formato español o llano:
+ * "10.000" → 10000, "1.250,75" → 1250.75, "45,50" → 45.5, "10,50" → 10.5.
+ */
+export function parseAmount(value) {
+  const m = String(value ?? '').match(/\d+(?:[.,]\d+)*/);
   if (!m) return null;
-  const name = m[1].toLowerCase();
-  return NAME_STOP.has(name) ? null : name;
+  let raw = m[0];
+  const lastDot = raw.lastIndexOf('.');
+  const lastComma = raw.lastIndexOf(',');
+  if (lastDot >= 0 && lastComma >= 0) {
+    const decimal = lastComma > lastDot ? ',' : '.';
+    const thousands = decimal === ',' ? /\./g : /,/g;
+    raw = raw.replace(thousands, '').replace(decimal, '.');
+  } else if (lastDot >= 0) {
+    // Puntos de miles: 10.000, 1.250.000 (no 10.50, que es decimal).
+    if (/^\d{1,3}(?:\.\d{3})+$/.test(raw)) raw = raw.replace(/\./g, '');
+  } else if (lastComma >= 0) {
+    raw = raw.replace(',', '.');
+  }
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : null;
 }
 
 export function parseWhen(text, base = new Date()) {
@@ -313,57 +340,57 @@ export function cleanTitle(text) {
 
 function parseDebt(raw, t) {
   // "le debo 20 a Juan" / "debo 20 euros a Juan" → yo le debo a Juan
-  let m = raw.match(/(?:le\s+)?debo\s+(\d+(?:[.,]\d+)?)(?:\s*(?:euros?|€))?\s+a\s+([a-záéíóúüñ]{3,})/i);
+  let m = raw.match(/(?:le\s+)?debo\s+(\d+(?:[.,]\d+)*)(?:\s*(?:euros?|€))?\s+a\s+([a-záéíóúüñ]{3,})/i);
   if (m) {
     return {
       type: 'debt',
       iOwe: true,
       otherName: m[2].toLowerCase(),
-      amount: parseFloat(m[1].replace(',', '.')),
+      amount: parseAmount(m[1]),
       description: `Deuda: debes ${m[1]} a ${m[2]}`,
     };
   }
   // "Juan me debe 15" → Juan me debe
-  m = raw.match(/([a-záéíóúüñ]{3,})\s+me\s+debe\s+(\d+(?:[.,]\d+)?)/i);
+  m = raw.match(/([a-záéíóúüñ]{3,})\s+me\s+debe\s+(\d+(?:[.,]\d+)*)/i);
   if (m) {
     return {
       type: 'debt',
       iOwe: false,
       otherName: m[1].toLowerCase(),
-      amount: parseFloat(m[2].replace(',', '.')),
+      amount: parseAmount(m[2]),
       description: `Deuda: ${m[1]} te debe ${m[2]}`,
     };
   }
   // "me debe 15 Juan"
-  m = raw.match(/me\s+debe\s+(\d+(?:[.,]\d+)?)(?:\s*(?:euros?|€))?\s+([a-záéíóúüñ]{3,})/i);
+  m = raw.match(/me\s+debe\s+(\d+(?:[.,]\d+)*)(?:\s*(?:euros?|€))?\s+([a-záéíóúüñ]{3,})/i);
   if (m) {
     return {
       type: 'debt',
       iOwe: false,
       otherName: m[2].toLowerCase(),
-      amount: parseFloat(m[1].replace(',', '.')),
+      amount: parseAmount(m[1]),
       description: `Deuda: ${m[2]} te debe ${m[1]}`,
     };
   }
   // "le presté 20 a Juan" → Juan me debe
-  m = raw.match(/(?:le\s+)?prest[eé]\s+(\d+(?:[.,]\d+)?)(?:\s*(?:euros?|€))?\s+a\s+([a-záéíóúüñ]{3,})/i);
+  m = raw.match(/(?:le\s+)?prest[eé]\s+(\d+(?:[.,]\d+)*)(?:\s*(?:euros?|€))?\s+a\s+([a-záéíóúüñ]{3,})/i);
   if (m) {
     return {
       type: 'debt',
       iOwe: false,
       otherName: m[2].toLowerCase(),
-      amount: parseFloat(m[1].replace(',', '.')),
+      amount: parseAmount(m[1]),
       description: `Deuda: ${m[2]} te debe ${m[1]}`,
     };
   }
   // "Juan me prestó 20" → yo le debo a Juan
-  m = raw.match(/([a-záéíóúüñ]{3,})\s+me\s+prest[oó]\s+(\d+(?:[.,]\d+)?)/i);
+  m = raw.match(/([a-záéíóúüñ]{3,})\s+me\s+prest[oó]\s+(\d+(?:[.,]\d+)*)/i);
   if (m) {
     return {
       type: 'debt',
       iOwe: true,
       otherName: m[1].toLowerCase(),
-      amount: parseFloat(m[2].replace(',', '.')),
+      amount: parseAmount(m[2]),
       description: `Deuda: debes ${m[2]} a ${m[1]}`,
     };
   }
@@ -373,14 +400,14 @@ function parseDebt(raw, t) {
 function parseDebtPayment(raw, n) {
   // "pagué 20 de la deuda con Juan" / "aboné 10 a la deuda de Juan" / "pagué 20 a Juan de la deuda"
   const patterns = [
-    /\b(?:pague|abone|abono|pago)\s+(\d+(?:[.,]\d+)?)\s+(?:a\s+|de\s+)?(?:la\s+)?deuda\s+(?:de\s+|a\s+|con\s+)?([a-z]{3,})\b/,
-    /\b(?:pague|abone|abono|pago)\s+(\d+(?:[.,]\d+)?)\s+a\s+([a-z]{3,})\s+de(?: la)?\s+deuda\b/,
-    /\b(?:pague|abone|abono|pago)\s+(\d+(?:[.,]\d+)?)\s+(?:de\s+)?lo\s+que\s+le\s+debo\s+a\s+([a-z]{3,})\b/,
+    /\b(?:pague|abone|abono|pago)\s+(\d+(?:[.,]\d+)*)\s+(?:a\s+|de\s+)?(?:la\s+)?deuda\s+(?:de\s+|a\s+|con\s+)?([a-z]{3,})\b/,
+    /\b(?:pague|abone|abono|pago)\s+(\d+(?:[.,]\d+)*)\s+a\s+([a-z]{3,})\s+de(?: la)?\s+deuda\b/,
+    /\b(?:pague|abone|abono|pago)\s+(\d+(?:[.,]\d+)*)\s+(?:de\s+)?lo\s+que\s+le\s+debo\s+a\s+([a-z]{3,})\b/,
   ];
   for (const re of patterns) {
     const m = n.match(re);
     if (m) {
-      const amount = parseFloat(m[1].replace(',', '.'));
+      const amount = parseAmount(m[1]);
       const name = m[2];
       if (NAME_STOP.has(name)) continue;
       return {
@@ -761,11 +788,54 @@ function parsePlan(raw, n, base) {
 function cleanExpenseTitle(raw) {
   let t = raw.trim();
   t = t.replace(/^(?:hoy\s+|ayer\s+)?(?:(?:he|hemos)\s+)?(?:pagu[eé]|pagad[oa]|pagamos|gast[eé]|gastad[oa]|gastamos|compr[eé]|cost[oó]|factura(?: de)?)\s+/i, '');
-  t = t.replace(/^(?:de\s+)?(?:\$|€)?\s*\d+(?:[.,]\d+)?\s*(?:€|\$|euros?|pesos?|d[oó]lares?)?\s*/i, '');
+  t = t.replace(/^(?:de\s+)?(?:\$|€)?\s*\d+(?:[.,]\d+)*\s*(?:€|\$|euros?|pesos?|d[oó]lares?)?\s*/i, '');
   t = t.replace(/^(?:de|en|por|para)\s+/i, '');
   t = t.replace(/\s{2,}/g, ' ').trim();
   if (!t) return 'Gasto';
   return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+function cleanIncomeTitle(raw) {
+  let t = String(raw ?? '').trim();
+  t = t.replace(
+    /^(?:(?:agrega|agregar|añade|añadir|anota|anotar|apunta|apuntar|registra|registrar|mete|meteme|agrégame)\s+)?(?:(?:un|una|el|la|mi|nuevo|nueva)\s+)*(?:ingreso|ganancia|cobro)(?:\s+de)?\s*/i,
+    ''
+  );
+  t = t.replace(
+    /^(?:recib[ií]|cobr[eé]|gan[eé]|me\s+pagaron|nos\s+pagaron|me\s+entr[oó]|entr[oó])\s+(?:un\s+|una\s+|el\s+|la\s+|dinero\s+|plata\s+)?/i,
+    ''
+  );
+  t = t.replace(/(?:[$€]\s*)?\d+(?:[.,]\d+)*(?:\s*(?:€|euros?|pesos?|d[oó]lares?|usd|mxn))?/i, ' ');
+  t = t.replace(/\b(?:que\s+es\s+|que\s+)?(?:al?\s+nombre\s+de|para)\s+[a-záéíóúüñ]+\b/gi, ' ');
+  t = t.replace(/\b(?:que|es|son|nuevo|nueva|un|una|unos|unas|el|la|los|las|al|del|de|por|en|concepto)\b/gi, ' ');
+  t = t.replace(/\s{2,}/g, ' ').trim();
+  t = t.replace(/^(?:su|mi|nuestro|nuestra)\s+/i, '');
+  t = t.replace(/[.,;:]+$/g, '').replace(/\s{2,}/g, ' ').trim();
+  if (!t) return 'Ingreso';
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+function parseIncome(raw, n) {
+  // Un gasto o compra con la palabra "ingreso" (entrada al museo) no es un ingreso.
+  if (/(?:pague|pago|pagado|pagamos|gaste|gastado|gastamos|compre|comprado|comprar|costo|factura)/.test(n)) {
+    return null;
+  }
+  const signal =
+    /(?:\bingres(?:e|o|ar|ado|aron|a)\b|\brecib(?:i|io|ir|ido)\b|\bcobr(?:e|o|ar|ado)\b|\bme\s+pagaron\b|\bnos\s+pagaron\b|\bme\s+entr(?:o|aron)\s+(?:dinero|plata)\b|\bentr(?:o|aron)\s+(?:dinero|plata)\b|\bgan(?:e|o|amos|ancia|ado)\b)/;
+  if (!signal.test(n)) return null;
+  const amount = parseAmount(raw);
+  if (amount === null || amount <= 0) return null;
+  const forName = extractForName(raw);
+  const title = cleanIncomeTitle(raw);
+  const forTxt = forName ? ` para ${forName}` : '';
+  const titleTxt = title !== 'Ingreso' ? ` (${title})` : '';
+  return {
+    type: 'income',
+    title,
+    amount,
+    forName,
+    description: `Registrar ingreso de ${amount}${forTxt}${titleTxt}`,
+  };
 }
 
 export function parseIntent(text, base = new Date()) {
@@ -793,6 +863,10 @@ export function parseIntent(text, base = new Date()) {
   // --- mensajes directos o al chat familiar ---
   const msg = parseMessage(spoken);
   if (msg) return msg;
+
+  // --- ingreso ---
+  const inc = parseIncome(raw, n);
+  if (inc) return inc;
 
   // --- navegar por voz ---
   const nav = parseNavigate(raw, n);
@@ -841,9 +915,9 @@ export function parseIntent(text, base = new Date()) {
 
   // --- gasto ---
   if (/(pagué|pague|pagado|pagamos|gasté|gaste|gastado|gastamos|gasto|compré|compre|costó|costo|factura)/.test(n)) {
-    const num = n.match(/(\d+(?:[.,]\d+)?)/);
+    const num = n.match(/(\d+(?:[.,]\d+)*)/);
     if (num) {
-      const amount = parseFloat(num[1].replace(',', '.'));
+      const amount = parseAmount(num[1]);
       let category = '';
       const catMap = [
         ['super', 'Supermercado'], ['mercado', 'Supermercado'], ['fruter', 'Supermercado'],

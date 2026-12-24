@@ -10,7 +10,7 @@
 const stack = [];
 const closedByPop = new WeakSet();
 let lockCount = 0;
-let pendingUrl = null;
+let pending = null;
 let backInFlight = false;
 
 function lock() {
@@ -44,7 +44,7 @@ export function pushLayer(close) {
     const wasTop = i === stack.length - 1;
     stack.splice(i, 1);
     unlock();
-    if (wasTop && !keepEntry && !pendingUrl && !backInFlight && onLayerEntry()) {
+    if (wasTop && !keepEntry && !pending && !backInFlight && onLayerEntry()) {
       backInFlight = true;
       history.back();
     }
@@ -55,20 +55,37 @@ export function hasLayers() {
   return stack.length > 0;
 }
 
+function applyPending(entry) {
+  if (entry.push) {
+    history.pushState(entry.state ?? history.state, '', entry.url);
+  } else {
+    history.replaceState({ ...(history.state ?? {}), ...(entry.state ?? {}) }, '', entry.url);
+  }
+  // Al volver al muro desde otra sección con el menú abierto, la entrada de la
+  // sección anterior se reescribe; se salta esa duplicada para que atrás salga.
+  if (entry.collapseHome) {
+    setTimeout(() => {
+      if (history.state?.fwView === 'dashboard') history.back();
+    }, 0);
+  }
+}
+
 /**
  * Cambia la URL de la sección sin dejar atrás la entrada de una capa abierta:
- * primero se sale de ella y, al llegar, se reescribe la entrada con la URL nueva.
+ * primero se sale de ella y, al llegar, se reescribe la entrada con la URL
+ * (y el estado de navegación) nueva.
  */
-export function setSectionUrl(url) {
+export function setSectionUrl(url, state = null, { push = false, collapseHome = false } = {}) {
+  const entry = { url, state, push, collapseHome };
   if (onLayerEntry()) {
-    pendingUrl = url;
+    pending = entry;
     if (!backInFlight) {
       backInFlight = true;
       history.back();
     }
     return;
   }
-  history.replaceState(history.state, '', url);
+  applyPending(entry);
 }
 
 window.addEventListener('popstate', () => {
@@ -82,9 +99,10 @@ window.addEventListener('popstate', () => {
     return;
   }
 
-  if (pendingUrl !== null) {
-    history.replaceState(history.state, '', pendingUrl);
-    pendingUrl = null;
+  if (pending !== null) {
+    const entry = pending;
+    pending = null;
+    applyPending(entry);
     return;
   }
 

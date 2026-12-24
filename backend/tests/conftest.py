@@ -11,6 +11,8 @@ os.environ["FAMILYWALL_DB"] = f"sqlite:///{_TMP / 'test.db'}"
 os.environ["PAPRA_API_KEY"] = ""
 # Sin geocodificación inversa en las pruebas (no depender de Nominatim).
 os.environ["GEOCODE_URL"] = ""
+# Sin precargar Whisper en las pruebas (no descargar el modelo en cada ejecución).
+os.environ["WHISPER_PRELOAD"] = "0"
 
 import pytest
 from fastapi.testclient import TestClient
