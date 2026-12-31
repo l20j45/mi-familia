@@ -778,3 +778,46 @@ class NotificationLog(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     key: str = Field(unique=True, index=True)
     sent_at: datetime = Field(default_factory=utcnow)
+
+
+class Board(SQLModel, table=True):
+    """Tablero de foco personal: varios por miembro, opcionalmente compartidos."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    owner_id: int = Field(foreign_key="member.id", index=True)
+    name: str
+    position: int = 0
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class BoardShare(SQLModel, table=True):
+    """Miembro que puede ver (solo lectura) un tablero ajeno."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    board_id: int = Field(foreign_key="board.id", index=True)
+    member_id: int = Field(foreign_key="member.id", index=True)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class BoardPin(SQLModel, table=True):
+    """Elemento fijado en un tablero: nota, lista, receta, pendiente o dieta."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    board_id: int = Field(foreign_key="board.id", index=True)
+    kind: str = "note"  # note | list | recipe | medical_pending | diet
+    ref_id: Optional[int] = None
+    title: str = ""
+    body: str = ""
+    position: int = 0
+    created_by: int = Field(foreign_key="member.id")
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class HiddenView(SQLModel, table=True):
+    """Sección del menú oculta para un miembro (ausencia de fila = visible)."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    member_id: int = Field(foreign_key="member.id", index=True)
+    view: str = Field(index=True)

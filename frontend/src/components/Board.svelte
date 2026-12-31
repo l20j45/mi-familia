@@ -1,0 +1,1455 @@
+<script>
+  import {
+    Pin, Plus, X, Trash2, Pencil, Users, StickyNote, ListChecks, BookOpen,
+    Stethoscope, FileText, ExternalLink, Loader2, Check,
+  } from 'lucide-svelte';
+  import { api, session, mediaUrl } from '../lib/api.svelte.js';
+  import { on } from '../lib/realtime.js';
+  import { tempId, reconcile, takeById, isTemp } from '../lib/optimistic.js';
+  import { backguard } from '../lib/backguard.js';
+  import RecipeModal from './RecipeModal.svelte';
+
+  let { members = [], goto = null } = $props();
+
+  const PIN_KINDS = [
+    { key: 'note', label: 'Nota', icon: StickyNote },
+    { key: 'list', label: 'Lista', icon: ListChecks },
+    { key: 'recipe', label: 'Receta', icon: BookOpen },
+    { key: 'medical_pending', label: 'Pendiente médico', icon: Stethoscope },
+    { key: 'diet', label: 'Dieta', icon: FileText },
+  ];
+
+  function savedActiveKey() {
+    return `fw_board_active_${session.member?.id ?? 0}`;
+  }
+
+  let boards = $state([]);
+  let activeId = $state(null);
+  let board = $state(null);
+  let loadingBoards = $state(true);
+  let loadingBoard = $state(false);
+  let error = $state('');
+  let notice = $state('');
+
+  let modalError = $state('');
+  let boardBusy = $state(false);
+  let boardModal = $state(null); // null | { mode: 'new' | 'rename', board? }
+  let boardName = $state('');
+
+  let shareOpen = $state(false);
+  let shareIds = $state([]);
+  let shareBusy = $state(false);
+
+  let pinModal = $state(null); // null | { mode: 'add' } | { mode: 'edit', pin }
+  let pinKind = $state('note');
+  let noteTitle = $state('');
+  let noteBody = $state('');
+  let selectedRef = $state('');
+  let pinBusy = $state(false);
+  let pickLoading = $state(false);
+  let pickError = $state('');
+  let pickItems = $state({ list: [], recipe: [], medical_pending: [], diet: [] });
+  let recipeOpen = $state(null);
+
+  let detailSeq = 0;
+  let syncTimer = null;
+  let sourceTimer = null;
+
+  const boardQueued = $derived(!!board && isTemp(board.id));
+  const shareableMembers = $derived(
+    members.filter((m) => m.id !== session.member?.id)
+  );
+
+  const pickOptions = $derived.by(() => {
+    if (pinKind === 'list') {
+      return (pickItems.list ?? []).map((l) => {
+        const pending = (l.items ?? []).filter((i) => !i.done).length;
+        return { value: String(l.id), label: `${l.name} (${pending} pendientes)` };
+      });
+    }
+    if (pinKind === 'recipe') {
+      return (pickItems.recipe ?? []).map((r) => ({ value: String(r.id), label: r.title }));
+    }
+    if (pinKind === 'medical_pending') {
+      return (pickItems.medical_pending ?? []).map((p) => ({
+        value: String(p.id),
+        label: `${p.kind_label ?? (p.kind === 'cita' ? 'Cita pendiente' : 'Tema médico')} · ${p.title} (${p.member_name ?? ''})${p.done ? ' · hecho' : ''}`,
+      }));
+    }
+    if (pinKind === 'diet') {
+      return (pickItems.diet ?? []).map((f) => ({
+        value: String(f.id),
+        label: `${f.title || f.original_name}${f.original_name && f.title ? ` · ${f.original_name}` : ''}`,
+      }));
+    }
+    return [];
+  });
+
+  const pickLabel = $derived.by(() => {
+    if (pinKind === 'list') return 'Lista';
+    if (pinKind === 'recipe') return 'Receta';
+    if (pinKind === 'medical_pending') return 'Pendiente médico';
+    if (pinKind === 'diet') return 'Dieta';
+    return 'Elemento';
+  });
+
+  const pickEmpty = $derived.by(() => {
+    if (pinKind === 'note' || pickLoading || pickOptions.length) return '';
+    if (pinKind === 'list') return 'No hay listas visibles para fijar.';
+    if (pinKind === 'recipe') return 'Todavía no hay recetas en el recetario.';
+    if (pinKind === 'medical_pending') return 'No hay pendientes médicos.';
+    if (pinKind === 'diet') return 'Todavía no hay dietas subidas.';
+    return '';
+  });
+
+  function kindMeta(kind) {
+    return PIN_KINDS.find((k) => k.key === kind) ?? PIN_KINDS[0];
+  }
+
+  function pinLabel(pin) {
+    if (pin.kind === 'note') return pin.title || 'Nota';
+    if (pin.kind === 'list') return pin.source?.list?.name ?? 'Lista';
+    if (pin.kind === 'recipe') return pin.source?.recipe?.title ?? 'Receta';
+    if (pin.kind === 'medical_pending') return pin.source?.pending?.title ?? 'Pendiente médico';
+    if (pin.kind === 'diet') {
+      return pin.source?.diet?.title || pin.source?.diet?.original_name || 'Dieta';
+    }
+    return 'Elemento';
+  }
+
+  async function loadBoard(id, { quiet = false } = {}) {
+    if (!id || isTemp(id)) return;
+    const seq = ++detailSeq;
+    if (!quiet) loadingBoard = true;
+    try {
+      const data = await api.get(`/api/board/boards/${id}`);
+      if (seq !== detailSeq) return;
+      board = data;
+      activeId = id;
+      try {
+        localStorage.setItem(savedActiveKey(), String(id));
+      } catch {
+        /* sin almacenamiento */
+      }
+      error = '';
+    } catch (err) {
+      if (seq !== detailSeq) return;
+      if (!quiet) {
+        error = err.message;
+        board = null;
+      }
+    } finally {
+      if (seq === detailSeq) loadingBoard = false;
+    }
+  }
+
+  async function syncBoards({ pick = true } = {}) {
+    try {
+      const data = await api.get('/api/board/boards');
+      const list = Array.isArray(data) ? data : [];
+      boards = list;
+      if (!list.length) {
+        activeId = null;
+        board = null;
+        return;
+      }
+      if (!activeId || !list.some((b) => b.id === activeId)) {
+        let saved = null;
+        try {
+          saved = Number(localStorage.getItem(savedActiveKey()) ?? 0);
+        } catch {
+          saved = null;
+        }
+        activeId = pick && saved && list.some((b) => b.id === saved) ? saved : list[0].id;
+      }
+      if (!isTemp(activeId)) await loadBoard(activeId, { quiet: true });
+    } catch (err) {
+      error = err.message;
+    } finally {
+      loadingBoards = false;
+    }
+  }
+
+  function scheduleSync() {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => void syncBoards(), 300);
+  }
+
+  function scheduleSourceReload() {
+    if (!activeId || isTemp(activeId)) return;
+    clearTimeout(sourceTimer);
+    sourceTimer = setTimeout(() => void loadBoard(activeId, { quiet: true }), 250);
+  }
+
+  $effect(() => {
+    void syncBoards();
+    const offBoard = on('board.changed', scheduleSync);
+    const offAll = on('*', (m) => {
+      const t = m?.type ?? '';
+      if (
+        t.startsWith('item.') ||
+        t.startsWith('list.') ||
+        t.startsWith('lists.') ||
+        t.startsWith('recipe.') ||
+        t.startsWith('medical.pending') ||
+        t.startsWith('medical.diet')
+      ) {
+        scheduleSourceReload();
+      }
+    });
+    return () => {
+      offBoard();
+      offAll();
+      clearTimeout(syncTimer);
+      clearTimeout(sourceTimer);
+    };
+  });
+
+  async function selectBoard(b) {
+    if (b.id === activeId && board?.id === b.id) return;
+    error = '';
+    notice = '';
+    activeId = b.id;
+    try {
+      localStorage.setItem(savedActiveKey(), String(b.id));
+    } catch {
+      /* sin almacenamiento */
+    }
+    if (isTemp(b.id)) {
+      board = { ...b, pins: board?.id === b.id ? board.pins : board?.pins ?? [], shares: b.shares ?? [] };
+      return;
+    }
+    board = null;
+    await loadBoard(b.id);
+  }
+
+  function openNewBoard() {
+    modalError = '';
+    boardName = '';
+    boardModal = { mode: 'new' };
+  }
+
+  function openRename() {
+    if (!board?.is_owner) return;
+    modalError = '';
+    boardName = board.name;
+    boardModal = { mode: 'rename', board };
+  }
+
+  function closeBoardModal() {
+    if (boardBusy) return;
+    boardModal = null;
+    modalError = '';
+  }
+
+  async function submitBoard(e) {
+    e.preventDefault();
+    if (boardBusy) return;
+    const name = boardName.trim();
+    if (!name) {
+      modalError = 'Escribe un nombre para el tablero.';
+      return;
+    }
+    modalError = '';
+    boardBusy = true;
+    if (boardModal?.mode === 'rename') {
+      const target = boardModal.board;
+      const before = target.name;
+      boards = boards.map((b) => (b.id === target.id ? { ...b, name } : b));
+      if (board?.id === target.id) board = { ...board, name };
+      boardModal = null;
+      try {
+        const saved = await api.patch(`/api/board/boards/${target.id}`, { name });
+        if (!saved?.queued) {
+          boards = boards.map((b) => (b.id === target.id ? { ...b, ...saved } : b));
+          if (board?.id === target.id) board = { ...board, ...saved, pins: board.pins };
+        }
+      } catch (err) {
+        boards = boards.map((b) => (b.id === target.id ? { ...b, name: before } : b));
+        if (board?.id === target.id) board = { ...board, name: before };
+        error = err.message;
+      } finally {
+        boardBusy = false;
+      }
+      return;
+    }
+
+    const tmpId = tempId('board');
+    const tmp = {
+      id: tmpId,
+      name,
+      owner_id: session.member?.id,
+      owner_name: session.member?.name ?? '',
+      is_owner: true,
+      position: boards.length,
+      pin_count: 0,
+      shares: [],
+      pins: [],
+    };
+    boards = [...boards, tmp];
+    activeId = tmpId;
+    board = { ...tmp, pins: [] };
+    boardModal = null;
+    try {
+      const saved = await api.post('/api/board/boards', { name });
+      if (saved?.queued) {
+        notice = 'Tablero guardado en cola; se creará al recuperar la conexión.';
+        return;
+      }
+      boards = [...boards.filter((b) => b.id !== tmpId), { ...saved, pins: [] }];
+      activeId = saved.id;
+      try {
+        localStorage.setItem(savedActiveKey(), String(saved.id));
+      } catch {
+        /* sin almacenamiento */
+      }
+      await loadBoard(saved.id, { quiet: true });
+    } catch (err) {
+      boards = boards.filter((b) => b.id !== tmpId);
+      if (activeId === tmpId) {
+        activeId = boards[0]?.id ?? null;
+        board = null;
+        if (activeId) await loadBoard(activeId, { quiet: true });
+      }
+      error = err.message;
+    } finally {
+      boardBusy = false;
+    }
+  }
+
+  async function deleteBoard() {
+    if (!board?.is_owner || isTemp(board.id)) return;
+    if (!confirm(`¿Eliminar el tablero «${board.name}»? Se quitarán sus elementos fijados; los originales no se borran.`)) return;
+    const target = board;
+    const oldBoards = boards;
+    boards = boards.filter((b) => b.id !== target.id);
+    if (activeId === target.id) {
+      activeId = boards[0]?.id ?? null;
+      board = null;
+      if (activeId) await loadBoard(activeId, { quiet: true });
+    }
+    try {
+      await api.del(`/api/board/boards/${target.id}`);
+    } catch (err) {
+      boards = oldBoards;
+      activeId = target.id;
+      board = target;
+      error = err.message;
+    }
+  }
+
+  function openShare() {
+    if (!board?.is_owner) return;
+    modalError = '';
+    shareIds = (board.shares ?? []).map((s) => s.member_id);
+    shareOpen = true;
+  }
+
+  function closeShare() {
+    if (shareBusy) return;
+    shareOpen = false;
+    modalError = '';
+  }
+
+  function toggleShare(id, on) {
+    shareIds = on ? [...new Set([...shareIds, id])] : shareIds.filter((x) => x !== id);
+  }
+
+  async function saveShares(e) {
+    e.preventDefault();
+    if (!board?.is_owner || shareBusy) return;
+    shareBusy = true;
+    modalError = '';
+    try {
+      const saved = await api.put(`/api/board/boards/${board.id}/shares`, {
+        member_ids: shareIds,
+      });
+      if (!saved?.queued) {
+        board = { ...board, shares: saved.shares ?? [] };
+        boards = boards.map((b) =>
+          b.id === board.id ? { ...b, shares: saved.shares ?? [] } : b
+        );
+      }
+      shareOpen = false;
+    } catch (err) {
+      modalError = err.message;
+    } finally {
+      shareBusy = false;
+    }
+  }
+
+  function closePinModal() {
+    if (pinBusy) return;
+    pinModal = null;
+    modalError = '';
+  }
+
+  function openAddPin() {
+    if (!board?.is_owner || boardQueued) return;
+    modalError = '';
+    pinKind = 'note';
+    noteTitle = '';
+    noteBody = '';
+    selectedRef = '';
+    pickError = '';
+    pinModal = { mode: 'add' };
+  }
+
+  function openEditNote(pin) {
+    if (!board?.is_owner || isTemp(pin.id)) return;
+    modalError = '';
+    noteTitle = pin.title ?? '';
+    noteBody = pin.body ?? '';
+    pinModal = { mode: 'edit', pin };
+  }
+
+  async function choosePinKind(kind) {
+    pinKind = kind;
+    selectedRef = '';
+    pickError = '';
+    modalError = '';
+    if (kind === 'note') return;
+    pickLoading = true;
+    try {
+      if (kind === 'list') {
+        const data = await api.get('/api/lists');
+        pickItems.list = Array.isArray(data) ? data : [];
+      } else if (kind === 'recipe') {
+        const data = await api.get('/api/recipes');
+        pickItems.recipe = Array.isArray(data) ? data : [];
+      } else if (kind === 'medical_pending') {
+        const data = await api.get('/api/medical/pending');
+        pickItems.medical_pending = Array.isArray(data) ? data : [];
+      } else if (kind === 'diet') {
+        const data = await api.get('/api/medical/diets');
+        pickItems.diet = data?.files ?? [];
+      }
+    } catch (err) {
+      pickError = err.message;
+    } finally {
+      pickLoading = false;
+    }
+  }
+
+  function optimisticSource(kind, raw) {
+    if (kind === 'list') {
+      const items = (raw.items ?? []).map((i) => ({
+        id: i.id,
+        text: i.text,
+        done: !!i.done,
+        status: i.status ?? 'todo',
+      }));
+      const pending = items.filter((i) => !i.done).length;
+      return {
+        list: {
+          id: raw.id,
+          name: raw.name,
+          kind: raw.kind,
+          private: !!raw.private,
+          total: items.length,
+          pending,
+          items: items.slice(0, 8),
+        },
+      };
+    }
+    if (kind === 'recipe') return { recipe: raw };
+    if (kind === 'medical_pending') {
+      return {
+        pending: {
+          id: raw.id,
+          member_id: raw.member_id,
+          member_name: raw.member_name,
+          member_color: raw.member_color,
+          kind: raw.kind,
+          kind_label: raw.kind_label,
+          title: raw.title,
+          doctor: raw.doctor ?? '',
+          place: raw.place ?? '',
+          notes: raw.notes ?? '',
+          done: !!raw.done,
+        },
+      };
+    }
+    if (kind === 'diet') return { diet: raw };
+    return null;
+  }
+
+  function findPicked(kind, refId) {
+    const list = pickItems[kind] ?? [];
+    return list.find((x) => x.id === refId) ?? null;
+  }
+
+  async function submitPin(e) {
+    e.preventDefault();
+    if (!board || pinBusy) return;
+    modalError = '';
+    if (pinModal?.mode === 'edit') {
+      const pin = pinModal.pin;
+      const title = noteTitle.trim();
+      const body = noteBody.trim();
+      if (!title && !body) {
+        modalError = 'Escribe algo en la nota.';
+        return;
+      }
+      const before = { title: pin.title, body: pin.body };
+      pin.title = title;
+      pin.body = body;
+      pinModal = null;
+      try {
+        const saved = await api.patch(`/api/board/pins/${pin.id}`, { title, body });
+        if (saved && !saved.queued) {
+          pin.title = saved.title ?? title;
+          pin.body = saved.body ?? body;
+        }
+      } catch (err) {
+        pin.title = before.title;
+        pin.body = before.body;
+        error = err.message;
+      }
+      return;
+    }
+
+    if (pinKind === 'note') {
+      const title = noteTitle.trim();
+      const body = noteBody.trim();
+      if (!title && !body) {
+        modalError = 'Escribe algo en la nota.';
+        return;
+      }
+      const tmpId = tempId('pin');
+      const tmp = {
+        id: tmpId,
+        board_id: board.id,
+        kind: 'note',
+        ref_id: null,
+        title,
+        body,
+        position: (board.pins?.length ?? 0) + 1,
+        available: true,
+        reason: '',
+        source: null,
+      };
+      board.pins = [...(board.pins ?? []), tmp];
+      pinModal = null;
+      pinBusy = true;
+      try {
+        const saved = await api.post(`/api/board/boards/${board.id}/pins`, {
+          kind: 'note',
+          title,
+          body,
+        });
+        if (!saved?.queued) {
+          board.pins = [...board.pins];
+          reconcile(board.pins, tmpId, saved);
+        }
+      } catch (err) {
+        board.pins = (board.pins ?? []).filter((p) => p.id !== tmpId);
+        error = err.message;
+      } finally {
+        pinBusy = false;
+      }
+      return;
+    }
+
+    if (!selectedRef) {
+      modalError = `Elige un elemento para fijar.`;
+      return;
+    }
+    const refId = Number(selectedRef);
+    const raw = findPicked(pinKind, refId);
+    if (!raw) {
+      modalError = 'El elemento seleccionado ya no está disponible.';
+      return;
+    }
+    const kind = pinKind;
+    const tmpId = tempId('pin');
+    const tmp = {
+      id: tmpId,
+      board_id: board.id,
+      kind,
+      ref_id: refId,
+      title: '',
+      body: '',
+      position: (board.pins?.length ?? 0) + 1,
+      available: true,
+      reason: '',
+      source: optimisticSource(kind, raw),
+    };
+    board.pins = [...(board.pins ?? []), tmp];
+    pinModal = null;
+    pinBusy = true;
+    try {
+      const saved = await api.post(`/api/board/boards/${board.id}/pins`, {
+        kind,
+        ref_id: refId,
+      });
+      if (!saved?.queued) {
+        board.pins = [...board.pins];
+        reconcile(board.pins, tmpId, saved);
+      }
+    } catch (err) {
+      board.pins = (board.pins ?? []).filter((p) => p.id !== tmpId);
+      error = err.message;
+    } finally {
+      pinBusy = false;
+    }
+  }
+
+  async function removePin(pin) {
+    if (!board?.is_owner || isTemp(pin.id)) return;
+    const removed = takeById(board.pins, pin.id);
+    if (!removed) return;
+    try {
+      const saved = await api.del(`/api/board/pins/${pin.id}`);
+      if (saved?.queued) notice = 'Elemento quitado; se aplicará al recuperar la conexión.';
+    } catch (err) {
+      board.pins = [...board.pins];
+      const list = board.pins;
+      list.splice(removed.index, 0, removed.value);
+      board.pins = [...list];
+      error = err.message;
+    }
+  }
+
+  async function toggleListItem(pin, item, checked) {
+    if (!board?.is_owner || isTemp(pin.id)) return;
+    const beforeDone = item.done;
+    const beforePending = pin.source?.list?.pending ?? null;
+    item.done = checked;
+    if (pin.source?.list && beforePending != null) {
+      pin.source.list.pending = Math.max(0, beforePending + (checked ? -1 : 1));
+    }
+    try {
+      await api.patch(`/api/lists/items/${item.id}`, { done: checked });
+    } catch (err) {
+      item.done = beforeDone;
+      if (pin.source?.list && beforePending != null) pin.source.list.pending = beforePending;
+      error = err.message;
+    }
+  }
+
+  async function togglePending(pin, checked) {
+    if (!board?.is_owner || isTemp(pin.id)) return;
+    const p = pin.source?.pending;
+    if (!p) return;
+    const before = p.done;
+    p.done = checked;
+    try {
+      await api.patch(`/api/medical/pending/${p.id}`, {
+        member_id: p.member_id,
+        kind: p.kind,
+        title: p.title,
+        doctor: p.doctor ?? '',
+        place: p.place ?? '',
+        notes: p.notes ?? '',
+        done: checked,
+      });
+    } catch (err) {
+      p.done = before;
+      error = err.message;
+    }
+  }
+
+  function openList(list) {
+    if (!list) return;
+    if (goto) goto('lists', { listId: list.id, kind: list.kind });
+    else location.hash = '#lists';
+  }
+</script>
+
+<div class="board-view">
+  <header class="page-head">
+    <div>
+      <h2>Tablero</h2>
+      <p class="muted">Tu sala de pendientes: notas, listas, recetas, pendientes médicos y dietas a mano.</p>
+    </div>
+  </header>
+
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if notice}<p class="notice-inline" role="status">{notice}</p>{/if}
+
+  {#if loadingBoards && !boards.length}
+    <p class="loading"><Loader2 size={15} strokeWidth={1.5} class="spin" /> Cargando tableros…</p>
+  {:else if !boards.length}
+    <section class="card empty-state">
+      <span class="empty-icon"><Pin size={22} strokeWidth={1.5} /></span>
+      <h3>Crea tu primer tablero</h3>
+      <p class="muted">
+        Ten a mano lo que más uses: una nota rápida, una lista pendiente, una receta,
+        un pendiente médico o una dieta. Puedes crear varios tableros y compartirlos
+        con quien quieras de la familia.
+      </p>
+      <button type="button" class="primary" onclick={openNewBoard}><Plus size={15} strokeWidth={1.5} /> Crear tablero</button>
+    </section>
+  {:else}
+    <div class="boards-bar" aria-label="Tus tableros">
+      {#each boards as b (b.id)}
+        <button
+          type="button"
+          class="board-tab"
+          class:active={b.id === activeId}
+          onclick={() => selectBoard(b)}
+          aria-pressed={b.id === activeId}
+          title={b.is_owner ? b.name : `${b.name} · compartido por ${b.owner_name}`}
+        >
+          {#if !b.is_owner}<Users size={13} strokeWidth={1.5} />{/if}
+          <span class="tab-name">{b.name}</span>
+          {#if isTemp(b.id)}<span class="queued-tag">En cola</span>{/if}
+        </button>
+      {/each}
+      <button type="button" class="board-tab new" onclick={openNewBoard} aria-label="Nuevo tablero">
+        <Plus size={15} strokeWidth={1.5} /><span>Nuevo</span>
+      </button>
+    </div>
+
+    {#if loadingBoard && !board}
+      <p class="loading"><Loader2 size={15} strokeWidth={1.5} class="spin" /> Cargando tablero…</p>
+    {:else if board}
+      <div class="board-head">
+        <div class="board-title">
+          <h3>{board.name}</h3>
+          <p class="muted small">
+            {#if !board.is_owner}
+              Compartido contigo por {board.owner_name} · solo lectura
+            {:else if boardQueued}
+              En cola · se creará al recuperar la conexión
+            {:else if board.shares?.length}
+              Compartido con {board.shares.map((s) => s.name).join(', ')}
+            {:else}
+              Solo tú ves este tablero
+            {/if}
+          </p>
+        </div>
+        {#if board.is_owner && !boardQueued}
+          <div class="head-actions">
+            <button type="button" class="primary" onclick={openAddPin}><Plus size={15} strokeWidth={1.5} /> Añadir</button>
+            <button type="button" class="ghost" onclick={openShare} aria-label="Compartir tablero" title="Compartir tablero">
+              <Users size={15} strokeWidth={1.5} /> Compartir
+            </button>
+            <button type="button" class="ghost" onclick={openRename} aria-label="Renombrar tablero" title="Renombrar tablero">
+              <Pencil size={15} strokeWidth={1.5} />
+            </button>
+            <button type="button" class="ghost danger" onclick={deleteBoard} aria-label="Eliminar tablero" title="Eliminar tablero">
+              <Trash2 size={15} strokeWidth={1.5} />
+            </button>
+          </div>
+        {/if}
+      </div>
+
+      {#if board.pins?.length}
+        <div class="pins-grid">
+          {#each board.pins as pin (pin.id)}
+            {@const meta = kindMeta(pin.kind)}
+            <article class="pin-card" class:unavailable={!pin.available} class:queued={isTemp(pin.id)}>
+              <div class="pin-head">
+                <span class="pin-kind">
+                  <meta.icon size={14} strokeWidth={1.5} />
+                  {meta.label}
+                </span>
+                <span class="spacer"></span>
+                {#if isTemp(pin.id)}
+                  <span class="queued-tag">En cola</span>
+                {:else if board.is_owner}
+                  {#if pin.kind === 'note'}
+                    <button type="button" class="icon-btn" onclick={() => openEditNote(pin)} aria-label="Editar nota" title="Editar nota">
+                      <Pencil size={14} strokeWidth={1.5} />
+                    </button>
+                  {/if}
+                  <button type="button" class="icon-btn danger" onclick={() => removePin(pin)} aria-label={`Quitar ${pinLabel(pin)}`} title="Quitar del tablero">
+                    <X size={14} strokeWidth={1.5} />
+                  </button>
+                {/if}
+              </div>
+
+              {#if !pin.available}
+                <p class="muted unavailable-text">{pin.reason || 'Este elemento ya no está disponible.'}</p>
+              {:else if pin.kind === 'note'}
+                {#if pin.title}<h4 class="pin-title">{pin.title}</h4>{/if}
+                {#if pin.body}<p class="pin-body">{pin.body}</p>{/if}
+              {:else if pin.kind === 'list' && pin.source?.list}
+                {@const list = pin.source.list}
+                <div class="pin-list-head">
+                  <h4 class="pin-title">{list.name}</h4>
+                  <span class="count-badge">{list.pending} {list.pending === 1 ? 'pendiente' : 'pendientes'}</span>
+                </div>
+                {#if list.items?.length}
+                  <ul class="pin-items">
+                    {#each list.items as item (item.id)}
+                      <li>
+                        <label class="check-row">
+                          <input
+                            type="checkbox"
+                            checked={item.done}
+                            disabled={!board.is_owner}
+                            onchange={(e) => toggleListItem(pin, item, e.currentTarget.checked)}
+                          />
+                          <span class:done={item.done}>{item.text}</span>
+                        </label>
+                      </li>
+                    {/each}
+                  </ul>
+                {:else}
+                  <p class="muted small">Lista vacía.</p>
+                {/if}
+                <div class="pin-actions">
+                  <button type="button" class="link-btn" onclick={() => openList(list)}>
+                    Abrir lista <ExternalLink size={13} strokeWidth={1.5} />
+                  </button>
+                </div>
+              {:else if pin.kind === 'recipe' && pin.source?.recipe}
+                {@const recipe = pin.source.recipe}
+                {#if recipe.photos?.[0]}
+                  <img class="pin-photo" src={mediaUrl(recipe.photos[0].url)} alt="" loading="lazy" />
+                {/if}
+                <h4 class="pin-title">{recipe.title}</h4>
+                <p class="muted small">{(recipe.ingredients ?? []).length} ingredientes</p>
+                <div class="pin-actions">
+                  <button type="button" class="link-btn" onclick={() => (recipeOpen = recipe)}>
+                    Ver receta <ExternalLink size={13} strokeWidth={1.5} />
+                  </button>
+                </div>
+              {:else if pin.kind === 'medical_pending' && pin.source?.pending}
+                {@const p = pin.source.pending}
+                <label class="check-row">
+                  <input
+                    type="checkbox"
+                    checked={p.done}
+                    disabled={!board.is_owner}
+                    onchange={(e) => togglePending(pin, e.currentTarget.checked)}
+                  />
+                  <span class:done={p.done}><strong>{p.title}</strong></span>
+                </label>
+                <p class="muted small">{p.kind_label} · {p.member_name}</p>
+                {#if p.notes}<p class="pin-body">{p.notes}</p>{/if}
+              {:else if pin.kind === 'diet' && pin.source?.diet}
+                {@const diet = pin.source.diet}
+                <div class="diet-row">
+                  <FileText size={18} strokeWidth={1.5} />
+                  <div>
+                    <h4 class="pin-title">{diet.title || diet.original_name}</h4>
+                    <p class="muted small">{diet.member_name} · {diet.original_name}</p>
+                  </div>
+                </div>
+                <div class="pin-actions">
+                  <a class="link-btn" href={mediaUrl(diet.url)} target="_blank" rel="noopener">
+                    Abrir dieta <ExternalLink size={13} strokeWidth={1.5} />
+                  </a>
+                </div>
+              {/if}
+            </article>
+          {/each}
+        </div>
+      {:else}
+        <section class="card empty-board">
+          <p class="muted">
+            {board.is_owner
+              ? 'Este tablero está vacío. Añade una nota, una lista, una receta, un pendiente médico o una dieta.'
+              : 'Este tablero todavía no tiene nada fijado.'}
+          </p>
+          {#if board.is_owner && !boardQueued}
+            <button type="button" class="primary" onclick={openAddPin}><Plus size={15} strokeWidth={1.5} /> Añadir al tablero</button>
+          {/if}
+        </section>
+      {/if}
+    {/if}
+  {/if}
+
+  {#if recipeOpen}
+    <RecipeModal recipe={recipeOpen} onclose={() => (recipeOpen = null)} />
+  {/if}
+
+  {#if boardModal}
+    <!-- unslop-anything-ignore clickable-div -->
+    <div
+      class="overlay"
+      use:backguard={closeBoardModal}
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
+      onclick={(e) => e.target === e.currentTarget && closeBoardModal()}
+      onkeydown={(e) => e.key === 'Escape' && closeBoardModal()}
+    >
+      <form class="modal" onsubmit={submitBoard}>
+        <h3>{boardModal.mode === 'rename' ? 'Renombrar tablero' : 'Nuevo tablero'}</h3>
+        <label>
+          Nombre del tablero
+          <input
+            type="text"
+            bind:value={boardName}
+            maxlength="60"
+            placeholder="Ej. Pendientes de casa"
+            aria-label="Nombre del tablero"
+            required
+          />
+        </label>
+        {#if modalError}<p class="error">{modalError}</p>{/if}
+        <div class="actions">
+          <span class="spacer"></span>
+          <button type="button" onclick={closeBoardModal}>Cancelar</button>
+          <button type="submit" class="primary" disabled={boardBusy}>
+            {boardBusy ? 'Guardando…' : boardModal.mode === 'rename' ? 'Guardar' : 'Crear tablero'}
+          </button>
+        </div>
+      </form>
+    </div>
+  {/if}
+
+  {#if shareOpen && board}
+    <!-- unslop-anything-ignore clickable-div -->
+    <div
+      class="overlay"
+      use:backguard={closeShare}
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
+      onclick={(e) => e.target === e.currentTarget && closeShare()}
+      onkeydown={(e) => e.key === 'Escape' && closeShare()}
+    >
+      <form class="modal" onsubmit={saveShares}>
+        <h3>Compartir «{board.name}»</h3>
+        <p class="hint">
+          Quien lo reciba verá el tablero en su pestaña Tablero, en solo lectura.
+          Las listas privadas nunca se muestran a otras personas.
+        </p>
+        {#if shareableMembers.length}
+          {#each shareableMembers as m (m.id)}
+            <label class="check-row">
+              <input
+                type="checkbox"
+                checked={shareIds.includes(m.id)}
+                onchange={(e) => toggleShare(m.id, e.currentTarget.checked)}
+              />
+              <span>{m.name}{#if m.last_name} {m.last_name}{/if}</span>
+            </label>
+          {/each}
+        {:else}
+          <p class="muted">No hay otros miembros en la familia.</p>
+        {/if}
+        {#if modalError}<p class="error">{modalError}</p>{/if}
+        <div class="actions">
+          <span class="spacer"></span>
+          <button type="button" onclick={closeShare}>Cancelar</button>
+          <button type="submit" class="primary" disabled={shareBusy}>
+            {shareBusy ? 'Guardando…' : 'Guardar'}
+          </button>
+        </div>
+      </form>
+    </div>
+  {/if}
+
+  {#if pinModal}
+    <!-- unslop-anything-ignore clickable-div -->
+    <div
+      class="overlay"
+      use:backguard={closePinModal}
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
+      onclick={(e) => e.target === e.currentTarget && closePinModal()}
+      onkeydown={(e) => e.key === 'Escape' && closePinModal()}
+    >
+      <form class="modal" onsubmit={submitPin}>
+        <h3>{pinModal.mode === 'edit' ? 'Editar nota' : 'Añadir al tablero'}</h3>
+        {#if pinModal.mode === 'add'}
+          <div class="kind-tabs" role="group" aria-label="Tipo de elemento">
+            {#each PIN_KINDS as k (k.key)}
+              {@const KI = k.icon}
+              <button
+                type="button"
+                class:active={pinKind === k.key}
+                aria-pressed={pinKind === k.key}
+                onclick={() => choosePinKind(k.key)}
+              >
+                <KI size={14} strokeWidth={1.5} /> {k.label}
+              </button>
+            {/each}
+          </div>
+        {/if}
+
+        {#if pinModal.mode === 'edit' || pinKind === 'note'}
+          <label>
+            Título (opcional)
+            <input
+              type="text"
+              bind:value={noteTitle}
+              maxlength="120"
+              placeholder="Ej. Llamar al fontanero"
+              aria-label="Título de la nota"
+            />
+          </label>
+          <label>
+            Nota
+            <textarea
+              rows="4"
+              bind:value={noteBody}
+              maxlength="2000"
+              placeholder="Escribe la nota…"
+              aria-label="Texto de la nota"
+            ></textarea>
+          </label>
+        {:else if pickLoading}
+          <p class="loading"><Loader2 size={15} strokeWidth={1.5} class="spin" /> Cargando…</p>
+        {:else if pickError}
+          <p class="error">{pickError}</p>
+        {:else}
+          <label>
+            {pickLabel}
+            <select bind:value={selectedRef} aria-label={pickLabel}>
+              <option value="">Elige una opción…</option>
+              {#each pickOptions as opt (opt.value)}
+                <option value={opt.value}>{opt.label}</option>
+              {/each}
+            </select>
+          </label>
+          {#if pickEmpty}<p class="muted small">{pickEmpty}</p>{/if}
+        {/if}
+
+        {#if modalError}<p class="error">{modalError}</p>{/if}
+        <div class="actions">
+          <span class="spacer"></span>
+          <button type="button" onclick={closePinModal}>Cancelar</button>
+          <button type="submit" class="primary" disabled={pinBusy || pickLoading}>
+            {pinBusy ? 'Guardando…' : pinModal.mode === 'edit' ? 'Guardar nota' : pinKind === 'note' ? 'Fijar nota' : 'Fijar en el tablero'}
+          </button>
+        </div>
+      </form>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .board-view {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .page-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .page-head h2 {
+    margin: 0 0 0.2rem;
+  }
+
+  .page-head p {
+    margin: 0;
+  }
+
+  .loading {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--muted);
+    font-size: 0.9rem;
+    margin: 0.4rem 0;
+  }
+
+  .notice-inline {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    color: var(--primary);
+    font-size: 0.85rem;
+  }
+
+  .empty-state,
+  .empty-board {
+    padding: 2rem 1.25rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.7rem;
+    text-align: center;
+  }
+
+  .empty-state h3 {
+    margin: 0;
+    font-size: 1.05rem;
+  }
+
+  .empty-state p {
+    margin: 0;
+    max-width: 46ch;
+  }
+
+  .empty-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--primary);
+  }
+
+  .boards-bar {
+    display: flex;
+    gap: 0.45rem;
+    overflow-x: auto;
+    padding-bottom: 0.2rem;
+    scrollbar-width: thin;
+  }
+
+  .board-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex: 0 0 auto;
+    padding: 0.45rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--body);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .board-tab:hover {
+    border-color: var(--border-strong);
+    color: var(--text);
+  }
+
+  .board-tab.active {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    color: var(--text-strong);
+  }
+
+  .board-tab.new {
+    border-style: dashed;
+    color: var(--muted);
+  }
+
+  .tab-name {
+    max-width: 42vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .queued-tag {
+    font-size: 0.7rem;
+    padding: 0.05rem 0.4rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--warn);
+    white-space: nowrap;
+  }
+
+  .board-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .board-title h3 {
+    margin: 0 0 0.15rem;
+    font-size: 1.15rem;
+  }
+
+  .board-title p {
+    margin: 0;
+  }
+
+  .head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .head-actions button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .pins-grid {
+    columns: 260px;
+    column-gap: 0.85rem;
+  }
+
+  .pin-card {
+    break-inside: avoid;
+    margin: 0 0 0.85rem;
+    padding: 0.85rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .pin-card.queued {
+    opacity: 0.8;
+  }
+
+  .pin-card.unavailable {
+    border-style: dashed;
+  }
+
+  .pin-head {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .pin-kind {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+
+  .spacer {
+    flex: 1;
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.7rem;
+    height: 1.7rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .icon-btn:hover {
+    border-color: var(--border);
+    color: var(--text);
+  }
+
+  .icon-btn.danger:hover {
+    color: var(--danger);
+  }
+
+  .pin-title {
+    margin: 0;
+    font-size: 0.98rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+  }
+
+  .pin-body {
+    margin: 0;
+    color: var(--body);
+    font-size: 0.9rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .pin-list-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .count-badge {
+    flex-shrink: 0;
+    font-size: 0.72rem;
+    padding: 0.08rem 0.45rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .pin-items {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .check-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.88rem;
+    cursor: pointer;
+  }
+
+  .check-row input[type='checkbox'] {
+    width: 17px;
+    height: 17px;
+    min-width: 17px;
+    margin: 0;
+    accent-color: var(--primary);
+    flex-shrink: 0;
+  }
+
+  .done {
+    text-decoration: line-through;
+    color: var(--muted);
+  }
+
+  .pin-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.1rem;
+  }
+
+  .link-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--primary);
+    font-size: 0.85rem;
+    cursor: pointer;
+    text-decoration: none;
+  }
+
+  .link-btn:hover {
+    color: var(--primary-hover);
+    text-decoration: underline;
+  }
+
+  .pin-photo {
+    width: 100%;
+    max-height: 180px;
+    object-fit: cover;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .diet-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    color: var(--muted);
+  }
+
+  .diet-row > div {
+    min-width: 0;
+  }
+
+  .unavailable-text {
+    margin: 0;
+    font-size: 0.88rem;
+  }
+
+  .overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    background: rgb(0 0 0 / 0.58);
+    animation: fw-fade-in 0.14s ease;
+  }
+
+  .modal {
+    width: min(460px, 100%);
+    max-height: 88dvh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1.1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    animation: fw-modal-in 0.16s ease;
+  }
+
+  .modal h3 {
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  .modal label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.88rem;
+    color: var(--body);
+  }
+
+  .modal .check-row {
+    color: var(--text);
+  }
+
+  .modal .hint {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+
+  .kind-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .kind-tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.35rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--body);
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+
+  .kind-tabs button.active {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    color: var(--text-strong);
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.2rem;
+  }
+
+  .actions button {
+    padding: 0.45rem 0.8rem;
+    border-radius: var(--radius-sm);
+  }
+
+  @media (max-width: 600px) {
+    .pins-grid {
+      columns: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .overlay,
+    .modal {
+      animation: none;
+    }
+  }
+</style>

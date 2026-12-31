@@ -2,6 +2,7 @@
   import { backguard } from '../lib/backguard.js';
   import Icon from './Icon.svelte';
  import { api } from '../lib/api.svelte.js';
+ import { isViewHidden } from '../lib/viewPrefs.svelte.js';
 
  let { onclose, goto } = $props();
 
@@ -40,7 +41,7 @@
  sub: 'Papra',
  url: d.url,
  })),
- ];
+ ].filter((r) => r.view === '_papra' || !isViewHidden(r.view));
  } catch { /* ignore */ } finally {
  busy = false;
  }

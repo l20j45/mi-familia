@@ -179,7 +179,28 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   sigue en true se reintenta a los 4 s.
 - Juegos de mesa (`routers/games.py`, `Games.svelte`): inventario con BGG o
   manual, jugadores (familia + invitados), partidas con puntuaciones, ganador e
-  histórico; API BGG con `BGG_API_TOKEN` (sin token se añade a mano).
+  histórico; API BGG con `BGG_API_TOKEN` (sin token se añade a mano). Vive en el
+  grupo de menú «Ocio».
+- Vistas bajo demanda: `App.svelte` importa cada sección con `import()`
+  dinámico al abrirla (`VIEW_LOADERS`, fallback de error y reintento al volver
+  la red) y precarga en segundo plano los trozos visibles para que funcionen sin
+  conexión; el Service Worker los cachea. El menú agrupa Juegos en «Ocio».
+- Secciones visibles por miembro (`routers/prefs.py`, `HiddenView`,
+  `GET/PUT /api/prefs/views`): cada miembro oculta o muestra secciones en
+  Ajustes → «Secciones visibles» (Inicio y Ajustes siempre quedan). El estado
+  vive en el servidor, viaja por WS (`views.updated`, solo a ese miembro) y
+  filtra menú, barra inferior, widgets del muro, buscador y accesos directos
+  (`switchView` redirige a Inicio si la sección está oculta).
+- Tablero de foco personal (`routers/board.py`, `Board.svelte`, modelos
+  `Board`, `BoardShare`, `BoardPin`): varios tableros por miembro, pines de nota
+  (`title`/`body` propios), lista, receta, pendiente médico y dieta (enlazan al
+  registro original y el servidor resuelve la vista previa respetando listas
+  privadas; si la fuente desaparece el pin queda «no disponible»). El dueño
+  edita y comparte con miembros concretos en solo lectura
+  (`PUT /api/board/boards/{id}/shares`); WS `board.changed` solo a los
+  implicados. Añadir/editar/borrar pines es optimista con cola offline; desde el
+  pin de lista se abren los elementos y se marcan hechos, y la lista se abre en
+  Listas (`focusListId`). Ruta `#board` en la caché offline.
 - Deudas con personas externas y tipos tarjeta de crédito / meses sin intereses
   (pago mensual y progreso).
 - Informe mensual en PDF (`app/reports.py`, `routers/reports.py`,
@@ -200,8 +221,9 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   importación masiva (`POST /api/pantry/import`) que acepta `;` o `,`, cabeceras
   con o sin tilde, fechas AAAA-MM-DD o DD/MM/AAAA y sinónimos de ubicación;
   devuelve filas con error y emite `pantry.imported` por WS.
-- Ajustes por secciones (Familia, Avisos, Datos y calendario, Este dispositivo,
-  Administración) en tarjetas con cabecera e icono; el admin gestiona en
+- Ajustes por secciones (Familia, Avisos, Secciones visibles, Datos y
+  calendario, Este dispositivo, Administración) en tarjetas con cabecera e
+  icono; el admin gestiona en
   Familia los datos, las inscripciones y el alta de miembros (con broadcast
   `members.updated`), y el cambio de contraseña propia vive en Tu familia →
   Mi perfil junto a los datos del perfil.

@@ -5,6 +5,7 @@
  import { createRecorder } from '../lib/voice.js';
  import { parseIntent, executeIntent } from '../lib/assistant.js';
  import { tempId } from '../lib/optimistic.js';
+ import { isViewHidden } from '../lib/viewPrefs.svelte.js';
  import { whenOverlaysClosed } from '../lib/overlay.js';
  import { getCurrentPositionCompat } from '../lib/native.js';
  import { isNativeApp } from '../lib/server.js';
@@ -1080,6 +1081,22 @@
  }
 
  // ---------- widgets configurables ----------
+ const WIDGET_VIEW = {
+  week: 'calendar',
+  upcoming: 'calendar',
+  birthdays: 'family',
+  lists: 'lists',
+  points: 'points',
+  budget: 'budget',
+  spending: 'budget',
+  lastgame: 'games',
+  todos: 'lists',
+  appointments: 'salud',
+  menu: 'meals',
+  pantry: 'pantry',
+  debts: 'debts',
+  photos: 'gallery',
+ };
  const WIDGETS = [
  { id: 'week', label: 'Esta semana' },
  { id: 'upcoming', label: 'Próximos eventos' },
@@ -1142,7 +1159,9 @@
  persistWidgets();
  }
  const widgetIds = $derived(widgetOrder ?? WIDGETS.map((w) => w.id));
- const activeWidgets = $derived(widgetIds.filter((id) => !widgetHidden.includes(id)));
+ const activeWidgets = $derived(
+ widgetIds.filter((id) => !widgetHidden.includes(id) && !isViewHidden(WIDGET_VIEW[id] ?? ''))
+ );
 
  function showAllWidgets() {
  widgetHidden = [];

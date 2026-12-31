@@ -5,6 +5,7 @@
  import { isNativeApp, isDesktopApp, getServerBase } from '../lib/server.js';
  import Icon from './Icon.svelte';
  import { tempId } from '../lib/optimistic.js';
+ import { viewPrefs, VIEW_GROUPS, setViewHidden, showAllViews } from '../lib/viewPrefs.svelte.js';
  import {
   enable as enableAutostart,
   disable as disableAutostart,
@@ -78,6 +79,8 @@ const desktop = isDesktopApp();
  let desktopUpdateHandle = null;
  const desktopCanUpdate = desktopUpdaterSupported();
  let notifyPrefs = $state([]);
+ let viewErr = $state('');
+ let viewBusy = $state(false);
  let notifyErr = $state('');
  let adminStatus = $state(null);
  let papraStatus = $state(null);
@@ -188,6 +191,30 @@ const desktop = isDesktopApp();
   } catch (err) {
    notifyPrefs = before;
    notifyErr = err?.message ?? String(err);
+  }
+ }
+
+ async function toggleView(view, visible) {
+  viewErr = '';
+  viewBusy = true;
+  try {
+    await setViewHidden(view, !visible);
+  } catch (err) {
+    viewErr = err?.message ?? 'No se pudo guardar la sección.';
+  } finally {
+    viewBusy = false;
+  }
+ }
+
+ async function restoreViews() {
+  viewErr = '';
+  viewBusy = true;
+  try {
+    await showAllViews();
+  } catch (err) {
+    viewErr = err?.message ?? 'No se pudieron mostrar las secciones.';
+  } finally {
+    viewBusy = false;
   }
  }
 
@@ -790,6 +817,49 @@ const desktop = isDesktopApp();
   </section>
 
   <section class="section">
+    <h3 class="section-title">Secciones visibles</h3>
+    <div class="grid" class:single={desktop}>
+      <div class="card span-2">
+        <div class="card-head">
+          <Icon name="monitor" size={17} />
+          <h3>Lo que ves en el menú</h3>
+        </div>
+        <p class="hint">
+          Elige las secciones que quieres tener a mano. Se guarda en tu usuario y se
+          aplica en todos tus dispositivos. Inicio y Ajustes siempre están visibles.
+        </p>
+        <div class="view-groups">
+          {#each VIEW_GROUPS as group (group.label)}
+            <div class="view-group">
+              <p class="group-caption">{group.label}</p>
+              {#each group.items as item (item.key)}
+                <label class="reg-toggle">
+                  <input
+                    type="checkbox"
+                    checked={!viewPrefs.hidden.includes(item.key)}
+                    disabled={viewBusy}
+                    onchange={(e) => toggleView(item.key, e.currentTarget.checked)}
+                  />
+                  {item.label}
+                </label>
+              {/each}
+            </div>
+          {/each}
+        </div>
+        {#if viewErr}<p class="error">{viewErr}</p>{/if}
+        <div class="form-foot">
+          <button
+            type="button"
+            class="ghost"
+            disabled={viewBusy || !viewPrefs.hidden.length}
+            onclick={restoreViews}
+          >Mostrar todas las secciones</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
     <h3 class="section-title">Datos y calendario</h3>
     <div class="grid">
       <div class="card">
@@ -1339,4 +1409,26 @@ const desktop = isDesktopApp();
       grid-column: auto;
     }
   }
+
+  .view-groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 0.9rem 1.2rem;
+    margin: 0.4rem 0 0.2rem;
+  }
+
+  .view-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .group-caption {
+    margin: 0 0 0.1rem;
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
 </style>

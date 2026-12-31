@@ -1303,7 +1303,7 @@ test.describe('móvil', () => {
     await expect(toggle).toContainText('Desplegar todo');
     await toggle.tap();
     await expect(toggle).toContainText('Colapsar todo');
-    await expect(page.locator('.group-items')).toHaveCount(5);
+    await expect(page.locator('.group-items')).toHaveCount(6);
     await toggle.tap();
     await expect(toggle).toContainText('Desplegar todo');
     await expect(page.locator('.group-items')).toHaveCount(0);
@@ -1323,4 +1323,143 @@ test.describe('móvil', () => {
     await expect(page.locator('.dash')).toBeVisible();
     expect(page.url()).not.toContain('#calendar');
   });
+});
+
+test('menú: Juegos en Ocio se carga bajo demanda', async ({ page }) => {
+  await login(page);
+  const rail = page.locator('.rail');
+  const ocio = rail.locator('.group-head', { hasText: 'Ocio' });
+  await expect(ocio).toBeVisible();
+  // Juegos sale del grupo Día a día y vive en Ocio.
+  const dia = rail.locator('.group-head', { hasText: 'Día a día' });
+  if (!(await dia.evaluate((el) => el.classList.contains('open')))) await dia.click();
+  const diaItems = rail.locator('.group-head', { hasText: 'Día a día' }).locator('+ .group-items');
+  if (await diaItems.count()) {
+    await expect(diaItems.getByRole('button', { name: 'Juegos' })).toHaveCount(0);
+  }
+  if (!(await ocio.evaluate((el) => el.classList.contains('open')))) await ocio.click();
+  await rail.getByRole('button', { name: 'Juegos' }).first().click();
+  await expect(page).toHaveURL(/#games$/);
+  await expect(page.getByRole('heading', { name: 'Juegos', level: 2 })).toBeVisible();
+});
+
+test('ajustes: ocultar y mostrar secciones del menú por miembro', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  // Deja todas visibles antes de empezar (por si se repite la prueba).
+  await page.request.put('/api/prefs/views', { headers: auth, data: { view: 'games', hidden: false } });
+
+  await page.goto('/#settings');
+  const card = page.locator('.card', { hasText: 'Lo que ves en el menú' });
+  await expect(card.getByRole('heading', { name: 'Lo que ves en el menú' })).toBeVisible();
+  const juegos = card.getByRole('checkbox', { name: 'Juegos' });
+  await expect(juegos).toBeChecked();
+  await juegos.uncheck();
+
+  const rail = page.locator('.rail');
+  await expect(rail.locator('.group-head', { hasText: 'Ocio' })).toHaveCount(0);
+  await expect(rail.getByRole('button', { name: 'Juegos', exact: true })).toHaveCount(0);
+  const prefs = await page.request.get('/api/prefs/views', { headers: auth }).then((r) => r.json());
+  expect(prefs.hidden).toContain('games');
+
+  // Una sección oculta no se abre ni escribiendo su dirección.
+  await page.evaluate(() => history.replaceState(null, '', '/#games'));
+  await page.reload();
+  await expect(page).not.toHaveURL(/#games$/);
+  await expect(page.locator('.dash')).toBeVisible();
+
+  await page.goto('/#settings');
+  const restore = page.locator('.card', { hasText: 'Lo que ves en el menú' });
+  await restore.getByRole('button', { name: 'Mostrar todas las secciones' }).click();
+  await expect(page.locator('.rail .group-head', { hasText: 'Ocio' })).toBeVisible();
+  await expect(page.locator('.rail').getByRole('button', { name: 'Juegos', exact: true })).toBeVisible();
+});
+
+test('tablero: varios tableros, pines de nota y lista, y compartir', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+
+  // Asegura otro miembro para compartir.
+  const members = await page.request.get('/api/auth/members', { headers: auth }).then((r) => r.json());
+  let other = members.find((m) => m.username !== 'admin');
+  if (!other) {
+    await page.request.post('/api/auth/members', {
+      headers: auth,
+      data: { name: 'Marta E2E', username: `marta${Date.now() % 100000}`, password: 'clave1234' },
+    });
+    const again = await page.request.get('/api/auth/members', { headers: auth }).then((r) => r.json());
+    other = again.find((m) => m.username !== 'admin');
+  }
+  expect(other).toBeTruthy();
+
+  const created = await page.request.post('/api/lists', {
+    headers: auth,
+    data: { name: 'Lista tablero E2E', kind: 'todo' },
+  });
+  expect(created.ok()).toBeTruthy();
+  const list = await created.json();
+  const added = await page.request.post(`/api/lists/${list.id}/items`, {
+    headers: auth,
+    data: { text: 'Pintar pasillo E2E' },
+  });
+  expect(added.ok()).toBeTruthy();
+
+  await page.goto('/#board');
+  await expect(page.getByRole('heading', { name: 'Tablero', level: 2 })).toBeVisible();
+
+  // Crea el primer tablero (o uno nuevo si ya existían).
+  await expect(page.locator('.empty-state, .boards-bar').first()).toBeVisible();
+  if (await page.locator('.empty-state').count()) {
+    await page.locator('.empty-state').getByRole('button', { name: 'Crear tablero' }).click();
+  } else {
+    await page.locator('.board-tab.new').click();
+  }
+  const modal = page.locator('.modal');
+  await modal.getByLabel('Nombre del tablero').fill('Tablero E2E');
+  await modal.getByRole('button', { name: 'Crear tablero' }).click();
+  await expect(page.locator('.board-title h3')).toHaveText('Tablero E2E');
+
+  // Añade una nota.
+  await page.locator('.head-actions').getByRole('button', { name: 'Añadir' }).click();
+  const pinModal = page.locator('.modal', { hasText: 'Añadir al tablero' });
+  await pinModal.getByLabel('Título de la nota').fill('Idea E2E');
+  await pinModal.getByLabel('Texto de la nota').fill('Llamar al fontanero');
+  await pinModal.getByRole('button', { name: 'Fijar nota' }).click();
+  const noteCard = page.locator('.pin-card', { hasText: 'Idea E2E' });
+  await expect(noteCard).toContainText('Llamar al fontanero');
+
+  // Añade la lista y marca un pendiente desde el propio tablero.
+  await page.locator('.head-actions').getByRole('button', { name: 'Añadir' }).click();
+  const pinModal2 = page.locator('.modal', { hasText: 'Añadir al tablero' });
+  await pinModal2.locator('.kind-tabs').getByRole('button', { name: 'Lista' }).click();
+  await pinModal2.getByLabel('Lista').selectOption(String(list.id));
+  await pinModal2.getByRole('button', { name: 'Fijar en el tablero' }).click();
+  const listCard = page.locator('.pin-card', { hasText: 'Lista tablero E2E' });
+  await expect(listCard).toContainText('1 pendiente');
+  await listCard.getByRole('checkbox').check();
+  await expect(listCard).toContainText('0 pendientes');
+  await expect
+    .poll(async () => {
+      const items = await page.request.get('/api/lists', { headers: auth }).then((r) => r.json());
+      const savedItems = items.find((l) => l.id === list.id).items;
+      return savedItems.find((i) => i.text === 'Pintar pasillo E2E').done;
+    })
+    .toBe(true);
+
+  // Varios tableros: crea un segundo y cambia entre ellos.
+  await page.locator('.board-tab.new').click();
+  const modal2 = page.locator('.modal');
+  await modal2.getByLabel('Nombre del tablero').fill('Salud E2E');
+  await modal2.getByRole('button', { name: 'Crear tablero' }).click();
+  await expect(page.locator('.board-title h3')).toHaveText('Salud E2E');
+  await page.locator('.board-tab', { hasText: 'Tablero E2E' }).click();
+  await expect(page.locator('.board-title h3')).toHaveText('Tablero E2E');
+
+  // Comparte el tablero con el otro miembro.
+  await page.locator('.head-actions').getByRole('button', { name: /Compartir/ }).click();
+  const shareModal = page.locator('.modal', { hasText: 'Compartir «Tablero E2E»' });
+  const otherName = other.name + (other.last_name ? ` ${other.last_name}` : '');
+  await shareModal.getByRole('checkbox', { name: otherName }).check();
+  await shareModal.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.locator('.board-title p')).toContainText(`Compartido con ${otherName}`);
 });

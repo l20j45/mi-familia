@@ -1,0 +1,490 @@
+"""Tableros de foco personales: notas, listas, recetas, pendientes y dietas.
+
+Cada miembro tiene sus tableros; puede compartirlos en solo lectura con otros
+miembros de la familia. Los pines referencian el elemento original y el
+servidor resuelve una vista previa respetando la privacidad de cada fuente.
+"""
+from datetime import datetime, timezone
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+from sqlmodel import select
+
+from app.deps import CurrentMember, SessionDep
+from app.models import (
+    Board,
+    BoardPin,
+    BoardShare,
+    ListItem,
+    MedicalDietFile,
+    MedicalPending,
+    Member,
+    Recipe,
+    RecipePhoto,
+    TaskList,
+    full_name,
+    utcnow,
+)
+from app.ws import manager
+
+router = APIRouter(prefix="/api/board", tags=["board"])
+
+PIN_KINDS = {"note", "list", "recipe", "medical_pending", "diet"}
+PENDING_KINDS = {"cita": "Cita pendiente", "tema": "Tema médico"}
+MAX_NOTE_TITLE = 120
+MAX_NOTE_BODY = 2000
+
+
+class BoardInput(BaseModel):
+    name: str
+
+
+class BoardPatch(BaseModel):
+    name: Optional[str] = None
+
+
+class SharesInput(BaseModel):
+    member_ids: list[int] = []
+
+
+class PinInput(BaseModel):
+    kind: str
+    ref_id: Optional[int] = None
+    title: str = ""
+    body: str = ""
+
+
+class PinPatch(BaseModel):
+    title: Optional[str] = None
+    body: Optional[str] = None
+    position: Optional[int] = None
+
+
+def _board_or_404(session: SessionDep, board_id: int) -> Board:
+    board = session.get(Board, board_id)
+    if board is None:
+        raise HTTPException(status_code=404, detail="Tablero no encontrado")
+    return board
+
+
+def _share_ids(session: SessionDep, board_id: int) -> list[int]:
+    rows = session.exec(select(BoardShare).where(BoardShare.board_id == board_id)).all()
+    return [int(r.member_id) for r in rows]
+
+
+def _viewer_ids(session: SessionDep, board: Board) -> list[int]:
+    return sorted({int(board.owner_id), *_share_ids(session, board.id)})
+
+
+def _can_view(session: SessionDep, board: Board, member: Member) -> bool:
+    return board.owner_id == member.id or member.id in _share_ids(session, board.id)
+
+
+def _require_view(session: SessionDep, board_id: int, member: Member) -> Board:
+    board = _board_or_404(session, board_id)
+    if not _can_view(session, board, member):
+        raise HTTPException(status_code=404, detail="Tablero no encontrado")
+    return board
+
+
+def _require_owner(session: SessionDep, board_id: int, member: Member) -> Board:
+    board = _board_or_404(session, board_id)
+    if board.owner_id != member.id:
+        raise HTTPException(status_code=403, detail="Solo quien creó el tablero puede cambiarlo")
+    return board
+
+
+def _clean_name(raw: str) -> str:
+    name = (raw or "").strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="El nombre del tablero es obligatorio")
+    if len(name) > 60:
+        raise HTTPException(status_code=422, detail="El nombre del tablero es demasiado largo")
+    return name
+
+
+async def _broadcast(board_id: int, member_ids: list[int], action: str) -> None:
+    payload = {"board_id": board_id, "action": action}
+    for mid in sorted(set(int(x) for x in member_ids)):
+        await manager.broadcast("board.changed", payload, only_member_id=mid)
+
+
+def _serialize_board(session: SessionDep, board: Board, member: Member) -> dict:
+    owner = session.get(Member, board.owner_id)
+    pin_count = len(
+        session.exec(select(BoardPin.id).where(BoardPin.board_id == board.id)).all()
+    )
+    shares = []
+    if board.owner_id == member.id:
+        for row in session.exec(
+            select(BoardShare).where(BoardShare.board_id == board.id)
+        ).all():
+            m = session.get(Member, row.member_id)
+            if m is not None:
+                shares.append({"member_id": m.id, "name": full_name(m)})
+        shares.sort(key=lambda x: x["name"].lower())
+    return {
+        "id": board.id,
+        "name": board.name,
+        "owner_id": board.owner_id,
+        "owner_name": full_name(owner) if owner else "?",
+        "is_owner": board.owner_id == member.id,
+        "position": board.position,
+        "pin_count": pin_count,
+        "shares": shares,
+        "created_at": board.created_at.isoformat() if board.created_at else None,
+        "updated_at": board.updated_at.isoformat() if board.updated_at else None,
+    }
+
+
+def _resolve_recipe(session: SessionDep, recipe: Recipe) -> dict:
+    ingredients = [line.strip() for line in (recipe.ingredients or "").splitlines() if line.strip()]
+    photos = session.exec(
+        select(RecipePhoto).where(RecipePhoto.recipe_id == recipe.id).order_by(RecipePhoto.id)
+    ).all()
+    return {
+        "id": recipe.id,
+        "title": recipe.title,
+        "ingredients": ingredients,
+        "steps": recipe.steps or "",
+        "photos": [
+            {
+                "id": p.id,
+                "url": f"/api/media/recipes/{p.filename}",
+                "caption": p.caption or "",
+            }
+            for p in photos
+        ],
+    }
+
+
+def _resolve_list(session: SessionDep, lst: TaskList) -> dict:
+    rows = session.exec(
+        select(ListItem)
+        .where(ListItem.list_id == lst.id)
+        .order_by(ListItem.done, ListItem.position, ListItem.id)
+    ).all()
+    active = [i for i in rows if i.deleted_at is None and i.archived_at is None]
+    pending = [i for i in active if not i.done]
+    # Se muestran los pendientes primero; como máximo unos pocos para la tarjeta.
+    shown = (pending + [i for i in active if i.done])[:8]
+    return {
+        "id": lst.id,
+        "name": lst.name,
+        "kind": lst.kind,
+        "private": bool(lst.private),
+        "total": len(active),
+        "pending": len(pending),
+        "items": [
+            {
+                "id": i.id,
+                "text": i.text,
+                "done": bool(i.done),
+                "status": i.status,
+            }
+            for i in shown
+        ],
+    }
+
+
+def _resolve_source(
+    session: SessionDep, pin: BoardPin, viewer: Member
+) -> tuple[bool, Optional[dict], str]:
+    if pin.kind == "note":
+        return True, None, ""
+    if pin.kind == "list":
+        lst = session.get(TaskList, pin.ref_id) if pin.ref_id else None
+        if lst is None or (lst.private and lst.created_by != viewer.id):
+            return False, None, "Lista no disponible"
+        return True, {"list": _resolve_list(session, lst)}, ""
+    if pin.kind == "recipe":
+        recipe = session.get(Recipe, pin.ref_id) if pin.ref_id else None
+        if recipe is None:
+            return False, None, "Receta no disponible"
+        return True, {"recipe": _resolve_recipe(session, recipe)}, ""
+    if pin.kind == "medical_pending":
+        item = session.get(MedicalPending, pin.ref_id) if pin.ref_id else None
+        if item is None:
+            return False, None, "Pendiente no disponible"
+        owner = session.get(Member, item.member_id)
+        return True, {
+            "pending": {
+                "id": item.id,
+                "member_id": item.member_id,
+                "member_name": full_name(owner) if owner else "?",
+                "member_color": owner.color if owner else "#64748b",
+                "kind": item.kind,
+                "kind_label": PENDING_KINDS.get(item.kind, "Tema médico"),
+                "title": item.title,
+                "doctor": item.doctor or "",
+                "place": item.place or "",
+                "notes": item.notes or "",
+                "done": bool(item.done),
+                "done_at": item.done_at.isoformat() if item.done_at else None,
+            }
+        }, ""
+    if pin.kind == "diet":
+        f = session.get(MedicalDietFile, pin.ref_id) if pin.ref_id else None
+        if f is None:
+            return False, None, "Dieta no disponible"
+        owner = session.get(Member, f.member_id)
+        return True, {
+            "diet": {
+                "id": f.id,
+                "member_id": f.member_id,
+                "member_name": full_name(owner) if owner else "?",
+                "title": f.title or "",
+                "original_name": f.original_name or "",
+                "mime": f.mime or "",
+                "size": f.size or 0,
+                "url": f"/api/medical/diet-files/{f.filename}",
+                "created_at": f.created_at.isoformat() if f.created_at else None,
+            }
+        }, ""
+    return False, None, "Elemento no disponible"
+
+
+def _serialize_pin(session: SessionDep, pin: BoardPin, viewer: Member) -> dict:
+    available, source, reason = _resolve_source(session, pin, viewer)
+    return {
+        "id": pin.id,
+        "board_id": pin.board_id,
+        "kind": pin.kind,
+        "ref_id": pin.ref_id,
+        "title": pin.title,
+        "body": pin.body,
+        "position": pin.position,
+        "created_by": pin.created_by,
+        "created_at": pin.created_at.isoformat() if pin.created_at else None,
+        "available": available,
+        "reason": reason,
+        "source": source,
+    }
+
+
+def _ensure_source_visible(
+    session: SessionDep, kind: str, ref_id: Optional[int], owner: Member
+) -> int:
+    if ref_id is None:
+        raise HTTPException(status_code=422, detail="Falta el elemento que quieres fijar")
+    if kind == "list":
+        lst = session.get(TaskList, ref_id)
+        if lst is None or (lst.private and lst.created_by != owner.id):
+            raise HTTPException(status_code=404, detail="Lista no encontrada")
+    elif kind == "recipe":
+        if session.get(Recipe, ref_id) is None:
+            raise HTTPException(status_code=404, detail="Receta no encontrada")
+    elif kind == "medical_pending":
+        if session.get(MedicalPending, ref_id) is None:
+            raise HTTPException(status_code=404, detail="Pendiente no encontrado")
+    elif kind == "diet":
+        if session.get(MedicalDietFile, ref_id) is None:
+            raise HTTPException(status_code=404, detail="Dieta no encontrada")
+    else:
+        raise HTTPException(status_code=422, detail="Tipo de elemento no válido")
+    return int(ref_id)
+
+
+@router.get("/boards")
+def list_boards(session: SessionDep, member: CurrentMember) -> list[dict]:
+    own = session.exec(
+        select(Board).where(Board.owner_id == member.id).order_by(Board.position, Board.id)
+    ).all()
+    shared_ids = session.exec(
+        select(BoardShare.board_id).where(BoardShare.member_id == member.id)
+    ).all()
+    shared: list[Board] = []
+    for bid in shared_ids:
+        b = session.get(Board, bid)
+        if b is not None and b.owner_id != member.id:
+            shared.append(b)
+    shared.sort(key=lambda b: (b.name.lower(), b.id or 0))
+    return [_serialize_board(session, b, member) for b in [*own, *shared]]
+
+
+@router.post("/boards")
+async def create_board(body: BoardInput, session: SessionDep, member: CurrentMember) -> dict:
+    name = _clean_name(body.name)
+    positions = [
+        b.position
+        for b in session.exec(select(Board).where(Board.owner_id == member.id)).all()
+    ]
+    board = Board(
+        owner_id=member.id,
+        name=name,
+        position=(max(positions) + 1) if positions else 0,
+    )
+    session.add(board)
+    session.commit()
+    session.refresh(board)
+    data = _serialize_board(session, board, member)
+    await _broadcast(board.id, [member.id], "board.created")
+    return data
+
+
+@router.patch("/boards/{board_id}")
+async def update_board(
+    board_id: int, body: BoardPatch, session: SessionDep, member: CurrentMember
+) -> dict:
+    board = _require_owner(session, board_id, member)
+    if body.name is not None:
+        board.name = _clean_name(body.name)
+    board.updated_at = utcnow()
+    session.add(board)
+    session.commit()
+    session.refresh(board)
+    data = _serialize_board(session, board, member)
+    await _broadcast(board.id, _viewer_ids(session, board), "board.updated")
+    return data
+
+
+@router.delete("/boards/{board_id}")
+async def delete_board(board_id: int, session: SessionDep, member: CurrentMember) -> dict:
+    board = _require_owner(session, board_id, member)
+    viewers = _viewer_ids(session, board)
+    for row in session.exec(select(BoardPin).where(BoardPin.board_id == board.id)).all():
+        session.delete(row)
+    for row in session.exec(select(BoardShare).where(BoardShare.board_id == board.id)).all():
+        session.delete(row)
+    session.delete(board)
+    session.commit()
+    await _broadcast(board_id, viewers, "board.deleted")
+    return {"ok": True, "id": board_id}
+
+
+@router.put("/boards/{board_id}/shares")
+async def set_board_shares(
+    board_id: int, body: SharesInput, session: SessionDep, member: CurrentMember
+) -> dict:
+    board = _require_owner(session, board_id, member)
+    before = _viewer_ids(session, board)
+    wanted: list[int] = []
+    for raw in body.member_ids:
+        mid = int(raw)
+        if mid == member.id or mid in wanted:
+            continue
+        if session.get(Member, mid) is None:
+            raise HTTPException(status_code=404, detail="Miembro no encontrado")
+        wanted.append(mid)
+    old_rows = session.exec(select(BoardShare).where(BoardShare.board_id == board.id)).all()
+    for row in old_rows:
+        session.delete(row)
+    for mid in wanted:
+        session.add(BoardShare(board_id=board.id, member_id=mid))
+    board.updated_at = utcnow()
+    session.add(board)
+    session.commit()
+    session.refresh(board)
+    data = _serialize_board(session, board, member)
+    await _broadcast(board.id, sorted(set(before) | set(wanted) | {member.id}), "board.updated")
+    return data
+
+
+@router.get("/boards/{board_id}")
+def get_board(board_id: int, session: SessionDep, member: CurrentMember) -> dict:
+    board = _require_view(session, board_id, member)
+    data = _serialize_board(session, board, member)
+    pins = session.exec(
+        select(BoardPin).where(BoardPin.board_id == board.id).order_by(BoardPin.position, BoardPin.id)
+    ).all()
+    data["pins"] = [_serialize_pin(session, p, member) for p in pins]
+    return data
+
+
+@router.post("/boards/{board_id}/pins")
+async def create_pin(
+    board_id: int, body: PinInput, session: SessionDep, member: CurrentMember
+) -> dict:
+    board = _require_owner(session, board_id, member)
+    kind = (body.kind or "").strip()
+    if kind not in PIN_KINDS:
+        raise HTTPException(status_code=422, detail="Tipo de elemento no válido")
+    title = ""
+    text = ""
+    ref_id: Optional[int] = None
+    if kind == "note":
+        title = (body.title or "").strip()
+        text = (body.body or "").strip()
+        if not title and not text:
+            raise HTTPException(status_code=422, detail="Escribe algo en la nota")
+        if len(title) > MAX_NOTE_TITLE:
+            raise HTTPException(status_code=422, detail="El título de la nota es demasiado largo")
+        if len(text) > MAX_NOTE_BODY:
+            raise HTTPException(status_code=422, detail="La nota es demasiado larga")
+    else:
+        ref_id = _ensure_source_visible(session, kind, body.ref_id, member)
+    positions = [
+        p.position
+        for p in session.exec(select(BoardPin).where(BoardPin.board_id == board.id)).all()
+    ]
+    pin = BoardPin(
+        board_id=board.id,
+        kind=kind,
+        ref_id=ref_id,
+        title=title,
+        body=text,
+        position=(max(positions) + 1) if positions else 0,
+        created_by=member.id,
+    )
+    session.add(pin)
+    board.updated_at = utcnow()
+    session.add(board)
+    session.commit()
+    session.refresh(pin)
+    data = _serialize_pin(session, pin, member)
+    await _broadcast(board.id, _viewer_ids(session, board), "pin.created")
+    return data
+
+
+def _pin_owner_board(session: SessionDep, pin_id: int, member: Member) -> tuple[BoardPin, Board]:
+    pin = session.get(BoardPin, pin_id)
+    if pin is None:
+        raise HTTPException(status_code=404, detail="Elemento no encontrado")
+    board = session.get(Board, pin.board_id)
+    if board is None:
+        raise HTTPException(status_code=404, detail="Tablero no encontrado")
+    if board.owner_id != member.id:
+        raise HTTPException(status_code=403, detail="Solo quien creó el tablero puede cambiarlo")
+    return pin, board
+
+
+@router.patch("/pins/{pin_id}")
+async def update_pin(
+    pin_id: int, body: PinPatch, session: SessionDep, member: CurrentMember
+) -> dict:
+    pin, board = _pin_owner_board(session, pin_id, member)
+    if body.position is not None:
+        pin.position = int(body.position)
+    if pin.kind == "note" and (body.title is not None or body.body is not None):
+        title = (body.title if body.title is not None else pin.title).strip()
+        text = (body.body if body.body is not None else pin.body).strip()
+        if not title and not text:
+            raise HTTPException(status_code=422, detail="Escribe algo en la nota")
+        if len(title) > MAX_NOTE_TITLE:
+            raise HTTPException(status_code=422, detail="El título de la nota es demasiado largo")
+        if len(text) > MAX_NOTE_BODY:
+            raise HTTPException(status_code=422, detail="La nota es demasiado larga")
+        pin.title = title
+        pin.body = text
+    pin.updated_at = utcnow()
+    board.updated_at = utcnow()
+    session.add(pin)
+    session.add(board)
+    session.commit()
+    session.refresh(pin)
+    data = _serialize_pin(session, pin, member)
+    await _broadcast(board.id, _viewer_ids(session, board), "pin.updated")
+    return data
+
+
+@router.delete("/pins/{pin_id}")
+async def delete_pin(pin_id: int, session: SessionDep, member: CurrentMember) -> dict:
+    pin, board = _pin_owner_board(session, pin_id, member)
+    board_id = board.id
+    session.delete(pin)
+    board.updated_at = utcnow()
+    session.add(board)
+    session.commit()
+    await _broadcast(board_id, _viewer_ids(session, board), "pin.deleted")
+    return {"ok": True, "id": pin_id}

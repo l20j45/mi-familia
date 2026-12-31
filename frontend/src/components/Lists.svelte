@@ -25,7 +25,7 @@
  import EventModal from './EventModal.svelte';
  import PrivacyToggle from './PrivacyToggle.svelte';
 
- let { lists, members, kind = null, goto = null } = $props();
+ let { lists, members, kind = null, focusListId = null, goto = null } = $props();
 
  let tab = $state(null); // categoría activa (kind)
  let activeListId = $state(null);
@@ -112,6 +112,24 @@
  // Menu shortcut: open directly on Compras / Tareas / categoría pasada.
  $effect(() => {
  if (kind) tab = kind;
+ });
+
+ // Llegada desde un pin del Tablero: abre esa lista concreta.
+ let appliedFocus = null;
+ $effect(() => {
+ if (!focusListId) {
+ appliedFocus = null;
+ return;
+ }
+ if (appliedFocus === focusListId) return;
+ const target = lists.find((l) => l.id === focusListId);
+ if (!target) return;
+ appliedFocus = focusListId;
+ tab = target.kind ?? 'todo';
+ activeListId = target.id;
+ showArchive = false;
+ archived = [];
+ cancelEdit();
  });
 
  // primera visita: muestra la primera categoría disponible

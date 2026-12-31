@@ -5,49 +5,55 @@
  Contact, Users, Monitor, Settings as SettingsIcon, ChevronsLeft, ChevronsRight, ChevronRight, Search as SearchIcon, LogOut, CalendarClock, Map, Menu, X, WifiOff,
  Minimize2, Maximize2,
  Car, Plug, CreditCard, ShieldCheck, PawPrint, BookOpen, ClipboardList, CircleHelp,
- ShoppingCart, ListTodo, Tag, Dices, NotebookPen, BriefcaseMedical, Salad, Award,
+ ShoppingCart, ListTodo, Tag, Dices, NotebookPen, BriefcaseMedical, Salad, Award, Pin,
  } from 'lucide-svelte';
  import { api, session, settings, loadSettings, updateSessionMember } from './lib/api.svelte.js';
+ import { viewPrefs, loadViewPrefs, resetViewPrefs, isViewHidden, applyViewUpdate } from './lib/viewPrefs.svelte.js';
  import { connectWS, disconnectWS, on, onReconnect } from './lib/realtime.js';
  import { pushLayer, setSectionUrl, hasLayers } from './lib/overlay.js';
  import { setViewBackHandler } from './lib/back.js';
  import { initOutbox, outbox, flushOutbox, onOutboxDropped } from './lib/outbox.svelte.js';
  import { prefetchOffline, resetOfflinePrefetch } from './lib/offline.svelte.js';
- import Calendar from './components/Calendar.svelte';
- import Lists from './components/Lists.svelte';
- import Members from './components/Members.svelte';
- import Meals from './components/Meals.svelte';
- import Games from './components/Games.svelte';
- import Chat from './components/Chat.svelte';
- import Gallery from './components/Gallery.svelte';
- import Budget from './components/Budget.svelte';
- import Documents from './components/Documents.svelte';
- import Contacts from './components/Contacts.svelte';
- import Pantry from './components/Pantry.svelte';
- import Debts from './components/Debts.svelte';
- import Maintenance from './components/Maintenance.svelte';
- import Salud from './components/Salud.svelte';
- import Seguimiento from './components/Seguimiento.svelte';
- import Botiquin from './components/Botiquin.svelte';
- import Casa from './components/Casa.svelte';
- import Settings from './components/Settings.svelte';
- import Ayudas from './components/Ayudas.svelte';
- import Schedule from './components/Schedule.svelte';
- import Mapa from './components/Mapa.svelte';
- import Dashboard from './components/Dashboard.svelte';
- import Kiosk from './components/Kiosk.svelte';
- import Points from './components/Points.svelte';
  import Search from './components/Search.svelte';
  import ImageZoom from './components/ImageZoom.svelte';
  import Login from './components/Login.svelte';
  import ServerSetup from './components/ServerSetup.svelte';
+ // Cada sección se descarga bajo demanda al abrirla (lazy import). El Service
+ // Worker y el precargador en segundo plano dejan su trozo listo para offline.
+ const VIEW_LOADERS = {
+  dashboard: () => import('./components/Dashboard.svelte'),
+  calendar: () => import('./components/Calendar.svelte'),
+  schedule: () => import('./components/Schedule.svelte'),
+  map: () => import('./components/Mapa.svelte'),
+  lists: () => import('./components/Lists.svelte'),
+  board: () => import('./components/Board.svelte'),
+  meals: () => import('./components/Meals.svelte'),
+  games: () => import('./components/Games.svelte'),
+  chat: () => import('./components/Chat.svelte'),
+  gallery: () => import('./components/Gallery.svelte'),
+  budget: () => import('./components/Budget.svelte'),
+  documents: () => import('./components/Documents.svelte'),
+  contacts: () => import('./components/Contacts.svelte'),
+  pantry: () => import('./components/Pantry.svelte'),
+  casa: () => import('./components/Casa.svelte'),
+  debts: () => import('./components/Debts.svelte'),
+  maintenance: () => import('./components/Maintenance.svelte'),
+  salud: () => import('./components/Salud.svelte'),
+  seguimiento: () => import('./components/Seguimiento.svelte'),
+  botiquin: () => import('./components/Botiquin.svelte'),
+  kiosk: () => import('./components/Kiosk.svelte'),
+  points: () => import('./components/Points.svelte'),
+  ayudas: () => import('./components/Ayudas.svelte'),
+  settings: () => import('./components/Settings.svelte'),
+  family: () => import('./components/Members.svelte'),
+ };
  import { isNativeApp, isDesktopApp, getServerBase } from './lib/server.js';
  import { syncNativePush, initNativeRouting } from './lib/native.js';
  import { presenceArea, sendPresence } from './lib/presence.js';
  import { locationSharing, bindLocationSharingVisibility } from './lib/locationSharing.svelte.js';
  import { untrack } from 'svelte';
 
- const HASH_VIEWS = new Set(['dashboard','calendar','schedule','map','lists','meals','games','chat','gallery','budget','debts','pantry','casa','maintenance','salud','seguimiento','botiquin','documents','contacts','family','kiosk','ayudas','points','settings']);
+ const HASH_VIEWS = new Set(['dashboard','calendar','schedule','map','lists','board','meals','games','chat','gallery','budget','debts','pantry','casa','maintenance','salud','seguimiento','botiquin','documents','contacts','family','kiosk','ayudas','points','settings']);
  function initialView() {
  const h = location.hash.replace('#', '');
  return HASH_VIEWS.has(h) ? h : 'dashboard';
@@ -72,11 +78,74 @@
  let searchOpen = $state(false);
  let casaCategory = $state(null); // {cat, n} when arriving from a Casa submenu
  let listKind = $state(null); // 'shopping' | 'todo' from the Lists submenu
+ let listTargetId = $state(null); // lista concreta a abrir desde el Tablero
  let saludTab = $state(null); // 'appointments' | 'records' from the Salud submenu
  let calendarEventId = $state(null); // evento que se abre al llegar desde el muro o Salud
  let mealSection = $state(null); // 'plan' | 'recetas' from the Comidas submenu
  let pointsTab = $state(null); // 'summary' | 'shop' | … from Inicio / Listas
  const desktopApp = isDesktopApp();
+ // Componente de la vista actual cargado con import() dinámico.
+ let ViewC = $state(null);
+ let viewLoading = $state(false);
+ let viewError = $state('');
+ let viewLoadToken = 0;
+ const loadedViews = {};
+ const loadingViews = new Set();
+
+ async function loadViewComponent(v, { force = false } = {}) {
+  const loader = VIEW_LOADERS[v];
+  if (!loader) return;
+  const token = ++viewLoadToken;
+  viewError = '';
+  if (loadedViews[v] && !force) {
+   ViewC = loadedViews[v];
+   viewLoading = false;
+   return;
+  }
+  viewLoading = true;
+  ViewC = null;
+  try {
+   const mod = await loader();
+   loadedViews[v] = mod.default;
+   if (token === viewLoadToken) {
+    ViewC = mod.default;
+    viewLoading = false;
+   }
+  } catch {
+   if (token === viewLoadToken) {
+    viewLoading = false;
+    viewError = 'No se pudo cargar esta sección. Comprueba la conexión e inténtalo de nuevo.';
+   }
+  }
+ }
+
+ // Precarga en segundo plano los trozos de las secciones visibles para que
+ // sigan disponibles sin conexión, sin bloquear el arranque de la app.
+ function warmViews() {
+  const keys = Object.keys(VIEW_LOADERS).filter((key) => {
+   if (loadedViews[key] || loadingViews.has(key)) return false;
+   return key === 'dashboard' || key === 'settings' || !isViewHidden(key);
+  });
+  for (const key of keys) {
+   loadingViews.add(key);
+   VIEW_LOADERS[key]()
+    .then((mod) => {
+     if (!loadedViews[key]) loadedViews[key] = mod.default;
+    })
+    .catch(() => {
+     /* se reintentará al abrir la sección */
+    })
+    .finally(() => loadingViews.delete(key));
+  }
+ }
+
+ function addMemberLocal(m) {
+  members = members.some((x) => x.id === m.id) ? members : [...members, m];
+ }
+
+ function removeMemberLocal(id) {
+  members = members.filter((m) => m.id !== id);
+ }
  // En la app de escritorio siempre mostramos la barra lateral (nunca drawer móvil);
  // en ventanas estrechas arranca plegada a iconos.
  // svelte-ignore state_referenced_locally
@@ -205,25 +274,32 @@ let errorToastTimer = null;
 
  // ---- Menu structure: groups instead of scroll ----
  const MENU_ICONS = {
- dashboard: LayoutDashboard, calendar: CalendarDays, schedule: CalendarClock, map: Map, lists: ListChecks,
+ dashboard: LayoutDashboard, calendar: CalendarDays, schedule: CalendarClock, map: Map, lists: ListChecks, board: Pin,
  meals: UtensilsCrossed, games: Dices, chat: MessageSquare, gallery: Images, budget: Wallet,
  debts: HandCoins, pantry: Package, casa: House, maintenance: Wrench,
  salud: Stethoscope, seguimiento: NotebookPen, botiquin: BriefcaseMedical, documents: FolderOpen, contacts: Contact, family: Users,
  points: Award, kiosk: Monitor, ayudas: CircleHelp, settings: SettingsIcon,
  };
  const MENU_LABELS = {
- dashboard: 'Inicio', calendar: 'Calendario', schedule: 'Horario', map: 'Mapa', lists: 'Listas', meals: 'Comidas', games: 'Juegos',
+ dashboard: 'Inicio', calendar: 'Calendario', schedule: 'Horario', map: 'Mapa', lists: 'Listas', board: 'Tablero', meals: 'Comidas', games: 'Juegos',
  chat: 'Chat', gallery: 'Fotos', budget: 'Gastos', debts: 'Deudas',
  pantry: 'Despensa', casa: 'Casa', maintenance: 'Mantenim.', salud: 'Salud', seguimiento: 'Seguimiento', botiquin: 'Botiquín', documents: 'Documentos',
  contacts: 'Contactos', family: 'Familia', points: 'Puntos', kiosk: 'Kiosco', ayudas: 'Ayudas', settings: 'Ajustes',
  };
  const MENU_GROUPS = [
- { label: 'Día a día', items: ['calendar', 'schedule', 'lists', 'meals', 'games', 'chat', 'gallery'] },
+ { label: 'Día a día', items: ['calendar', 'schedule', 'lists', 'board', 'meals', 'chat', 'gallery'] },
+ { label: 'Ocio', items: ['games'] },
  { label: 'Finanzas', items: ['budget', 'debts'] },
  { label: 'Hogar', items: ['pantry', 'casa', 'maintenance'] },
  { label: 'Salud', items: ['salud', 'seguimiento', 'botiquin'] },
  { label: 'Más', items: ['points', 'documents', 'contacts', 'family', 'map', 'kiosk', 'ayudas'] },
  ];
+ const visibleMenuGroups = $derived(
+ MENU_GROUPS.map((g) => ({ ...g, items: g.items.filter((k) => !isViewHidden(k)) })).filter((g) => g.items.length)
+ );
+ const bottomQuick = $derived(
+ ['dashboard', 'calendar', 'lists', 'chat'].filter((k) => k === 'dashboard' || !isViewHidden(k))
+ );
  const CASA_SUBS = [
  { cat: 'vehiculo', icon: Car, label: 'Vehículos' },
  { cat: 'electrodomestico', icon: Plug, label: 'Inventario' },
@@ -292,8 +368,8 @@ let errorToastTimer = null;
  const isNarrow = () => typeof window !== 'undefined' && !desktopApp && window.innerWidth <= 900;
  const GROUP_DEFAULTS = () =>
  isNarrow()
- ? { 'Día a día': false, Finanzas: false, Hogar: false, Salud: false, 'Más': false }
- : { 'Día a día': true, Finanzas: true, Hogar: true, Salud: true, 'Más': true };
+ ? { 'Día a día': false, Ocio: false, Finanzas: false, Hogar: false, Salud: false, 'Más': false }
+ : { 'Día a día': true, Ocio: true, Finanzas: true, Hogar: true, Salud: true, 'Más': true };
 
  const storedGroups = JSON.parse(localStorage.getItem('fw_groups_v2') ?? 'null') ?? {};
  const allGroupsClosed = Object.values(storedGroups).length > 0 && Object.values(storedGroups).every((v) => !v);
@@ -338,14 +414,14 @@ let errorToastTimer = null;
  for (const g of MENU_GROUPS) openGroups[g.label] = false;
  }
 
- const allGroupsOpen = $derived(MENU_GROUPS.every((g) => !!openGroups[g.label]));
+ const allGroupsOpen = $derived(visibleMenuGroups.every((g) => !!openGroups[g.label]));
 
  function toggleCompactNav() {
  const expand = !allGroupsOpen;
  navCompact = !expand;
  localStorage.setItem('fw_nav_compact', navCompact ? '1' : '0');
  const next = {};
- for (const g of MENU_GROUPS) next[g.label] = expand;
+ for (const g of visibleMenuGroups) next[g.label] = expand;
  openGroups = next;
  localStorage.setItem('fw_groups_v2', JSON.stringify(next));
  if (!expand) {
@@ -421,6 +497,7 @@ let errorToastTimer = null;
  loadEvents();
  loadMembers();
  loadLists();
+ loadViewPrefs();
  void prefetchOffline();
  if (!hasLayers()) refreshKey += 1;
  }
@@ -444,18 +521,41 @@ let errorToastTimer = null;
  loadMembers();
  loadEvents();
  loadLists();
+ loadViewPrefs();
  loadSettings();
  registerServiceWorker();
  initOutbox();
  setTimeout(() => void prefetchOffline(), 1200);
  bindLocationSharingVisibility();
  untrack(() => locationSharing.resume());
+ } else {
+ resetViewPrefs();
  }
  return () => {
  disconnectWS();
  resetOfflinePrefetch();
  locationSharing.pause();
  };
+ });
+
+ // Carga inicial de la vista activa cuando ya hay sesión.
+ $effect(() => {
+ if (!session.token || !session.member) return;
+ if (!ViewC && !viewLoading && !viewError) void loadViewComponent(view);
+ });
+
+ // Si el miembro oculta la sección en la que está, vuelve a Inicio.
+ $effect(() => {
+ if (!viewPrefs.loaded) return;
+ if (view !== 'dashboard' && view !== 'settings' && isViewHidden(view)) {
+  untrack(() => switchView('dashboard'));
+ }
+ });
+
+ // Ya cargadas las preferencias, se precargan en segundo plano las secciones visibles.
+ $effect(() => {
+ if (!session.token || !viewPrefs.loaded) return;
+ warmViews();
  });
 
  // Aviso tocado: abre su pantalla (si todavía no hay sesión, espera al login).
@@ -531,7 +631,10 @@ let errorToastTimer = null;
 
  // Aviso de red: se muestra una banda discreta mientras no haya conexión.
  $effect(() => {
- const up = () => (online = true);
+ const up = () => {
+ online = true;
+ if (viewError) void loadViewComponent(view, { force: true });
+ };
  const down = () => (online = false);
  window.addEventListener('online', up);
  window.addEventListener('offline', down);
@@ -640,6 +743,9 @@ let errorToastTimer = null;
  on('event.updated', loadEvents);
  on('event.deleted', loadEvents);
  on('members.updated', loadMembers);
+ on('views.updated', (e) => {
+ if (e.payload?.member_id === session.member?.id) applyViewUpdate(e.payload);
+ });
  on('settings.updated', (e) => {
  settings.family_name = e.payload.family_name;
  settings.currency = e.payload.currency;
@@ -761,10 +867,12 @@ let errorToastTimer = null;
  }
 
  function switchView(v, opts = null) {
+ if (v !== 'dashboard' && v !== 'settings' && isViewHidden(v)) v = 'dashboard';
  const oldView = view;
  if (!opts?.fromHistory) closeMenu({ keepEntry: true });
  view = v;
  syncViewHistory(oldView, v, opts);
+ if (v === 'lists') listTargetId = opts?.listId ?? null;
  if (v === 'casa') {
  casaCategory = opts?.cat
  ? { cat: opts.cat, n: (casaCategory?.n ?? 0) + 1 }
@@ -777,6 +885,7 @@ let errorToastTimer = null;
  if (v === 'points') pointsTab = opts?.tab ?? null;
  if (opts && subsFor(v) && !navCompact) ensureSubOpen(v);
  if (v === 'lists' && lists.length === 0) loadLists();
+ void loadViewComponent(v);
  // auto-open the group that contains the active section
  if (!navCompact) {
  for (const g of MENU_GROUPS) {
@@ -791,6 +900,61 @@ let errorToastTimer = null;
  requestAnimationFrame(() => scrollDashboardTop(smooth));
  }
  }
+
+ const viewProps = $derived.by(() => {
+  switch (view) {
+   case 'dashboard':
+    return { events, members, lists, goto: switchView };
+   case 'calendar':
+    return { events, members, focusEventId: calendarEventId, onsave: applyEvent, ondelete: removeEvent };
+   case 'schedule':
+    return { members };
+   case 'map':
+    return {};
+   case 'lists':
+    return { lists, members, kind: listKind, focusListId: listTargetId, goto: switchView };
+   case 'board':
+    return { members, goto: switchView };
+   case 'meals':
+    return { section: mealSection };
+   case 'games':
+    return { members };
+   case 'chat':
+    return { members };
+   case 'gallery':
+    return {};
+   case 'budget':
+    return { members };
+   case 'documents':
+    return {};
+   case 'contacts':
+    return { shared: sharedContact, onshared: () => (sharedContact = null) };
+   case 'pantry':
+    return {};
+   case 'casa':
+    return { members, category: casaCategory, goto: switchView };
+   case 'debts':
+    return { members };
+   case 'maintenance':
+    return {};
+   case 'salud':
+    return { members, initialTab: saludTab, goto: switchView };
+   case 'seguimiento':
+    return { members, goto: switchView };
+   case 'botiquin':
+    return {};
+   case 'kiosk':
+    return { onexit: () => switchView('dashboard') };
+   case 'points':
+    return { initialTab: pointsTab };
+   case 'ayudas':
+    return {};
+   case 'settings':
+    return { onadded: addMemberLocal, onremoved: removeMemberLocal };
+   default:
+    return { members, goto: switchView, onadded: addMemberLocal, onremoved: removeMemberLocal };
+  }
+ });
 </script>
 
 {#snippet navItem(key)}
@@ -855,11 +1019,11 @@ let errorToastTimer = null;
  </button>
 
  {#if railCollapsed && !isNarrow()}
- {#each MENU_GROUPS.flatMap((g) => g.items) as key (key)}
+ {#each visibleMenuGroups.flatMap((g) => g.items) as key (key)}
  {@render navItem(key)}
  {/each}
  {:else}
- {#each MENU_GROUPS as group (group.label)}
+ {#each visibleMenuGroups as group (group.label)}
  <button
  class="group-head"
  class:open={openGroups[group.label]}
@@ -948,62 +1112,15 @@ let errorToastTimer = null;
  <main>
  <div class="page" class:wide={view === 'dashboard'}>
  {#key refreshKey}
- {#if view === 'dashboard'}
- <Dashboard {events} {members} {lists} goto={switchView} />
- {:else if view === 'calendar'}
- <Calendar {events} {members} focusEventId={calendarEventId} onsave={applyEvent} ondelete={removeEvent} />
- {:else if view === 'schedule'}
- <Schedule {members} />
- {:else if view === 'map'}
- <Mapa />
- {:else if view === 'lists'}
- <Lists {lists} {members} kind={listKind} goto={switchView} />
- {:else if view === 'meals'}
- <Meals section={mealSection} />
- {:else if view === 'games'}
- <Games {members} />
- {:else if view === 'chat'}
- <Chat {members} />
- {:else if view === 'gallery'}
- <Gallery />
- {:else if view === 'budget'}
- <Budget {members} />
- {:else if view === 'documents'}
- <Documents />
- {:else if view === 'contacts'}
- <Contacts shared={sharedContact} onshared={() => (sharedContact = null)} />
- {:else if view === 'pantry'}
- <Pantry />
- {:else if view === 'casa'}
- <Casa {members} category={casaCategory} goto={switchView} />
- {:else if view === 'debts'}
- <Debts {members} />
- {:else if view === 'maintenance'}
- <Maintenance />
- {:else if view === 'salud'}
- <Salud {members} initialTab={saludTab} goto={switchView} />
- {:else if view === 'seguimiento'}
- <Seguimiento {members} goto={switchView} />
- {:else if view === 'botiquin'}
- <Botiquin />
- {:else if view === 'kiosk'}
- <Kiosk onexit={() => switchView('dashboard')} />
- {:else if view === 'points'}
- <Points initialTab={pointsTab} />
- {:else if view === 'ayudas'}
- <Ayudas />
- {:else if view === 'settings'}
- <Settings
- onadded={(m) => (members = members.some((x) => x.id === m.id) ? members: [...members, m])}
- onremoved={(id) => (members = members.filter((m) => m.id !== id))}
- />
- {:else}
- <Members
- {members}
- goto={switchView}
- onadded={(m) => (members = members.some((x) => x.id === m.id) ? members: [...members, m])}
- onremoved={(id) => (members = members.filter((m) => m.id !== id))}
- />
+ {#if viewLoading}
+ <p class="view-loading" role="status">Cargando…</p>
+ {:else if viewError}
+ <div class="view-loading" role="alert">
+ <p>{viewError}</p>
+ <button type="button" class="primary" onclick={() => loadViewComponent(view, { force: true })}>Reintentar</button>
+ </div>
+ {:else if ViewC}
+ <ViewC {...viewProps} />
  {/if}
  {/key}
  </div>
@@ -1041,6 +1158,7 @@ let errorToastTimer = null;
  >
  <LayoutDashboard size={20} strokeWidth={1.5} /><span>Inicio</span>
  </button>
+ {#if !isViewHidden('calendar')}
  <button
  class:active={view === 'calendar'}
  onclick={() => switchView('calendar')}
@@ -1048,6 +1166,8 @@ let errorToastTimer = null;
  >
  <CalendarDays size={20} strokeWidth={1.5} /><span>Calendario</span>
  </button>
+ {/if}
+ {#if !isViewHidden('lists')}
  <button
  class:active={view === 'lists'}
  onclick={() => switchView('lists')}
@@ -1055,6 +1175,8 @@ let errorToastTimer = null;
  >
  <ListChecks size={20} strokeWidth={1.5} /><span>Listas</span>
  </button>
+ {/if}
+ {#if !isViewHidden('chat')}
  <button
  class:active={view === 'chat'}
  onclick={() => switchView('chat')}
@@ -1062,8 +1184,9 @@ let errorToastTimer = null;
  >
  <MessageSquare size={20} strokeWidth={1.5} /><span>Chat</span>
  </button>
+ {/if}
  <button
- class:active={mobileMenu || !['dashboard', 'calendar', 'lists', 'chat'].includes(view)}
+ class:active={mobileMenu || !bottomQuick.includes(view)}
  onclick={() => (mobileMenu ? closeMenu() : openMenu())}
  aria-expanded={mobileMenu}
  >
@@ -1080,6 +1203,15 @@ let errorToastTimer = null;
 {/if}
 
 <style>
+.view-loading {
+ display: flex;
+ flex-direction: column;
+ align-items: center;
+ gap: 0.7rem;
+ padding: 2rem 1rem;
+ color: var(--muted);
+ text-align: center;
+}
 .layout {
  min-height: 100dvh;
  }

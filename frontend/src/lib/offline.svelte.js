@@ -60,6 +60,8 @@ function corePaths() {
   const isAdmin = !!session.member?.is_admin;
   return [
     '/api/lists',
+    '/api/board/boards',
+    '/api/prefs/views',
     '/api/settings',
     `/api/activity?limit=${feedRequest}&offset=0`,
     '/api/activity?limit=200&offset=0',
