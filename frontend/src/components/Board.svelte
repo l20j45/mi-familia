@@ -2,7 +2,8 @@
   import {
     Pin, Plus, X, Trash2, Pencil, Users, StickyNote, ListChecks, BookOpen,
     Stethoscope, FileText, ExternalLink, Loader2, Check, ClipboardList,
-    CalendarDays, FlaskConical, FolderOpen, Download,
+    CalendarDays, FlaskConical, FolderOpen, Download, Pill, Contact,
+    BriefcaseMedical, CalendarClock, Cake, Link, Images, ListTodo,
   } from 'lucide-svelte';
   import { api, session, mediaUrl } from '../lib/api.svelte.js';
   import { on } from '../lib/realtime.js';
@@ -16,10 +17,18 @@
     { key: 'note', label: 'Nota', icon: StickyNote },
     { key: 'list', label: 'Lista', icon: ListChecks },
     { key: 'recipe', label: 'Receta de cocina', icon: BookOpen },
+    { key: 'event', label: 'Evento', icon: CalendarClock },
+    { key: 'birthday', label: 'Cumpleaños', icon: Cake },
+    { key: 'link', label: 'Enlace', icon: Link },
+    { key: 'photo', label: 'Foto', icon: Images },
+    { key: 'task', label: 'Tarea con fecha', icon: ListTodo },
     { key: 'document', label: 'Documento', icon: FolderOpen },
     { key: 'followup', label: 'Seguimiento médico', icon: ClipboardList },
     { key: 'appointment', label: 'Cita médica', icon: CalendarDays },
     { key: 'medical_study', label: 'Estudio médico', icon: FlaskConical },
+    { key: 'medication', label: 'Medicación', icon: Pill },
+    { key: 'contact', label: 'Contacto', icon: Contact },
+    { key: 'first_aid', label: 'Botiquín', icon: BriefcaseMedical },
     { key: 'medical_pending', label: 'Pendiente médico', icon: Stethoscope },
     { key: 'diet', label: 'Dieta', icon: FileText },
   ];
@@ -62,9 +71,19 @@
     appointment: [],
     medical_study: [],
     document: [],
+    medication: [],
+    contact: [],
+    first_aid: [],
+    event: [],
+    birthday: [],
+    photo: [],
+    task: [],
   });
   let recipeOpen = $state(null);
   let downloading = $state('');
+  const linkForm = $derived(
+    pinKind === 'link' || (pinModal?.mode === 'edit' && pinModal.pin.kind === 'link')
+  );
 
   let detailSeq = 0;
   let syncTimer = null;
@@ -123,6 +142,48 @@
         label: `${d.name}${d.created_at ? ` · ${fmtShortDate(d.created_at)}` : ''}`,
       }));
     }
+    if (pinKind === 'medication') {
+      return (pickItems.medication ?? []).map((e) => ({
+        value: String(e.id),
+        label: `${e.title} · ${e.dose || 'sin dosis'}${e.frequency ? ` · ${e.frequency}` : ''} · ${e.member_name}`,
+      }));
+    }
+    if (pinKind === 'contact') {
+      return (pickItems.contact ?? []).map((c) => ({
+        value: String(c.id),
+        label: `${c.name}${c.relation ? ` · ${c.relation}` : ''}${c.phone ? ` · ${c.phone}` : ''}`,
+      }));
+    }
+    if (pinKind === 'first_aid') {
+      return (pickItems.first_aid ?? []).map((i) => ({
+        value: String(i.id),
+        label: `${i.name}${i.expires_at ? ` · caduca ${fmtShortDate(i.expires_at)}` : ' · sin caducidad'}`,
+      }));
+    }
+    if (pinKind === 'event') {
+      return (pickItems.event ?? []).map((e) => ({
+        value: String(e.id),
+        label: `${e.title} · ${fmtDateTime(e.start)}${e.member_name ? ` · ${e.member_name}` : ''}${e.recurrence ? ' · se repite' : ''}`,
+      }));
+    }
+    if (pinKind === 'birthday') {
+      return (pickItems.birthday ?? []).map((m) => ({
+        value: String(m.id),
+        label: `${m.name} · ${fmtBirthday(m.birthday)}`,
+      }));
+    }
+    if (pinKind === 'photo') {
+      return (pickItems.photo ?? []).map((p) => ({
+        value: String(p.uid),
+        label: `${p.caption || p.source_label || 'Foto'} · ${p.source_label || 'Galería'}${p.member_name ? ` · ${p.member_name}` : ''}`,
+      }));
+    }
+    if (pinKind === 'task') {
+      return (pickItems.task ?? []).map((t) => ({
+        value: String(t.id),
+        label: `${t.text} · ${t.list_name} · ${fmtShortDate(t.due_date)}`,
+      }));
+    }
     return [];
   });
 
@@ -135,6 +196,13 @@
     if (pinKind === 'appointment') return 'Cita médica';
     if (pinKind === 'medical_study') return 'Estudio médico';
     if (pinKind === 'document') return 'Documento';
+    if (pinKind === 'medication') return 'Medicación activa';
+    if (pinKind === 'contact') return 'Contacto';
+    if (pinKind === 'first_aid') return 'Elemento del botiquín';
+    if (pinKind === 'event') return 'Evento';
+    if (pinKind === 'birthday') return 'Cumpleaños';
+    if (pinKind === 'photo') return 'Foto de la galería';
+    if (pinKind === 'task') return 'Tarea con fecha límite';
     return 'Elemento';
   });
 
@@ -148,6 +216,13 @@
     if (pinKind === 'appointment') return 'No hay citas médicas todavía.';
     if (pinKind === 'medical_study') return 'No hay estudios médicos todavía.';
     if (pinKind === 'document') return 'No hay documentos en Papra todavía.';
+    if (pinKind === 'medication') return 'No hay medicación activa en el expediente.';
+    if (pinKind === 'contact') return 'No hay contactos todavía.';
+    if (pinKind === 'first_aid') return 'El botiquín está vacío.';
+    if (pinKind === 'event') return 'No hay eventos en el calendario.';
+    if (pinKind === 'birthday') return 'Ningún miembro tiene fecha de cumpleaños.';
+    if (pinKind === 'photo') return 'No hay fotos en la galería todavía.';
+    if (pinKind === 'task') return 'No hay tareas pendientes con fecha límite.';
     return '';
   });
 
@@ -163,6 +238,63 @@
     const day = fmtShortDate(iso);
     const time = String(iso).slice(11, 16);
     return time ? `${day} · ${time}` : day;
+  }
+
+  function fmtBirthday(iso) {
+    if (!iso) return '';
+    const [y, m, d] = String(iso).slice(0, 10).split('-');
+    return y && m && d ? `${d}/${m}/${y}` : String(iso);
+  }
+
+  function daysUntil(iso) {
+    if (!iso) return null;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const target = new Date(`${String(iso).slice(0, 10)}T00:00:00`);
+    if (Number.isNaN(target.getTime())) return null;
+    return Math.round((target.getTime() - today.getTime()) / 86400000);
+  }
+
+  function expiryInfo(iso) {
+    const days = daysUntil(iso);
+    if (days === null) return { text: 'Sin caducidad', cls: '' };
+    if (days < 0) {
+      const d = Math.abs(days);
+      return { text: `Caducado hace ${d} ${d === 1 ? 'día' : 'días'}`, cls: 'cancelled' };
+    }
+    if (days === 0) return { text: 'Caduca hoy', cls: 'rescheduled' };
+    if (days <= 30) return { text: `Caduca en ${days} ${days === 1 ? 'día' : 'días'}`, cls: 'rescheduled' };
+    return { text: `Caduca el ${fmtShortDate(iso)}`, cls: 'done' };
+  }
+
+  function dueInfo(iso) {
+    const days = daysUntil(iso);
+    if (days === null) return { text: 'Sin fecha', cls: '' };
+    if (days < 0) {
+      const d = Math.abs(days);
+      return { text: `Vencida hace ${d} ${d === 1 ? 'día' : 'días'}`, cls: 'cancelled' };
+    }
+    if (days === 0) return { text: 'Vence hoy', cls: 'rescheduled' };
+    if (days <= 7) return { text: `Vence en ${days} ${days === 1 ? 'día' : 'días'}`, cls: 'rescheduled' };
+    return { text: `Vence el ${fmtShortDate(iso)}`, cls: 'done' };
+  }
+
+  function recurrenceText(value) {
+    const map = {
+      daily: 'Diario',
+      weekly: 'Semanal',
+      biweekly: 'Cada 2 semanas',
+      monthly: 'Mensual',
+      yearly: 'Anual',
+    };
+    return map[value] || '';
+  }
+
+  function normalizeUrl(raw) {
+    let url = (raw ?? '').trim();
+    if (!url) return '';
+    if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+    return url;
   }
 
   function kindMeta(kind) {
@@ -181,6 +313,14 @@
     if (pin.kind === 'appointment') return pin.source?.appointment?.title || 'Cita médica';
     if (pin.kind === 'medical_study') return pin.source?.study?.title || 'Estudio médico';
     if (pin.kind === 'document') return pin.source?.document?.name || pin.title || 'Documento';
+    if (pin.kind === 'medication') return pin.source?.medication?.title || 'Medicación';
+    if (pin.kind === 'contact') return pin.source?.contact?.name || 'Contacto';
+    if (pin.kind === 'first_aid') return pin.source?.first_aid?.name || 'Botiquín';
+    if (pin.kind === 'event') return pin.source?.event?.title || 'Evento';
+    if (pin.kind === 'birthday') return pin.source?.birthday?.name || 'Cumpleaños';
+    if (pin.kind === 'link') return pin.title || pin.body || 'Enlace';
+    if (pin.kind === 'photo') return pin.source?.photo?.caption || 'Foto';
+    if (pin.kind === 'task') return pin.source?.task?.text || 'Tarea';
     return 'Elemento';
   }
 
@@ -261,7 +401,12 @@
         t.startsWith('medical.') ||
         t.startsWith('followup.') ||
         t.startsWith('appointment.') ||
-        t.startsWith('document.')
+        t.startsWith('document.') ||
+        t.startsWith('firstaid.') ||
+        t.startsWith('event.') ||
+        t.startsWith('contact.') ||
+        t.startsWith('photo.') ||
+        t.startsWith('members.')
       ) {
         scheduleSourceReload();
       }
@@ -477,7 +622,7 @@
     selectedRef = '';
     pickError = '';
     modalError = '';
-    if (kind === 'note') return;
+    if (kind === 'note' || kind === 'link') return;
     pickLoading = true;
     try {
       if (kind === 'list') {
@@ -508,6 +653,60 @@
       } else if (kind === 'document') {
         const data = await api.get('/api/papra/documents', { silent: true });
         pickItems.document = Array.isArray(data) ? data : [];
+      } else if (kind === 'medication') {
+        const lists = await Promise.all(
+          (members ?? []).map((m) =>
+            api.get(`/api/medical/records?member_id=${m.id}`).catch(() => [])
+          )
+        );
+        pickItems.medication = lists
+          .flat()
+          .filter((e) => e.kind === 'medicacion' && e.active !== false);
+      } else if (kind === 'contact') {
+        const data = await api.get('/api/contacts');
+        pickItems.contact = Array.isArray(data) ? data : [];
+      } else if (kind === 'first_aid') {
+        const data = await api.get('/api/medical/firstaid');
+        pickItems.first_aid = [...(Array.isArray(data) ? data : [])].sort((a, b) =>
+          String(a.expires_at || '9999').localeCompare(String(b.expires_at || '9999'))
+        );
+      } else if (kind === 'event') {
+        const start = new Date();
+        start.setDate(start.getDate() - 30);
+        const end = new Date();
+        end.setDate(end.getDate() + 365);
+        const iso = (d) => {
+          const pad = (n) => String(n).padStart(2, '0');
+          return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        };
+        const data = await api.get(`/api/events?start=${iso(start)}&end=${iso(end)}`);
+        const byId = new Map();
+        for (const ev of Array.isArray(data) ? data : []) {
+          const key = ev.base_id ?? ev.id;
+          if (!byId.has(key)) byId.set(key, { ...ev, id: key });
+        }
+        pickItems.event = [...byId.values()];
+      } else if (kind === 'birthday') {
+        pickItems.birthday = (members ?? []).filter((m) => m.birthday);
+      } else if (kind === 'photo') {
+        const data = await api.get('/api/gallery?limit=200');
+        pickItems.photo = Array.isArray(data) ? data : [];
+      } else if (kind === 'task') {
+        const data = await api.get('/api/lists');
+        const rows = [];
+        for (const l of Array.isArray(data) ? data : []) {
+          for (const item of l.items ?? []) {
+            if (item.due_date && !item.done) {
+              rows.push({ ...item, list_name: l.name, list_kind: l.kind });
+            }
+          }
+        }
+        rows.sort(
+          (a, b) =>
+            String(a.due_date).localeCompare(String(b.due_date)) ||
+            String(a.text).localeCompare(String(b.text), 'es')
+        );
+        pickItems.task = rows;
       }
     } catch (err) {
       pickError = err.message;
@@ -568,11 +767,50 @@
         },
       };
     }
+    if (kind === 'medication') return { medication: raw };
+    if (kind === 'contact') {
+      return {
+        contact: {
+          id: raw.id,
+          name: raw.name,
+          relation: raw.relation ?? '',
+          phone: raw.phone ?? '',
+          email: raw.email ?? '',
+          address: raw.address ?? '',
+          notes: raw.notes ?? '',
+        },
+      };
+    }
+    if (kind === 'first_aid') return { first_aid: raw };
+    if (kind === 'event') return { event: raw };
+    if (kind === 'birthday') return { birthday: raw };
+    if (kind === 'link') return { link: { title: raw.title ?? '', url: raw.url ?? '' } };
+    if (kind === 'photo') return { photo: raw };
+    if (kind === 'task') {
+      return {
+        task: {
+          id: raw.id,
+          list_id: raw.list_id,
+          list_name: raw.list_name ?? '',
+          list_kind: raw.list_kind ?? '',
+          text: raw.text,
+          done: !!raw.done,
+          status: raw.status ?? 'todo',
+          due_date: raw.due_date ?? null,
+          member_id: raw.member_id ?? null,
+          member_name: raw.member_name ?? '',
+          member_color: raw.member_color ?? '',
+        },
+      };
+    }
     return null;
   }
 
   function findPicked(kind, ref) {
     const list = pickItems[kind] ?? [];
+    if (kind === 'photo') {
+      return list.find((x) => x.uid === ref || String(x.id) === String(ref)) ?? null;
+    }
     return list.find((x) => String(x.id) === String(ref)) ?? null;
   }
 
@@ -583,8 +821,14 @@
     if (pinModal?.mode === 'edit') {
       const pin = pinModal.pin;
       const title = noteTitle.trim();
-      const body = noteBody.trim();
-      if (!title && !body) {
+      let body = noteBody.trim();
+      if (pin.kind === 'link') {
+        body = normalizeUrl(body);
+        if (!body) {
+          modalError = 'Escribe el enlace.';
+          return;
+        }
+      } else if (!title && !body) {
         modalError = 'Escribe algo en la nota.';
         return;
       }
@@ -606,10 +850,15 @@
       return;
     }
 
-    if (pinKind === 'note') {
+    if (pinKind === 'note' || pinKind === 'link') {
       const title = noteTitle.trim();
-      const body = noteBody.trim();
-      if (!title && !body) {
+      const isLink = pinKind === 'link';
+      const body = isLink ? normalizeUrl(noteBody) : noteBody.trim();
+      if (isLink && !body) {
+        modalError = 'Escribe el enlace.';
+        return;
+      }
+      if (!isLink && !title && !body) {
         modalError = 'Escribe algo en la nota.';
         return;
       }
@@ -617,21 +866,21 @@
       const tmp = {
         id: tmpId,
         board_id: board.id,
-        kind: 'note',
+        kind: pinKind,
         ref_id: null,
         title,
         body,
         position: (board.pins?.length ?? 0) + 1,
         available: true,
         reason: '',
-        source: null,
+        source: isLink ? optimisticSource('link', { title, url: body }) : null,
       };
       board.pins = [...(board.pins ?? []), tmp];
       pinModal = null;
       pinBusy = true;
       try {
         const saved = await api.post(`/api/board/boards/${board.id}/pins`, {
-          kind: 'note',
+          kind: pinKind,
           title,
           body,
         });
@@ -652,23 +901,28 @@
       modalError = `Elige un elemento para fijar.`;
       return;
     }
-    const isDocument = pinKind === 'document';
+    const isKeyed = pinKind === 'document' || pinKind === 'photo';
     const raw = findPicked(pinKind, selectedRef);
     if (!raw) {
       modalError = 'El elemento seleccionado ya no está disponible.';
       return;
     }
     const kind = pinKind;
-    const refId = isDocument ? null : Number(selectedRef);
-    const docTitle = isDocument ? raw.name || 'Documento' : '';
+    const refId = isKeyed ? null : Number(selectedRef);
+    const refKey = isKeyed ? String(kind === 'photo' ? raw.uid ?? raw.id : raw.id) : '';
+    const pinTitle = isKeyed
+      ? kind === 'photo'
+        ? raw.caption || 'Foto'
+        : raw.name || 'Documento'
+      : '';
     const tmpId = tempId('pin');
     const tmp = {
       id: tmpId,
       board_id: board.id,
       kind,
       ref_id: refId,
-      ref_key: isDocument ? String(raw.id) : '',
-      title: docTitle,
+      ref_key: refKey,
+      title: pinTitle,
       body: '',
       position: (board.pins?.length ?? 0) + 1,
       available: true,
@@ -679,8 +933,8 @@
     pinModal = null;
     pinBusy = true;
     try {
-      const payload = isDocument
-        ? { kind, ref_key: String(raw.id), title: docTitle }
+      const payload = isKeyed
+        ? { kind, ref_key: refKey, title: pinTitle }
         : { kind, ref_id: refId };
       const saved = await api.post(`/api/board/boards/${board.id}/pins`, payload);
       if (!saved?.queued) {
@@ -750,6 +1004,25 @@
     }
   }
 
+  async function toggleTask(pin, checked) {
+    if (!board?.is_owner || isTemp(pin.id)) return;
+    const t = pin.source?.task;
+    if (!t) return;
+    const before = t.done;
+    t.done = checked;
+    try {
+      await api.patch(`/api/lists/items/${t.id}`, { done: checked });
+    } catch (err) {
+      t.done = before;
+      error = err.message;
+    }
+  }
+
+  function openView(view) {
+    if (goto) goto(view);
+    else location.hash = `#${view}`;
+  }
+
   function openList(list) {
     if (!list) return;
     if (goto) goto('lists', { listId: list.id, kind: list.kind });
@@ -790,7 +1063,7 @@
   <header class="page-head">
     <div>
       <h2>Tablero</h2>
-      <p class="muted">Tu sala de pendientes: notas, listas, recetas de cocina, salud, documentos y dietas a mano.</p>
+      <p class="muted">Tu sala de pendientes: notas, listas, recetas, eventos, cumpleaños, enlaces, fotos, tareas, salud, documentos y dietas.</p>
     </div>
   </header>
 
@@ -804,10 +1077,10 @@
       <span class="empty-icon"><Pin size={22} strokeWidth={1.5} /></span>
       <h3>Crea tu primer tablero</h3>
       <p class="muted">
-        Ten a mano lo que más uses: una nota rápida, una lista pendiente, una receta
-        de cocina, una receta o un control médico, una cita, un estudio, un documento
-        o una dieta. Puedes crear varios tableros y compartirlos con quien quieras
-        de la familia.
+        Ten a mano lo que más uses: una nota rápida, una lista pendiente, una receta,
+        un evento, un cumpleaños, un enlace, una foto, una tarea con fecha, un
+        documento, salud o una dieta. Puedes crear varios tableros y compartirlos
+        con quien quieras de la familia.
       </p>
       <button type="button" class="primary" onclick={openNewBoard}><Plus size={15} strokeWidth={1.5} /> Crear tablero</button>
     </section>
@@ -880,8 +1153,14 @@
                 {#if isTemp(pin.id)}
                   <span class="queued-tag">En cola</span>
                 {:else if board.is_owner}
-                  {#if pin.kind === 'note'}
-                    <button type="button" class="icon-btn" onclick={() => openEditNote(pin)} aria-label="Editar nota" title="Editar nota">
+                  {#if pin.kind === 'note' || pin.kind === 'link'}
+                    <button
+                      type="button"
+                      class="icon-btn"
+                      onclick={() => openEditNote(pin)}
+                      aria-label={pin.kind === 'link' ? 'Editar enlace' : 'Editar nota'}
+                      title={pin.kind === 'link' ? 'Editar enlace' : 'Editar nota'}
+                    >
                       <Pencil size={14} strokeWidth={1.5} />
                     </button>
                   {/if}
@@ -1039,6 +1318,161 @@
                     Ver en Documentos <ExternalLink size={13} strokeWidth={1.5} />
                   </button>
                 </div>
+              {:else if pin.kind === 'event' && pin.source?.event}
+                {@const ev = pin.source.event}
+                <div class="source-badges">
+                  <span class="kind-pill">Evento</span>
+                  {#if ev.recurrence}<span class="status-badge rescheduled">{recurrenceText(ev.recurrence)}</span>{/if}
+                  {#if ev.all_day}<span class="status-badge">Todo el día</span>{/if}
+                </div>
+                <h4 class="pin-title">{ev.title}</h4>
+                <p class="muted small">
+                  {fmtDateTime(ev.start)}{ev.member_name ? ` · ${ev.member_name}` : ''}
+                </p>
+                {#if ev.notes}<p class="pin-body">{ev.notes}</p>{/if}
+                <div class="pin-actions">
+                  <button type="button" class="link-btn" onclick={() => openCalendar(ev.base_id ?? ev.id)}>
+                    Abrir en calendario <CalendarDays size={13} strokeWidth={1.5} />
+                  </button>
+                </div>
+              {:else if pin.kind === 'birthday' && pin.source?.birthday}
+                {@const b = pin.source.birthday}
+                <div class="source-badges">
+                  <span class="kind-pill">Cumpleaños</span>
+                  {#if b.days_left != null}
+                    <span class="status-badge {b.days_left <= 7 ? 'rescheduled' : ''}">
+                      {b.days_left === 0 ? 'Hoy' : b.days_left === 1 ? 'Mañana' : `En ${b.days_left} días`}
+                    </span>
+                  {/if}
+                </div>
+                <h4 class="pin-title">{b.name}</h4>
+                <p class="muted small">
+                  Cumple el {fmtShortDate(b.birthday)}{b.turning != null ? ` · cumple ${b.turning}` : ''}
+                </p>
+                <div class="pin-actions">
+                  <button type="button" class="link-btn" onclick={() => openView('family')}>
+                    Ver en Familia <ExternalLink size={13} strokeWidth={1.5} />
+                  </button>
+                </div>
+              {:else if pin.kind === 'link'}
+                {@const url = pin.source?.link?.url || pin.body}
+                {@const title = pin.title || pin.source?.link?.title || url}
+                <div class="source-badges"><span class="kind-pill">Enlace</span></div>
+                <h4 class="pin-title">{title}</h4>
+                <p class="muted small link-url">{url}</p>
+                <div class="pin-actions">
+                  <a class="link-btn" href={url} target="_blank" rel="noopener noreferrer">
+                    Abrir enlace <ExternalLink size={13} strokeWidth={1.5} />
+                  </a>
+                </div>
+              {:else if pin.kind === 'photo' && pin.source?.photo}
+                {@const ph = pin.source.photo}
+                {#if ph.is_video}
+                  <div class="diet-row">
+                    <FileText size={18} strokeWidth={1.5} />
+                    <div>
+                      <h4 class="pin-title">{ph.caption || 'Vídeo'}</h4>
+                      <p class="muted small">{ph.source_label} · {ph.member_name}</p>
+                    </div>
+                  </div>
+                {:else}
+                  <img class="pin-photo" src={mediaUrl(ph.thumb || ph.url)} alt={ph.caption || 'Foto de la galería'} loading="lazy" />
+                  {#if ph.caption}<h4 class="pin-title">{ph.caption}</h4>{/if}
+                  <p class="muted small">{ph.source_label} · {ph.member_name}</p>
+                {/if}
+                <div class="pin-actions">
+                  <button type="button" class="link-btn" onclick={() => openView('gallery')}>
+                    Abrir en Galería <ExternalLink size={13} strokeWidth={1.5} />
+                  </button>
+                </div>
+              {:else if pin.kind === 'task' && pin.source?.task}
+                {@const t = pin.source.task}
+                {@const due = dueInfo(t.due_date)}
+                <div class="source-badges">
+                  <span class="kind-pill">{t.list_name}</span>
+                  <span class="status-badge {t.done ? 'done' : due.cls}">{t.done ? 'Hecha' : due.text}</span>
+                </div>
+                <label class="check-row">
+                  <input
+                    type="checkbox"
+                    checked={t.done}
+                    disabled={!board.is_owner}
+                    onchange={(e) => toggleTask(pin, e.currentTarget.checked)}
+                  />
+                  <span class:done={t.done}><strong>{t.text}</strong></span>
+                </label>
+                {#if t.member_name}<p class="muted small">{t.member_name}</p>{/if}
+                <div class="pin-actions">
+                  <button
+                    type="button"
+                    class="link-btn"
+                    onclick={() => openList({ id: t.list_id, kind: t.list_kind, name: t.list_name })}
+                  >
+                    Abrir en Listas <ExternalLink size={13} strokeWidth={1.5} />
+                  </button>
+                </div>
+              {:else if pin.kind === 'medication' && pin.source?.medication}
+                {@const med = pin.source.medication}
+                <div class="source-badges">
+                  <span class="kind-pill">Medicación</span>
+                  <span class="status-badge {med.active === false ? 'cancelled' : 'done'}">
+                    {med.active === false ? 'Finalizada' : 'Activa'}
+                  </span>
+                </div>
+                <h4 class="pin-title">{med.title}</h4>
+                {#if med.dose || med.frequency}
+                  <p class="pin-body">{med.dose || 'Sin dosis'}{med.frequency ? ` · ${med.frequency}` : ''}</p>
+                {/if}
+                <p class="muted small">
+                  {med.member_name}{med.end_date ? ` · hasta ${fmtShortDate(med.end_date)}` : ''}
+                </p>
+                {#if med.detail}<p class="muted small">{med.detail}</p>{/if}
+                <div class="pin-actions">
+                  <button type="button" class="link-btn" onclick={() => openHealth('records')}>
+                    Abrir en Salud <ExternalLink size={13} strokeWidth={1.5} />
+                  </button>
+                </div>
+              {:else if pin.kind === 'contact' && pin.source?.contact}
+                {@const c = pin.source.contact}
+                <div class="source-badges">
+                  <span class="kind-pill">{c.relation || 'Contacto'}</span>
+                </div>
+                <h4 class="pin-title">{c.name}</h4>
+                {#if c.phone}<p class="pin-body contact-line">{c.phone}</p>{/if}
+                {#if c.email}<p class="muted small">{c.email}</p>{/if}
+                {#if c.address}<p class="muted small">{c.address}</p>{/if}
+                {#if c.notes}<p class="muted small">{c.notes}</p>{/if}
+                <div class="pin-actions">
+                  {#if c.phone}
+                    <a class="link-btn" href={`tel:${c.phone.replace(/\s+/g, '')}`}>
+                      Llamar <Contact size={13} strokeWidth={1.5} />
+                    </a>
+                  {/if}
+                  <button type="button" class="link-btn" onclick={() => openView('contacts')}>
+                    Ver en Contactos <ExternalLink size={13} strokeWidth={1.5} />
+                  </button>
+                </div>
+              {:else if pin.kind === 'first_aid' && pin.source?.first_aid}
+                {@const item = pin.source.first_aid}
+                {@const exp = expiryInfo(item.expires_at)}
+                {#if item.image_url}
+                  <img class="pin-photo" src={mediaUrl(item.image_url)} alt="" loading="lazy" />
+                {/if}
+                <div class="source-badges">
+                  <span class="kind-pill">{item.category_label}</span>
+                  <span class="status-badge {exp.cls}">{exp.text}</span>
+                </div>
+                <h4 class="pin-title">{item.name}</h4>
+                <p class="muted small">
+                  {item.quantity ? `${item.quantity} · ` : ''}{item.expires_at ? `Caduca ${fmtShortDate(item.expires_at)}` : 'Sin caducidad'}{item.location ? ` · ${item.location}` : ''}
+                </p>
+                {#if item.uses}<p class="pin-body">{item.uses}</p>{/if}
+                {#if item.notes}<p class="muted small">{item.notes}</p>{/if}
+                <div class="pin-actions">
+                  <button type="button" class="link-btn" onclick={() => openView('botiquin')}>
+                    Abrir en Botiquín <ExternalLink size={13} strokeWidth={1.5} />
+                  </button>
+                </div>
               {:else if pin.kind === 'diet' && pin.source?.diet}
                 {@const diet = pin.source.diet}
                 <div class="diet-row">
@@ -1061,7 +1495,7 @@
         <section class="card empty-board">
           <p class="muted">
             {board.is_owner
-              ? 'Este tablero está vacío. Añade una nota, una lista, una receta, un seguimiento médico, una cita, un estudio, un documento o una dieta.'
+              ? 'Este tablero está vacío. Añade una nota, una lista, una receta, un evento, un cumpleaños, un enlace, una foto, una tarea con fecha, un documento, salud o una dieta.'
               : 'Este tablero todavía no tiene nada fijado.'}
           </p>
           {#if board.is_owner && !boardQueued}
@@ -1167,7 +1601,13 @@
       onkeydown={(e) => e.key === 'Escape' && closePinModal()}
     >
       <form class="modal" onsubmit={submitPin}>
-        <h3>{pinModal.mode === 'edit' ? 'Editar nota' : 'Añadir al tablero'}</h3>
+        <h3>
+          {pinModal.mode === 'edit'
+            ? pinModal.pin.kind === 'link'
+              ? 'Editar enlace'
+              : 'Editar nota'
+            : 'Añadir al tablero'}
+        </h3>
         {#if pinModal.mode === 'add'}
           <div class="kind-tabs" role="group" aria-label="Tipo de elemento">
             {#each PIN_KINDS as k (k.key)}
@@ -1184,27 +1624,41 @@
           </div>
         {/if}
 
-        {#if pinModal.mode === 'edit' || pinKind === 'note'}
+        {#if pinModal.mode === 'edit' || pinKind === 'note' || pinKind === 'link'}
           <label>
             Título (opcional)
             <input
               type="text"
               bind:value={noteTitle}
               maxlength="120"
-              placeholder="Ej. Llamar al fontanero"
-              aria-label="Título de la nota"
+              placeholder={linkForm ? 'Ej. Receta de pasta' : 'Ej. Llamar al fontanero'}
+              aria-label={linkForm ? 'Título del enlace' : 'Título de la nota'}
             />
           </label>
-          <label>
-            Nota
-            <textarea
-              rows="4"
-              bind:value={noteBody}
-              maxlength="2000"
-              placeholder="Escribe la nota…"
-              aria-label="Texto de la nota"
-            ></textarea>
-          </label>
+          {#if linkForm}
+            <label>
+              Enlace
+              <input
+                type="text"
+                inputmode="url"
+                bind:value={noteBody}
+                maxlength="2000"
+                placeholder="https://…"
+                aria-label="Enlace"
+              />
+            </label>
+          {:else}
+            <label>
+              Nota
+              <textarea
+                rows="4"
+                bind:value={noteBody}
+                maxlength="2000"
+                placeholder="Escribe la nota…"
+                aria-label="Texto de la nota"
+              ></textarea>
+            </label>
+          {/if}
         {:else if pickLoading}
           <p class="loading"><Loader2 size={15} strokeWidth={1.5} class="spin" /> Cargando…</p>
         {:else if pickError}
@@ -1227,7 +1681,17 @@
           <span class="spacer"></span>
           <button type="button" onclick={closePinModal}>Cancelar</button>
           <button type="submit" class="primary" disabled={pinBusy || pickLoading}>
-            {pinBusy ? 'Guardando…' : pinModal.mode === 'edit' ? 'Guardar nota' : pinKind === 'note' ? 'Fijar nota' : 'Fijar en el tablero'}
+            {pinBusy
+              ? 'Guardando…'
+              : pinModal.mode === 'edit'
+                ? linkForm
+                  ? 'Guardar enlace'
+                  : 'Guardar nota'
+                : pinKind === 'note'
+                  ? 'Fijar nota'
+                  : pinKind === 'link'
+                    ? 'Fijar enlace'
+                    : 'Fijar en el tablero'}
           </button>
         </div>
       </form>
@@ -1581,6 +2045,21 @@
     cursor: default;
   }
 
+  .link-url {
+    overflow-wrap: anywhere;
+  }
+
+  .contact-line {
+    font-weight: 600;
+  }
+
+  .dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
   .link-btn {
     display: inline-flex;
     align-items: center;
@@ -1647,6 +2126,10 @@
     border-radius: var(--radius);
     background: var(--surface);
     animation: fw-modal-in 0.16s ease;
+  }
+
+  .modal > * {
+    flex-shrink: 0;
   }
 
   .modal h3 {

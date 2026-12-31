@@ -300,7 +300,7 @@ a:focus-visible {
 }
 
 .page > * {
-  animation: fw-view-in 0.18s ease-out both;
+  animation: fw-view-in 0.18s ease-out;
 }
 
 .overlay {

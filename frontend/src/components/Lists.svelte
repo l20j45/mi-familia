@@ -755,6 +755,7 @@
  member_color: null,
  points,
  awarded_points: 0,
+ due_date: null,
  };
  activeList.items.push(tmp);
  try {
@@ -803,6 +804,7 @@
  const created = await api.post(`/api/lists/${target.id}/items`, {
  text: moved.text,
  member_id: moved.member_id ?? null,
+ due_date: moved.due_date ?? null,
  });
  reconcile(target.items, tmp.id, created);
  await api.del(`/api/lists/items/${moved.id}`);
@@ -854,6 +856,33 @@
  item.member_color = beforeColor;
  error = err.message;
  }
+ }
+
+ async function setDueDate(item, value) {
+ if (isTemp(item.id)) return;
+ const before = item.due_date ?? null;
+ const next = value || null;
+ item.due_date = next;
+ error = '';
+ try {
+ await api.patch(`/api/lists/items/${item.id}`, { due_date: next });
+ } catch (err) {
+ item.due_date = before;
+ error = err.message;
+ }
+ }
+
+ function dueInfo(iso) {
+ if (!iso) return null;
+ const today = new Date();
+ today.setHours(0, 0, 0, 0);
+ const target = new Date(`${iso.slice(0, 10)}T00:00:00`);
+ if (Number.isNaN(target.getTime())) return null;
+ const days = Math.round((target.getTime() - today.getTime()) / 86400000);
+ if (days < 0) return { text: `Vencida hace ${Math.abs(days)} d`, cls: 'overdue' };
+ if (days === 0) return { text: 'Vence hoy', cls: 'soon' };
+ if (days <= 7) return { text: `Vence en ${days} d`, cls: 'soon' };
+ return { text: fmtDay(iso), cls: '' };
  }
 
  function removeItem(item) {
@@ -1117,6 +1146,12 @@
  >
  <div class="kwho">{@render who(card.item)}</div>
  <p class="ktext">{card.item.text}</p>
+ {#if card.item.due_date}
+ {@const due = dueInfo(card.item.due_date)}
+ <span class="due-tag" class:overdue={due?.cls === 'overdue'} class:soon={due?.cls === 'soon'} title={`Fecha límite: ${card.item.due_date}`}>
+ {due?.text}
+ </span>
+ {/if}
  <div class="kmeta">
  <button
  class="ghost kgrip"
@@ -1394,6 +1429,14 @@
  {#if statusOf(item) === 'doing'}
  <span class="status-tag">Haciendo</span>
  {/if}
+ <input
+ class="due-input"
+ type="date"
+ value={item.due_date ?? ''}
+ onchange={(e) => setDueDate(item, e.currentTarget.value)}
+ title="Fecha límite"
+ aria-label={`Fecha límite de ${item.text}`}
+ />
  {#if activeList.points_enabled && (item.points ?? 0) > 0}
  <span class="pts-badge" title="Puntos al completarla">{item.points} pts</span>
  {/if}
@@ -1490,6 +1533,10 @@
  <span class="pts-badge awarded" title="Puntos abonados">+{item.awarded_points} pts</span>
  {:else if activeList.points_enabled && (item.points ?? 0) > 0}
  <span class="pts-badge" title="Puntos de la tarea">{item.points} pts</span>
+ {/if}
+ {#if item.due_date}
+ {@const due = dueInfo(item.due_date)}
+ <span class="due-tag" class:overdue={due?.cls === 'overdue'} class:soon={due?.cls === 'soon'}>{due?.text}</span>
  {/if}
  <button
  class="ghost"
@@ -1769,6 +1816,35 @@
  padding: 0.05rem 0.45rem;
  white-space: nowrap;
  }
+
+.due-input {
+ width: auto;
+ max-width: 8.5rem;
+ padding: 0.22rem 0.35rem;
+ font-size: 0.72rem;
+ border-radius: var(--radius-sm);
+ background: var(--surface-2);
+ color: var(--muted);
+}
+
+.due-tag {
+ font-size: 0.7rem;
+ border-radius: 999px;
+ padding: 0.05rem 0.45rem;
+ border: 1px solid var(--border);
+ color: var(--muted);
+ white-space: nowrap;
+}
+
+.due-tag.soon {
+ color: var(--warn);
+ border-color: rgb(232 163 61 / 0.4);
+}
+
+.due-tag.overdue {
+ color: var(--danger);
+ border-color: rgb(229 83 75 / 0.4);
+}
 
 /* Quién añadió el elemento */
 .creator {

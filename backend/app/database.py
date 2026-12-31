@@ -92,6 +92,8 @@ def _migrate() -> None:
                 conn.exec_driver_sql("ALTER TABLE listitem ADD COLUMN deleted_at DATETIME")
             if "archived_at" not in item_cols:
                 conn.exec_driver_sql("ALTER TABLE listitem ADD COLUMN archived_at DATETIME")
+            if "due_date" not in item_cols:
+                conn.exec_driver_sql("ALTER TABLE listitem ADD COLUMN due_date DATE")
             # Fase 1 de puntos: valor de la tarea, lo abonado y quién la hizo.
             for col, sqltype in {
                 "points": "INTEGER NOT NULL DEFAULT 0",

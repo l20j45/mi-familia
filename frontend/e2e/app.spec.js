@@ -1777,3 +1777,223 @@ test('tablero: fijar receta médica, control, cita médica y documento', async (
   const kinds = detail.pins.map((p) => p.kind).sort();
   expect(kinds).toEqual(['appointment', 'document', 'followup', 'followup']);
 });
+
+test('tablero: medicación, contacto, botiquín, evento, cumpleaños, enlace, foto y tarea con fecha', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  const me = await page.request.get('/api/auth/me', { headers: auth }).then((r) => r.json());
+  const tag = Date.now();
+  const pad = (n) => String(n).padStart(2, '0');
+  const isoDay = (offset) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64'
+  );
+
+  const boardName = `Vida diaria E2E ${tag}`;
+  const boardRes = await page.request.post('/api/board/boards', {
+    headers: auth,
+    data: { name: boardName },
+  });
+  expect(boardRes.ok()).toBeTruthy();
+  const board = await boardRes.json();
+
+  const medRes = await page.request.post('/api/medical/records', {
+    headers: auth,
+    data: {
+      member_id: me.id,
+      kind: 'medicacion',
+      title: `Omeprazol ${tag}`,
+      dose: '20 mg',
+      frequency: 'cada 24 h',
+      end_date: '2027-12-31',
+    },
+  });
+  expect(medRes.ok()).toBeTruthy();
+  const med = await medRes.json();
+
+  const contactName = `Dra. Botiquín ${tag}`;
+  const contactRes = await page.request.post('/api/contacts', {
+    headers: auth,
+    data: { name: contactName, relation: 'Médico', phone: '555 123 456' },
+  });
+  expect(contactRes.ok()).toBeTruthy();
+  const contact = await contactRes.json();
+
+  const firstAidName = `Paracetamol ${tag}`;
+  const firstAidRes = await page.request.post('/api/medical/firstaid', {
+    headers: auth,
+    data: { name: firstAidName, category: 'medicamento', expires_at: '2027-01-15' },
+  });
+  expect(firstAidRes.ok()).toBeTruthy();
+  const firstAid = await firstAidRes.json();
+
+  const eventTitle = `Reunión E2E ${tag}`;
+  const eventRes = await page.request.post('/api/events', {
+    headers: auth,
+    data: {
+      title: eventTitle,
+      start: `${isoDay(12)}T10:00:00`,
+      end: `${isoDay(12)}T11:00:00`,
+      recurrence: 'weekly',
+    },
+  });
+  expect(eventRes.ok()).toBeTruthy();
+  const event = await eventRes.json();
+
+  const birthRes = await page.request.patch(`/api/auth/members/${me.id}`, {
+    headers: auth,
+    data: { birthday: '1990-06-15' },
+  });
+  expect(birthRes.ok()).toBeTruthy();
+
+  const photoCaption = `Foto tablero E2E ${tag}`;
+  const photoRes = await page.request.post('/api/gallery', {
+    headers: auth,
+    multipart: {
+      caption: photoCaption,
+      file: { name: `tablero-${tag}.png`, mimeType: 'image/png', buffer: png },
+    },
+  });
+  expect(photoRes.ok()).toBeTruthy();
+  const photo = await photoRes.json();
+  expect(photo.uid).toBe(`galeria-${photo.id}`);
+
+  const listName = `Tareas E2E ${tag}`;
+  const listRes = await page.request.post('/api/lists', {
+    headers: auth,
+    data: { name: listName, kind: 'todo' },
+  });
+  expect(listRes.ok()).toBeTruthy();
+  const list = await listRes.json();
+  const taskText = `Pagar la luz E2E ${tag}`;
+  const taskDue = isoDay(6);
+  const taskRes = await page.request.post(`/api/lists/${list.id}/items`, {
+    headers: auth,
+    data: { text: taskText, due_date: taskDue },
+  });
+  expect(taskRes.ok()).toBeTruthy();
+  const task = await taskRes.json();
+
+  await page.goto('/#board');
+  await page.locator('.board-tab', { hasText: boardName }).click();
+  await expect(page.locator('.board-title h3')).toHaveText(boardName);
+
+  async function addPin(kindLabel, selectLabel, value) {
+    await page.locator('.head-actions').getByRole('button', { name: 'Añadir' }).click();
+    const modal = page.locator('.modal', { hasText: 'Añadir al tablero' });
+    await modal.locator('.kind-tabs button', { hasText: kindLabel }).click();
+    await modal.getByLabel(selectLabel).selectOption(value);
+    await modal.getByRole('button', { name: 'Fijar en el tablero' }).click();
+    await expect(modal).toHaveCount(0);
+  }
+
+  await addPin('Medicación', 'Medicación activa', String(med.id));
+  const medCard = page.locator('.pin-card', { hasText: med.title });
+  await expect(medCard).toContainText('Activa');
+  await expect(medCard).toContainText('20 mg');
+  await expect(medCard).toContainText('cada 24 h');
+
+  await addPin('Contacto', 'Contacto', String(contact.id));
+  const contactCard = page.locator('.pin-card', { hasText: contactName });
+  await expect(contactCard).toContainText('555 123 456');
+  await expect(contactCard.getByRole('link', { name: 'Llamar' })).toHaveAttribute(
+    'href',
+    'tel:555123456'
+  );
+
+  await addPin('Botiquín', 'Elemento del botiquín', String(firstAid.id));
+  const firstAidCard = page.locator('.pin-card', { hasText: firstAidName });
+  await expect(firstAidCard).toContainText('Caduca');
+
+  await addPin('Evento', 'Evento', String(event.id));
+  const eventCard = page.locator('.pin-card', { hasText: eventTitle });
+  await expect(eventCard).toContainText('Semanal');
+  await expect(eventCard.getByRole('button', { name: 'Abrir en calendario' })).toBeVisible();
+
+  await addPin('Cumpleaños', 'Cumpleaños', String(me.id));
+  const bdayCard = page.locator('.pin-card').filter({ has: page.locator('.pin-kind', { hasText: 'Cumpleaños' }) });
+  await expect(bdayCard).toContainText('15/06/90');
+
+  await page.locator('.head-actions').getByRole('button', { name: 'Añadir' }).click();
+  const linkModal = page.locator('.modal', { hasText: 'Añadir al tablero' });
+  await linkModal.locator('.kind-tabs button', { hasText: 'Enlace' }).click();
+  await linkModal.getByLabel('Título del enlace').fill(`Web favorita ${tag}`);
+  await linkModal.getByLabel('Enlace', { exact: true }).fill('example.com/favorito');
+  await linkModal.getByRole('button', { name: 'Fijar enlace' }).click();
+  await expect(linkModal).toHaveCount(0);
+  const linkCard = page.locator('.pin-card', { hasText: `Web favorita ${tag}` });
+  const openLink = linkCard.getByRole('link', { name: 'Abrir enlace' });
+  await expect(openLink).toHaveAttribute('href', 'https://example.com/favorito');
+
+  await addPin('Foto', 'Foto de la galería', photo.uid);
+  const photoCard = page.locator('.pin-card', { hasText: photoCaption });
+  await expect(photoCard.locator('img')).toBeVisible();
+  await expect(photoCard.locator('img')).toHaveJSProperty('complete', true);
+
+  await addPin('Tarea con fecha', 'Tarea con fecha límite', String(task.id));
+  const taskCard = page.locator('.pin-card', { hasText: taskText });
+  await expect(taskCard).toContainText(listName);
+  await expect(taskCard).toContainText('Vence');
+  await expect(taskCard.locator('input[type="checkbox"]')).not.toBeChecked();
+
+  // Persistencia y fuentes correctas.
+  await page.reload();
+  await page.locator('.board-tab', { hasText: boardName }).click();
+  await expect(page.locator('.pin-card', { hasText: med.title })).toBeVisible();
+  await expect(page.locator('.pin-card', { hasText: photoCaption })).toBeVisible();
+
+  const detail = await page.request
+    .get(`/api/board/boards/${board.id}`, { headers: auth })
+    .then((r) => r.json());
+  const kinds = detail.pins.map((p) => p.kind).sort();
+  expect(kinds).toEqual([
+    'birthday',
+    'contact',
+    'event',
+    'first_aid',
+    'link',
+    'medication',
+    'photo',
+    'task',
+  ]);
+});
+
+test('listas: fecha límite editable en la fila de la tarea', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  const tag = Date.now();
+  const listName = `Tareas fecha E2E ${tag}`;
+  const listRes = await page.request.post('/api/lists', {
+    headers: auth,
+    data: { name: listName, kind: 'todo' },
+  });
+  expect(listRes.ok()).toBeTruthy();
+  const list = await listRes.json();
+  const text = `Tarea con fecha UI ${tag}`;
+  const itemRes = await page.request.post(`/api/lists/${list.id}/items`, {
+    headers: auth,
+    data: { text },
+  });
+  expect(itemRes.ok()).toBeTruthy();
+
+  await page.goto('/#lists');
+  await page.reload();
+  await page.locator('.lists .tabs button', { hasText: 'Tareas' }).first().click();
+  await page.locator('.list-btn', { hasText: listName }).click();
+  const dueInput = page.getByLabel(`Fecha límite de ${text}`);
+  await expect(dueInput).toBeVisible();
+  await dueInput.fill('2027-05-20');
+  await dueInput.dispatchEvent('change');
+  await expect
+    .poll(async () => {
+      const rows = await page.request.get('/api/lists', { headers: auth }).then((r) => r.json());
+      const item = rows.find((l) => l.id === list.id)?.items?.find((i) => i.text === text);
+      return item?.due_date ?? null;
+    })
+    .toBe('2027-05-20');
+});

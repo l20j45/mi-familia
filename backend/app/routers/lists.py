@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -27,6 +27,7 @@ class ItemInput(BaseModel):
     text: str
     member_id: int | None = None
     points: int | None = None
+    due_date: date | None = None
 
 
 class ItemPatch(BaseModel):
@@ -35,6 +36,7 @@ class ItemPatch(BaseModel):
     status: str | None = None
     member_id: int | None = None
     points: int | None = None
+    due_date: date | None = None
 
 
 class ListPatch(BaseModel):
@@ -197,6 +199,7 @@ def _serialize_item(item: ListItem, session: SessionDep) -> dict:
         "awarded_to": item.awarded_to,
         "done_by": item.done_by,
         "done_by_name": done_by.name if done_by else None,
+        "due_date": item.due_date.isoformat() if item.due_date else None,
         "member_id": item.member_id,
         "member_name": member.name if member else None,
         "member_color": member.color if member else None,
@@ -409,6 +412,7 @@ async def add_item(
         text=body.text.strip(),
         member_id=body.member_id,
         points=points,
+        due_date=body.due_date,
         position=count,
         created_by=member.id,
     )
@@ -526,6 +530,8 @@ async def patch_item(
         item.points = _validate_points(body.points) or 0
     if body.member_id is not None or "member_id" in body.model_fields_set:
         item.member_id = body.member_id
+    if "due_date" in body.model_fields_set:
+        item.due_date = body.due_date
     points_events: list[dict] = []
     is_done = bool(item.done)
     if is_done and not was_done:

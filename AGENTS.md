@@ -158,8 +158,10 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   móvil los filtros del muro usan un `<select>` compacto en vez de los chips.
   Sin scroll de fondo y con áreas seguras (`env(safe-area-inset-*)`).
 - Listas: orden manual persistido (`position` + `PATCH /api/lists/order`),
-  buscador, deshacer borrados y "vaciar hechos". Al añadir a la compra se avisa
-  por push a los demás; si una lista lleva 5 días parada se recuerda una vez al día.
+  buscador, deshacer borrados y "vaciar hechos". Los elementos tienen fecha
+  límite opcional (`ListItem.due_date`, editable en cada fila y visible en
+  kanban y en el tablero). Al añadir a la compra se avisa por push a los demás;
+  si una lista lleva 5 días parada se recuerda una vez al día.
 - PWA: aviso de "versión nueva" con recarga (`SKIP_WAITING`) y cola offline
   (`lib/outbox.svelte.js`) que guarda las escrituras y las reenvía al volver la red.
 - Offline-first (`lib/localdb.js`, `lib/offline.svelte.js`, `api.svelte.js`):
@@ -193,17 +195,20 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   (`switchView` redirige a Inicio si la sección está oculta).
 - Tablero de foco personal (`routers/board.py`, `Board.svelte`, modelos
   `Board`, `BoardShare`, `BoardPin`): varios tableros por miembro, pines de nota
-  (`title`/`body` propios), lista, receta de cocina, seguimiento médico
+  (`title`/`body` propios), lista, receta de cocina, evento, cumpleaños, enlace
+  (`title`/`body` como URL, editable), foto de la galería (`ref_key` = `uid` de
+  `/api/gallery`), tarea con fecha límite (`ListItem.due_date`), documento de
+  Papra (`ref_key`, `title`, descarga con `api.download`), seguimiento médico
   (recetas, controles, consultas y tratamientos), cita médica, estudio médico,
-  pendiente médico, dieta y documento de Papra (`ref_key`, `title` propio y
-  descarga con `api.download`). Enlazan al registro original y el servidor
-  resuelve la vista previa respetando la privacidad (listas, seguimientos,
-  citas y estudios privados); si la fuente desaparece el pin queda «no
-  disponible». El dueño edita y comparte con miembros concretos en solo lectura
+  medicación activa del expediente, contacto, elemento del botiquín, pendiente
+  médico y dieta. Enlazan al registro original y el servidor resuelve la vista
+  previa respetando la privacidad (listas, seguimientos, citas, medicación y
+  estudios privados); si la fuente desaparece el pin queda «no disponible». El
+  dueño edita y comparte con miembros concretos en solo lectura
   (`PUT /api/board/boards/{id}/shares`); WS `board.changed` solo a los
   implicados. Añadir/editar/borrar pines es optimista con cola offline; desde el
-  pin de lista se abren los elementos y se marcan hechos, y la lista se abre en
-  Listas (`focusListId`). Ruta `#board` en la caché offline.
+  pin de lista/tarea se abren y marcan hechos, y la lista se abre en Listas
+  (`focusListId`). Ruta `#board` en la caché offline.
 - Deudas con personas externas y tipos tarjeta de crédito / meses sin intereses
   (pago mensual y progreso).
 - Informe mensual en PDF (`app/reports.py`, `routers/reports.py`,

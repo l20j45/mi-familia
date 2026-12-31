@@ -4,7 +4,7 @@ Cada miembro tiene sus tableros; puede compartirlos en solo lectura con otros
 miembros de la familia. Los pines referencian el elemento original y el
 servidor resuelve una vista previa respetando la privacidad de cada fuente.
 """
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
@@ -17,9 +17,13 @@ from app.models import (
     Board,
     BoardPin,
     BoardShare,
+    Contact,
+    Event,
+    FirstAidItem,
     FollowUp,
     ListItem,
     MedicalDietFile,
+    MedicalEntry,
     MedicalPending,
     MedicalStudy,
     Member,
@@ -30,7 +34,15 @@ from app.models import (
     utcnow,
 )
 from app.routers import papra as papra_proxy
-from app.routers.medical import _serialize_appt, _serialize_followup, _serialize_study
+from app.routers.events import _serialize_occurrence
+from app.routers.gallery import _collect_all as _gallery_collect
+from app.routers.medical import (
+    _serialize_appt,
+    _serialize_entry,
+    _serialize_firstaid,
+    _serialize_followup,
+    _serialize_study,
+)
 from app.ws import manager
 
 router = APIRouter(prefix="/api/board", tags=["board"])
@@ -45,6 +57,14 @@ PIN_KINDS = {
     "appointment",
     "medical_study",
     "document",
+    "medication",
+    "contact",
+    "first_aid",
+    "event",
+    "birthday",
+    "link",
+    "photo",
+    "task",
 }
 PENDING_KINDS = {"cita": "Cita pendiente", "tema": "Tema médico"}
 MAX_NOTE_TITLE = 120
@@ -208,6 +228,20 @@ def _can_see(obj, viewer: Member) -> bool:
     return not bool(getattr(obj, "private", False)) or obj.created_by == viewer.id
 
 
+def _next_birthday(birthday: date, today: date) -> tuple[date, int]:
+    """Próximo cumpleaños (maneja 29 de febrero en años no bisiestos)."""
+    try:
+        nxt = birthday.replace(year=today.year)
+    except ValueError:
+        nxt = date(today.year, 2, 28)
+    if nxt < today:
+        try:
+            nxt = birthday.replace(year=today.year + 1)
+        except ValueError:
+            nxt = date(today.year + 1, 2, 28)
+    return nxt, nxt.year - birthday.year
+
+
 def _resolve_source(
     session: SessionDep, pin: BoardPin, viewer: Member
 ) -> tuple[bool, Optional[dict], str]:
@@ -288,6 +322,91 @@ def _resolve_source(
                 "url": f"/api/papra/documents/{doc_id}/file",
             }
         }, ""
+    if pin.kind == "medication":
+        entry = session.get(MedicalEntry, pin.ref_id) if pin.ref_id else None
+        if entry is None or entry.kind != "medicacion" or not _can_see(entry, viewer):
+            return False, None, "Medicación no disponible"
+        return True, {"medication": _serialize_entry(entry, session)}, ""
+    if pin.kind == "contact":
+        contact = session.get(Contact, pin.ref_id) if pin.ref_id else None
+        if contact is None:
+            return False, None, "Contacto no disponible"
+        return True, {
+            "contact": {
+                "id": contact.id,
+                "name": contact.name,
+                "relation": contact.relation or "",
+                "phone": contact.phone or "",
+                "email": contact.email or "",
+                "address": contact.address or "",
+                "notes": contact.notes or "",
+            }
+        }, ""
+    if pin.kind == "first_aid":
+        item = session.get(FirstAidItem, pin.ref_id) if pin.ref_id else None
+        if item is None:
+            return False, None, "Elemento del botiquín no disponible"
+        return True, {"first_aid": _serialize_firstaid(item)}, ""
+    if pin.kind == "event":
+        ev = session.get(Event, pin.ref_id) if pin.ref_id else None
+        if ev is None or (ev.source_type == "appointment" and ev.source_id):
+            return False, None, "Evento no disponible"
+        return True, {"event": _serialize_occurrence(ev, ev.start_at, session)}, ""
+    if pin.kind == "birthday":
+        member = session.get(Member, pin.ref_id) if pin.ref_id else None
+        if member is None or member.birthday is None:
+            return False, None, "Cumpleaños no disponible"
+        nxt, turning = _next_birthday(member.birthday, date.today())
+        return True, {
+            "birthday": {
+                "id": member.id,
+                "name": full_name(member),
+                "color": member.color,
+                "birthday": member.birthday.isoformat(),
+                "next_date": nxt.isoformat(),
+                "days_left": (nxt - date.today()).days,
+                "turning": turning,
+            }
+        }, ""
+    if pin.kind == "link":
+        url = (pin.body or "").strip()
+        if not url:
+            return False, None, "Enlace no disponible"
+        return True, {"link": {"title": pin.title or "", "url": url}}, ""
+    if pin.kind == "photo":
+        uid = (pin.ref_key or "").strip()
+        if not uid:
+            return False, None, "Foto no disponible"
+        entry = next(
+            (p for p in _gallery_collect(session, viewer.id) if p.get("uid") == uid),
+            None,
+        )
+        if entry is None:
+            return False, None, "Foto no disponible"
+        return True, {"photo": entry}, ""
+    if pin.kind == "task":
+        item = session.get(ListItem, pin.ref_id) if pin.ref_id else None
+        if item is None or item.deleted_at is not None or item.archived_at is not None:
+            return False, None, "Tarea no disponible"
+        lst = session.get(TaskList, item.list_id)
+        if lst is None or (lst.private and lst.created_by != viewer.id):
+            return False, None, "Tarea no disponible"
+        owner = session.get(Member, item.member_id) if item.member_id else None
+        return True, {
+            "task": {
+                "id": item.id,
+                "list_id": lst.id,
+                "list_name": lst.name,
+                "list_kind": lst.kind,
+                "text": item.text,
+                "done": bool(item.done),
+                "status": item.status,
+                "due_date": item.due_date.isoformat() if item.due_date else None,
+                "member_id": item.member_id,
+                "member_name": full_name(owner) if owner else "",
+                "member_color": owner.color if owner else "",
+            }
+        }, ""
     return False, None, "Elemento no disponible"
 
 
@@ -340,6 +459,31 @@ def _ensure_source_visible(
         item = session.get(MedicalStudy, ref_id)
         if item is None or not _can_see(item, owner):
             raise HTTPException(status_code=404, detail="Estudio no encontrado")
+    elif kind == "medication":
+        item = session.get(MedicalEntry, ref_id)
+        if item is None or item.kind != "medicacion" or not _can_see(item, owner):
+            raise HTTPException(status_code=404, detail="Medicación no encontrada")
+    elif kind == "contact":
+        if session.get(Contact, ref_id) is None:
+            raise HTTPException(status_code=404, detail="Contacto no encontrado")
+    elif kind == "first_aid":
+        if session.get(FirstAidItem, ref_id) is None:
+            raise HTTPException(status_code=404, detail="Elemento del botiquín no encontrado")
+    elif kind == "event":
+        ev = session.get(Event, ref_id)
+        if ev is None:
+            raise HTTPException(status_code=404, detail="Evento no encontrado")
+    elif kind == "birthday":
+        member = session.get(Member, ref_id)
+        if member is None or member.birthday is None:
+            raise HTTPException(status_code=404, detail="Cumpleaños no encontrado")
+    elif kind == "task":
+        item = session.get(ListItem, ref_id)
+        if item is None or item.deleted_at is not None or item.archived_at is not None:
+            raise HTTPException(status_code=404, detail="Tarea no encontrada")
+        lst = session.get(TaskList, item.list_id)
+        if lst is None or (lst.private and lst.created_by != owner.id):
+            raise HTTPException(status_code=404, detail="Tarea no encontrada")
     else:
         raise HTTPException(status_code=422, detail="Tipo de elemento no válido")
     return int(ref_id)
@@ -472,12 +616,33 @@ async def create_pin(
             raise HTTPException(status_code=422, detail="El título de la nota es demasiado largo")
         if len(text) > MAX_NOTE_BODY:
             raise HTTPException(status_code=422, detail="La nota es demasiado larga")
+    elif kind == "link":
+        title = (body.title or "").strip()
+        text = (body.body or "").strip()
+        if not text:
+            raise HTTPException(status_code=422, detail="Escribe el enlace")
+        if not text.lower().startswith(("http://", "https://")):
+            raise HTTPException(status_code=422, detail="El enlace debe empezar por http:// o https://")
+        if len(title) > MAX_NOTE_TITLE:
+            raise HTTPException(status_code=422, detail="El título del enlace es demasiado largo")
+        if len(text) > 2000:
+            raise HTTPException(status_code=422, detail="El enlace es demasiado largo")
     elif kind == "document":
         if not ref_key:
             raise HTTPException(status_code=422, detail="Falta el documento que quieres fijar")
         if len(ref_key) > 200:
             raise HTTPException(status_code=422, detail="El documento no es válido")
         title = (body.title or "").strip()[:200] or "Documento"
+    elif kind == "photo":
+        if not ref_key:
+            raise HTTPException(status_code=422, detail="Falta la foto que quieres fijar")
+        found = next(
+            (p for p in _gallery_collect(session, member.id) if p.get("uid") == ref_key),
+            None,
+        )
+        if found is None:
+            raise HTTPException(status_code=404, detail="Foto no encontrada")
+        title = (body.title or "").strip()[:200] or found.get("caption") or "Foto"
     else:
         ref_id = _ensure_source_visible(session, kind, body.ref_id, member)
     positions = [
@@ -488,7 +653,7 @@ async def create_pin(
         board_id=board.id,
         kind=kind,
         ref_id=ref_id,
-        ref_key=ref_key if kind == "document" else "",
+        ref_key=ref_key if kind in ("document", "photo") else "",
         title=title,
         body=text,
         position=(max(positions) + 1) if positions else 0,
@@ -534,6 +699,19 @@ async def update_pin(
             raise HTTPException(status_code=422, detail="La nota es demasiado larga")
         pin.title = title
         pin.body = text
+    elif pin.kind == "link" and (body.title is not None or body.body is not None):
+        title = (body.title if body.title is not None else pin.title).strip()
+        url = (body.body if body.body is not None else pin.body).strip()
+        if not url:
+            raise HTTPException(status_code=422, detail="Escribe el enlace")
+        if not url.lower().startswith(("http://", "https://")):
+            raise HTTPException(status_code=422, detail="El enlace debe empezar por http:// o https://")
+        if len(title) > MAX_NOTE_TITLE:
+            raise HTTPException(status_code=422, detail="El título del enlace es demasiado largo")
+        if len(url) > 2000:
+            raise HTTPException(status_code=422, detail="El enlace es demasiado largo")
+        pin.title = title
+        pin.body = url
     pin.updated_at = utcnow()
     board.updated_at = utcnow()
     session.add(pin)

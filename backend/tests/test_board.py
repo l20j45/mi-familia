@@ -4,7 +4,7 @@ from datetime import date
 from sqlmodel import Session
 
 from app import database
-from app.models import MedicalStudy
+from app.models import MedicalStudy, Photo
 
 
 def _create_board(client, headers, name="Mi tablero"):
@@ -389,4 +389,215 @@ def test_board_medical_and_document_pins(client, admin, member):
         if pin["kind"] == "medical_study" and pin["ref_id"] == private_study_id:
             assert pin["available"] is False
         if pin["kind"] == "document" and pin["ref_key"] == "private-papra-doc":
+            assert pin["available"] is False
+
+
+def test_board_new_pins_and_task_due_date(client, admin, member):
+    board = _create_board(client, admin, "Vida diaria")
+    bid = board["id"]
+
+    med = client.post(
+        "/api/medical/records",
+        headers=admin,
+        json={
+            "member_id": 1,
+            "kind": "medicacion",
+            "title": "Omeprazol",
+            "dose": "20 mg",
+            "frequency": "cada 24 h",
+            "end_date": "2027-12-31",
+        },
+    )
+    assert med.status_code == 200, med.text
+    med = med.json()
+
+    contact = client.post(
+        "/api/contacts",
+        headers=admin,
+        json={"name": "Dra. Pérez", "relation": "Médico", "phone": "555 123", "address": "Clínica"},
+    )
+    assert contact.status_code == 200, contact.text
+    contact = contact.json()
+
+    firstaid = client.post(
+        "/api/medical/firstaid",
+        headers=admin,
+        json={
+            "name": "Paracetamol",
+            "category": "medicamento",
+            "quantity": "1 caja",
+            "expires_at": "2027-01-15",
+        },
+    )
+    assert firstaid.status_code == 200, firstaid.text
+    firstaid = firstaid.json()
+
+    event = client.post(
+        "/api/events",
+        headers=admin,
+        json={
+            "title": "Reunión del colegio",
+            "start": "2027-05-10T10:00:00",
+            "end": "2027-05-10T11:00:00",
+            "recurrence": "weekly",
+        },
+    )
+    assert event.status_code == 200, event.text
+    event = event.json()
+
+    r = client.patch("/api/auth/members/1", headers=admin, json={"birthday": "1990-06-15"})
+    assert r.status_code == 200, r.text
+
+    with Session(database.engine) as s:
+        photo = Photo(filename="playa.jpg", thumb="", caption="Playa", member_id=1)
+        s.add(photo)
+        s.commit()
+        s.refresh(photo)
+        photo_id = photo.id
+    photo_uid = f"galeria-{photo_id}"
+
+    lst = _create_list(client, admin, "Casa")
+    task_res = client.post(
+        f"/api/lists/{lst['id']}/items",
+        headers=admin,
+        json={"text": "Pagar la luz", "due_date": "2027-04-01"},
+    )
+    assert task_res.status_code == 200, task_res.text
+    task = task_res.json()
+    assert task["due_date"] == "2027-04-01"
+    r = client.patch(
+        f"/api/lists/items/{task['id']}",
+        headers=admin,
+        json={"due_date": "2027-04-03"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["due_date"] == "2027-04-03"
+
+    refs = [
+        ("medication", med["id"]),
+        ("contact", contact["id"]),
+        ("first_aid", firstaid["id"]),
+        ("event", event["id"]),
+        ("birthday", 1),
+        ("task", task["id"]),
+    ]
+    for kind, ref_id in refs:
+        r = client.post(
+            f"/api/board/boards/{bid}/pins",
+            headers=admin,
+            json={"kind": kind, "ref_id": ref_id},
+        )
+        assert r.status_code == 200, f"{kind}: {r.text}"
+    r = client.post(
+        f"/api/board/boards/{bid}/pins",
+        headers=admin,
+        json={"kind": "photo", "ref_key": photo_uid, "title": "Playa"},
+    )
+    assert r.status_code == 200, r.text
+    r = client.post(
+        f"/api/board/boards/{bid}/pins",
+        headers=admin,
+        json={"kind": "link", "title": "Web del colegio", "body": "https://example.com"},
+    )
+    assert r.status_code == 200, r.text
+
+    detail = client.get(f"/api/board/boards/{bid}", headers=admin).json()
+    by_kind = {p["kind"]: p for p in detail["pins"] if p["kind"] not in ("followup", "task")}
+    task_pin = next(p for p in detail["pins"] if p["kind"] == "task")
+    assert by_kind["medication"]["source"]["medication"]["title"] == "Omeprazol"
+    assert by_kind["medication"]["source"]["medication"]["dose"] == "20 mg"
+    assert by_kind["medication"]["source"]["medication"]["frequency"] == "cada 24 h"
+    assert by_kind["medication"]["source"]["medication"]["active"] is True
+    assert by_kind["contact"]["source"]["contact"]["phone"] == "555 123"
+    assert by_kind["first_aid"]["source"]["first_aid"]["expires_at"] == "2027-01-15"
+    assert by_kind["event"]["source"]["event"]["title"] == "Reunión del colegio"
+    assert by_kind["event"]["source"]["event"]["recurrence"] == "weekly"
+    assert by_kind["birthday"]["source"]["birthday"]["name"] == "Admin"
+    assert by_kind["birthday"]["source"]["birthday"]["birthday"] == "1990-06-15"
+    assert by_kind["photo"]["source"]["photo"]["uid"] == photo_uid
+    assert by_kind["photo"]["source"]["photo"]["caption"] == "Playa"
+    assert by_kind["link"]["source"]["link"]["url"] == "https://example.com"
+    assert task_pin["source"]["task"]["text"] == "Pagar la luz"
+    assert task_pin["source"]["task"]["due_date"] == "2027-04-03"
+    assert task_pin["source"]["task"]["list_name"] == "Casa"
+
+    # Validaciones nuevas.
+    assert client.post(
+        f"/api/board/boards/{bid}/pins",
+        headers=admin,
+        json={"kind": "link", "body": "sin-esquema"},
+    ).status_code == 422
+    assert client.post(
+        f"/api/board/boards/{bid}/pins",
+        headers=admin,
+        json={"kind": "link"},
+    ).status_code == 422
+    assert client.post(
+        f"/api/board/boards/{bid}/pins",
+        headers=admin,
+        json={"kind": "photo", "ref_key": "no-existe"},
+    ).status_code == 404
+    assert client.post(
+        f"/api/board/boards/{bid}/pins",
+        headers=admin,
+        json={"kind": "contact", "ref_id": 9999},
+    ).status_code == 404
+    assert client.post(
+        f"/api/board/boards/{bid}/pins",
+        headers=admin,
+        json={"kind": "medication", "ref_id": 9999},
+    ).status_code == 404
+    assert client.post(
+        f"/api/board/boards/{bid}/pins",
+        headers=admin,
+        json={"kind": "task", "ref_id": 9999},
+    ).status_code == 404
+
+    # Privacidad: medicación privada y tarea de lista privada no se ven al compartir.
+    priv_med = client.post(
+        "/api/medical/records",
+        headers=admin,
+        json={
+            "member_id": 1,
+            "kind": "medicacion",
+            "title": "Privada",
+            "private": True,
+        },
+    )
+    assert priv_med.status_code == 200, priv_med.text
+    priv_med = priv_med.json()
+    priv_list = _create_list(client, admin, "Privada", private=True)
+    priv_task = client.post(
+        f"/api/lists/{priv_list['id']}/items",
+        headers=admin,
+        json={"text": "Tarea privada", "due_date": "2027-06-01"},
+    )
+    assert priv_task.status_code == 200, priv_task.text
+    priv_task = priv_task.json()
+    for payload in [
+        {"kind": "medication", "ref_id": priv_med["id"]},
+        {"kind": "task", "ref_id": priv_task["id"]},
+    ]:
+        r = client.post(f"/api/board/boards/{bid}/pins", headers=admin, json=payload)
+        assert r.status_code == 200, r.text
+
+    own = _create_board(client, member["headers"], "María")
+    assert client.post(
+        f"/api/board/boards/{own['id']}/pins",
+        headers=member["headers"],
+        json={"kind": "medication", "ref_id": priv_med["id"]},
+    ).status_code == 404
+    assert client.post(
+        f"/api/board/boards/{own['id']}/pins",
+        headers=member["headers"],
+        json={"kind": "task", "ref_id": priv_task["id"]},
+    ).status_code == 404
+
+    r = client.put(f"/api/board/boards/{bid}/shares", headers=admin, json={"member_ids": [member["id"]]})
+    assert r.status_code == 200, r.text
+    shared = client.get(f"/api/board/boards/{bid}", headers=member["headers"]).json()
+    for pin in shared["pins"]:
+        if pin["kind"] == "medication" and pin["ref_id"] == priv_med["id"]:
+            assert pin["available"] is False
+        if pin["kind"] == "task" and pin["ref_id"] == priv_task["id"]:
             assert pin["available"] is False

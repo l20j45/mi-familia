@@ -482,6 +482,7 @@ class ListItem(SQLModel, table=True):
     awarded_to: Optional[int] = Field(default=None, foreign_key="member.id")
     done_by: Optional[int] = Field(default=None, foreign_key="member.id")  # quién lo completó
     done_at: Optional[datetime] = None  # cuándo se marcó como hecho
+    due_date: Optional[date] = None  # fecha límite opcional (tareas)
     deleted_at: Optional[datetime] = None  # borrado suave (se archiva tras N días)
     archived_at: Optional[datetime] = None  # ya está en el archivo de la lista
     created_by: int = Field(foreign_key="member.id")
@@ -805,7 +806,7 @@ class BoardPin(SQLModel, table=True):
 
     id: Optional[int] = Field(default=None, primary_key=True)
     board_id: int = Field(foreign_key="board.id", index=True)
-    kind: str = "note"  # note | list | recipe | medical_pending | diet | followup | appointment | medical_study | document
+    kind: str = "note"  # note | list | recipe | medical_pending | diet | followup | appointment | medical_study | document | medication | contact | first_aid | event | birthday | link | photo | task
     ref_id: Optional[int] = None
     ref_key: str = ""  # id externo (documentos de Papra)
     title: str = ""
