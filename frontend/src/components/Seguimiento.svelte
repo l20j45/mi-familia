@@ -33,6 +33,31 @@
 
   const todayIso = new Date().toISOString().slice(0, 10);
 
+  const STATUS_LABELS = {
+    pending: 'Pendiente',
+    done: 'Asistido',
+    missed: 'No asistido',
+    rescheduled: 'Reagendado',
+    cancelled: 'Cancelado',
+  };
+
+  function serializeFollowup(f, overrides = {}) {
+    return {
+      member_id: f.member_id,
+      kind: f.kind,
+      title: f.title,
+      doctor: f.doctor ?? '',
+      place: f.place ?? '',
+      day: f.day ?? null,
+      notes: f.notes ?? '',
+      next_date: f.next_date ?? null,
+      status: f.status ?? 'pending',
+      private: !!f.private,
+      show_on_wall: !!f.show_on_wall,
+      ...overrides,
+    };
+  }
+
   function openFollowupPhotos(f, index = 0) {
     const items = (f.photos ?? []).map((p) => ({
       src: mediaUrl(p.url),
@@ -113,11 +138,6 @@
       control: 'Control',
       otro: 'Otro',
     }[body.kind] ?? 'Otro';
-    const STATUS_LABELS = {
-      pending: 'Pendiente',
-      done: 'Completada',
-      cancelled: 'Cancelada',
-    };
     const statusLabel = STATUS_LABELS[body.status] ?? 'Pendiente';
     if (existing?.id) {
       const before = { ...existing, photos: existing.photos ?? [] };
@@ -172,6 +192,30 @@
     if (editing?.id === data.id) editing = data;
   }
 
+  // Marca si asistió o no desde la propia fila; reagendar abre el modal para
+  // poner la nueva fecha (que se sincroniza con el calendario).
+  async function setStatus(f, status) {
+    if (isTemp(f.id)) {
+      error = 'Espera a que se guarde el seguimiento.';
+      return;
+    }
+    if (status === 'rescheduled') {
+      editing = { ...f, status: 'rescheduled' };
+      return;
+    }
+    error = '';
+    const before = { ...f };
+    upsert({ ...f, status, status_label: STATUS_LABELS[status] ?? 'Pendiente' });
+    try {
+      const saved = await api.patch(`/api/medical/followups/${f.id}`, serializeFollowup(f, { status }));
+      upsert(saved);
+      showCalendarNotice(saved, true);
+    } catch (err) {
+      error = err.message;
+      upsert(before);
+    }
+  }
+
   async function removeFollowup(f) {
     error = '';
     if (isTemp(f.id)) {
@@ -195,13 +239,18 @@
   // Próximas citas / controles ordenados por la fecha más cercana.
   const upcoming = $derived(
     filtered
-      .filter((f) => f.next_date && f.next_date >= todayIso)
+      .filter(
+        (f) =>
+          f.next_date &&
+          f.next_date >= todayIso &&
+          f.status !== 'cancelled' &&
+          f.status !== 'missed'
+      )
       .sort((a, b) => String(a.next_date).localeCompare(String(b.next_date)))
   );
 
-  const past = $derived(
-    filtered.filter((f) => !f.next_date || f.next_date < todayIso)
-  );
+  const upcomingIds = $derived(new Set(upcoming.map((f) => f.id)));
+  const past = $derived(filtered.filter((f) => !upcomingIds.has(f.id)));
 </script>
 
 <div class="seguimiento" class:embedded>
@@ -238,7 +287,7 @@
     <section class="card">
       <h3><Icon name="calendar" size={15} /> Próximas citas y controles</h3>
       {#each upcoming as f (f.id)}
-        <div class="row">
+        <div class="row followup-row">
           <span class="dot" style={`background:${f.member_color}`}></span>
           {#if f.photos?.length}
             <button type="button" class="thumb-wrap" onclick={() => openFollowupPhotos(f)} title="Ver foto" aria-label={`Ver fotos de ${f.title}`}>
@@ -246,27 +295,40 @@
               {#if f.photos.length > 1}<span class="thumb-more">+{f.photos.length - 1}</span>{/if}
             </button>
           {/if}
-          <button type="button" class="row-main" onclick={() => (editing = f)}>
-            <span class="txt">
-              <span class="title-line">
-                <strong>{#if f.private}<span class="priv" title="Privado: solo tú lo ves"><Lock size={12} strokeWidth={1.5} /></span>{/if}{f.title}</strong>
-                <span class="kind">{f.kind_label}</span>
-                {#if f.status && f.status !== 'pending'}<span class="status-badge {f.status}">{f.status_label || f.status}</span>{/if}
+          <div class="row-content">
+            <button type="button" class="row-main" onclick={() => (editing = f)}>
+              <span class="txt">
+                <span class="title-line">
+                  <strong>{#if f.private}<span class="priv" title="Privado: solo tú lo ves"><Lock size={12} strokeWidth={1.5} /></span>{/if}{f.title}</strong>
+                  <span class="kind">{f.kind_label}</span>
+                  <span class="status-badge {f.status || 'pending'}">{f.status_label || STATUS_LABELS[f.status] || 'Pendiente'}</span>
+                </span>
+                <small class="muted">{f.member_name}{f.doctor ? ` · ${f.doctor}` : ''}{f.place ? ` · ${f.place}` : ''}</small>
+                {#if f.notes}<small class="notes">{f.notes}</small>{/if}
               </span>
-              <small class="muted">{f.member_name}{f.doctor ? ` · ${f.doctor}` : ''}{f.place ? ` · ${f.place}` : ''}</small>
-              {#if f.notes}<small class="notes">{f.notes}</small>{/if}
-            </span>
-            <span class="when next">{fmtDate(f.next_date)}</span>
-          </button>
-          {#if f.calendar_event_id}
-            <button
-              type="button"
-              class="cal-link"
-              onclick={() => openCalendarEvent(f.calendar_event_id)}
-              title="Ver en el calendario"
-              aria-label={`Ver ${f.title} en el calendario`}
-            ><Icon name="calendar" size={15} /></button>
-          {/if}
+              <span class="when next">{fmtDate(f.next_date)}</span>
+            </button>
+            <div class="row-actions">
+              <button type="button" class="status-btn" class:active={f.status === 'done'} onclick={() => setStatus(f, 'done')} aria-label={`Marcar ${f.title} como asistido`}>
+                <Icon name="check" size={13} /> Asistí
+              </button>
+              <button type="button" class="status-btn" class:active={f.status === 'missed'} onclick={() => setStatus(f, 'missed')} aria-label={`Marcar ${f.title} como no asistido`}>
+                <Icon name="x" size={13} /> No asistí
+              </button>
+              <button type="button" class="status-btn" class:active={f.status === 'rescheduled'} onclick={() => setStatus(f, 'rescheduled')} aria-label={`Reagendar ${f.title}`}>
+                <Icon name="calendar" size={13} /> Reagendar
+              </button>
+              {#if f.calendar_event_id}
+                <button
+                  type="button"
+                  class="cal-link"
+                  onclick={() => openCalendarEvent(f.calendar_event_id)}
+                  title="Ver en el calendario"
+                  aria-label={`Ver ${f.title} en el calendario`}
+                ><Icon name="calendar" size={15} /></button>
+              {/if}
+            </div>
+          </div>
         </div>
       {/each}
     </section>
@@ -276,7 +338,7 @@
   <section class="card">
     <h3>Registros</h3>
     {#each past as f (f.id)}
-      <div class="row">
+      <div class="row followup-row">
         <span class="dot" style={`background:${f.member_color}`}></span>
         {#if f.photos?.length}
           <button type="button" class="thumb-wrap" onclick={() => openFollowupPhotos(f)} title="Ver foto" aria-label={`Ver fotos de ${f.title}`}>
@@ -284,30 +346,43 @@
             {#if f.photos.length > 1}<span class="thumb-more">+{f.photos.length - 1}</span>{/if}
           </button>
         {/if}
-        <button type="button" class="row-main" onclick={() => (editing = f)}>
-          <span class="txt">
-            <span class="title-line">
-              <strong>{#if f.private}<span class="priv" title="Privado: solo tú lo ves"><Lock size={12} strokeWidth={1.5} /></span>{/if}{f.title}</strong>
-              <span class="kind">{f.kind_label}</span>
-              {#if f.status && f.status !== 'pending'}<span class="status-badge {f.status}">{f.status_label || f.status}</span>{/if}
+        <div class="row-content">
+          <button type="button" class="row-main" onclick={() => (editing = f)}>
+            <span class="txt">
+              <span class="title-line">
+                <strong>{#if f.private}<span class="priv" title="Privado: solo tú lo ves"><Lock size={12} strokeWidth={1.5} /></span>{/if}{f.title}</strong>
+                <span class="kind">{f.kind_label}</span>
+                <span class="status-badge {f.status || 'pending'}">{f.status_label || STATUS_LABELS[f.status] || 'Pendiente'}</span>
+              </span>
+              <small class="muted">
+                {f.member_name}{f.doctor ? ` · ${f.doctor}` : ''}{f.place ? ` · ${f.place}` : ''}
+              </small>
+              {#if f.notes}<small class="notes">{f.notes}</small>{/if}
+              {#if f.next_date}<small class="next-line">Siguiente cita: {fmtDate(f.next_date)}</small>{/if}
             </span>
-            <small class="muted">
-              {f.member_name}{f.doctor ? ` · ${f.doctor}` : ''}{f.place ? ` · ${f.place}` : ''}
-            </small>
-            {#if f.notes}<small class="notes">{f.notes}</small>{/if}
-            {#if f.next_date}<small class="next-line">Siguiente cita: {fmtDate(f.next_date)}</small>{/if}
-          </span>
-          <span class="when">{fmtDate(f.day)}</span>
-        </button>
-        {#if f.calendar_event_id}
-          <button
-            type="button"
-            class="cal-link"
-            onclick={() => openCalendarEvent(f.calendar_event_id)}
-            title="Ver en el calendario"
-            aria-label={`Ver ${f.title} en el calendario`}
-          ><Icon name="calendar" size={15} /></button>
-        {/if}
+            <span class="when">{fmtDate(f.day)}</span>
+          </button>
+          <div class="row-actions">
+            <button type="button" class="status-btn" class:active={f.status === 'done'} onclick={() => setStatus(f, 'done')} aria-label={`Marcar ${f.title} como asistido`}>
+              <Icon name="check" size={13} /> Asistí
+            </button>
+            <button type="button" class="status-btn" class:active={f.status === 'missed'} onclick={() => setStatus(f, 'missed')} aria-label={`Marcar ${f.title} como no asistido`}>
+              <Icon name="x" size={13} /> No asistí
+            </button>
+            <button type="button" class="status-btn" class:active={f.status === 'rescheduled'} onclick={() => setStatus(f, 'rescheduled')} aria-label={`Reagendar ${f.title}`}>
+              <Icon name="calendar" size={13} /> Reagendar
+            </button>
+            {#if f.calendar_event_id}
+              <button
+                type="button"
+                class="cal-link"
+                onclick={() => openCalendarEvent(f.calendar_event_id)}
+                title="Ver en el calendario"
+                aria-label={`Ver ${f.title} en el calendario`}
+              ><Icon name="calendar" size={15} /></button>
+            {/if}
+          </div>
+        </div>
       </div>
     {/each}
   </section>
@@ -418,6 +493,50 @@
   width: 100%;
 }
 
+.followup-row {
+  align-items: flex-start;
+}
+
+.row-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.status-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.status-btn:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.status-btn.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
 .row-main {
   display: flex;
   align-items: center;
@@ -472,9 +591,15 @@
   border-color: rgb(0 217 146 / 0.35);
 }
 
+.status-badge.missed,
 .status-badge.cancelled {
   color: #e5534b;
   border-color: #e5534b55;
+}
+
+.status-badge.rescheduled {
+  color: var(--warn);
+  border-color: rgb(232 163 61 / 0.4);
 }
 
 .kind {

@@ -4,6 +4,7 @@
  import { api, session, mediaUrl } from '../lib/api.svelte.js';
  import { tempId, isTemp } from '../lib/optimistic.js';
  import PrivacyToggle from './PrivacyToggle.svelte';
+ import DoctorField from './DoctorField.svelte';
  import { openPhotos } from '../lib/photoZoom.svelte.js';
 
  let { appt, members = [], onclose, onsave = null, onremove = null, onupdated = null, onopencalendar = null } = $props();
@@ -44,8 +45,10 @@
 
  const STATUS_OPTIONS = [
   { key: 'scheduled', label: 'Programada' },
-  { key: 'done', label: 'Asistida / completada' },
-  { key: 'cancelled', label: 'No asistida / cancelada' },
+  { key: 'done', label: 'Asistida' },
+  { key: 'missed', label: 'No asistida' },
+  { key: 'rescheduled', label: 'Reagendada' },
+  { key: 'cancelled', label: 'Cancelada' },
  ];
 
  // Libera las vistas previas temporales al cerrar el modal.
@@ -235,16 +238,25 @@
  <label>Hora <input type="time" bind:value={time} required /></label>
  </div>
 
- <label>
- Estado
- <select bind:value={status}>
+ <div class="status-field">
+ <span class="field-label">¿Asististe?</span>
+ <div class="status-row" role="group" aria-label="Estado de la cita">
  {#each STATUS_OPTIONS as s (s.key)}
- <option value={s.key}>{s.label}</option>
+ <button
+ type="button"
+ class="status-chip"
+ class:active={status === s.key}
+ onclick={() => (status = s.key)}
+ aria-pressed={status === s.key}
+ >{s.label}</button>
  {/each}
- </select>
- </label>
+ </div>
+ {#if status === 'rescheduled'}
+ <small class="hint">Cambia la fecha u hora para guardar la cita reagendada en el calendario.</small>
+ {/if}
+ </div>
 
- <input type="text" placeholder="Doctor/a (opcional)" aria-label="Doctor/a (opcional)" bind:value={doctor} />
+ <DoctorField bind:value={doctor} bind:place={place} />
  <input type="text" placeholder="Lugar (opcional)" aria-label="Lugar (opcional)" bind:value={place} />
  <textarea rows="2" placeholder="Notas (síntomas, indicaciones…)" aria-label="Notas (síntomas, indicaciones…)" bind:value={notes}></textarea>
 
@@ -390,9 +402,51 @@
  gap: 0.65rem;
  }
 
+.modal > * {
+ flex-shrink: 0;
+}
+
+.modal textarea {
+ min-height: 4.5rem;
+ resize: vertical;
+}
+
  h3 {
  margin: 0;
  }
+
+.status-field {
+ display: flex;
+ flex-direction: column;
+ gap: 0.35rem;
+}
+
+.field-label {
+ font-size: 0.85rem;
+}
+
+.status-row {
+ display: flex;
+ flex-wrap: wrap;
+ gap: 0.35rem;
+}
+
+.status-chip {
+ border: 1px solid var(--border);
+ background: var(--surface-2);
+ color: var(--muted);
+ border-radius: 999px;
+ padding: 0.35rem 0.75rem;
+ font-size: 0.8rem;
+ cursor: pointer;
+}
+
+.status-chip.active {
+ background: var(--primary);
+ border-color: var(--primary);
+ color: var(--on-primary);
+ font-weight: 600;
+}
 
 .row {
  display: grid;

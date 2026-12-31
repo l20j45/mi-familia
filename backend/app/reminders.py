@@ -316,7 +316,7 @@ def check_reminders() -> dict:
 
         # citas: avisar el dia antes y el mismo dia
         for appt in session.exec(
-            select(Appointment).where(Appointment.status == "scheduled")
+            select(Appointment).where(Appointment.status.in_(["scheduled", "rescheduled"]))
         ).all():
             when = appt.at.date()
             if when < today or when > today + timedelta(days=1):
@@ -396,7 +396,7 @@ def pending_reminders(member_id: int | None = None) -> list[dict]:
                     "days_left": (item.expires - today).days,
                 })
         for appt in session.exec(
-            select(Appointment).where(Appointment.status == "scheduled")
+            select(Appointment).where(Appointment.status.in_(["scheduled", "rescheduled"]))
         ).all():
             if (
                 appt.private

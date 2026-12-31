@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import { api } from '../lib/api.svelte.js';
   import { isTemp } from '../lib/optimistic.js';
+  import DoctorField from './DoctorField.svelte';
 
   let {
     pending = null,
@@ -115,10 +116,12 @@
 
     {#if kind === 'cita'}
       <div class="row">
-        <label>
-          Doctor/a (opcional)
-          <input type="text" placeholder="Ej. Dra. Pérez" aria-label="Doctor/a (opcional)" bind:value={doctor} />
-        </label>
+        <DoctorField
+          bind:value={doctor}
+          bind:place={place}
+          placeholder="Ej. Dra. Pérez"
+          ariaLabel="Doctor/a (opcional)"
+        />
         <label>
           Lugar (opcional)
           <input type="text" placeholder="Ej. Clínica" aria-label="Lugar (opcional)" bind:value={place} />
@@ -171,6 +174,15 @@
     display: flex;
     flex-direction: column;
     gap: 0.65rem;
+  }
+
+  .modal > * {
+    flex-shrink: 0;
+  }
+
+  .modal textarea {
+    min-height: 4.5rem;
+    resize: vertical;
   }
 
   h3 {

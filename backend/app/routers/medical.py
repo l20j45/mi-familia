@@ -62,7 +62,14 @@ DIET_FILE_EXTS = {
 }
 MAX_DIET_FILE_SIZE = 20 * 1024 * 1024  # 20 MB
 
-APPOINTMENT_STATUS = ("scheduled", "done", "cancelled")
+APPOINTMENT_STATUS = ("scheduled", "done", "missed", "rescheduled", "cancelled")
+APPOINTMENT_STATUS_LABELS = {
+    "scheduled": "Programada",
+    "done": "Asistida",
+    "missed": "No asistida",
+    "rescheduled": "Reagendada",
+    "cancelled": "Cancelada",
+}
 ENTRY_KINDS = ("alergia", "condicion", "medicacion", "vacuna", "nota")
 KIND_LABELS = {
     "alergia": "Alergias",
@@ -145,8 +152,10 @@ FOLLOWUP_KINDS = {
 
 FOLLOWUP_STATUSES = {
     "pending": "Pendiente",
-    "done": "Completada",
-    "cancelled": "Cancelada",
+    "done": "Asistido",
+    "missed": "No asistido",
+    "rescheduled": "Reagendado",
+    "cancelled": "Cancelado",
 }
 
 PENDING_KINDS = {
@@ -359,6 +368,7 @@ def _serialize_appt(a: Appointment, session: SessionDep) -> dict:
         "place": a.place,
         "at": a.at.isoformat(),
         "status": a.status,
+        "status_label": APPOINTMENT_STATUS_LABELS.get(a.status, "Programada"),
         "notes": a.notes,
         "private": bool(a.private),
         "show_on_wall": bool(a.show_on_wall),
@@ -1093,7 +1103,7 @@ def overview(session: SessionDep, member: CurrentMember) -> dict:
         appts = [
             a for a in session.exec(
                 select(Appointment)
-                .where(Appointment.member_id == m.id, Appointment.status == "scheduled")
+                .where(Appointment.member_id == m.id, Appointment.status.in_(["scheduled", "rescheduled"]))
                 .order_by(Appointment.at)
             ).all()
             if _can_see(a, member)

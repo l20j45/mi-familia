@@ -5,6 +5,7 @@
   import { tempId, isTemp } from '../lib/optimistic.js';
   import { prepareImage } from '../lib/image.js';
   import PrivacyToggle from './PrivacyToggle.svelte';
+  import DoctorField from './DoctorField.svelte';
   import { openPhotos } from '../lib/photoZoom.svelte.js';
 
   let {
@@ -31,6 +32,14 @@
     { key: 'tratamiento', label: 'Tratamiento' },
     { key: 'control', label: 'Control' },
     { key: 'otro', label: 'Otro' },
+  ];
+
+  const STATUS_OPTIONS = [
+    { key: 'pending', label: 'Pendiente' },
+    { key: 'done', label: 'Asistido' },
+    { key: 'missed', label: 'No asistido' },
+    { key: 'rescheduled', label: 'Reagendado' },
+    { key: 'cancelled', label: 'Cancelado' },
   ];
 
   // svelte-ignore state_referenced_locally
@@ -170,6 +179,10 @@
       error = 'Elige la persona y escribe un título.';
       return;
     }
+    if (status === 'rescheduled' && !nextDate) {
+      error = 'Añade la nueva fecha de la cita reagendada.';
+      return;
+    }
     const body = {
       member_id: Number(memberId),
       kind,
@@ -263,7 +276,13 @@
       required
     />
 
-    <input type="text" placeholder="Profesional / centro (opcional)" aria-label="Profesional o centro (opcional)" bind:value={doctor} />
+    <DoctorField
+      bind:value={doctor}
+      bind:place={place}
+      label="Profesional / centro (opcional)"
+      placeholder="Profesional / centro (opcional)"
+      ariaLabel="Profesional o centro (opcional)"
+    />
     <input type="text" placeholder="Lugar (opcional)" aria-label="Lugar (opcional)" bind:value={place} />
 
     <div class="row">
@@ -271,14 +290,23 @@
       <label>Siguiente cita <input type="date" bind:value={nextDate} /></label>
     </div>
 
-    <label>
-      Estado
-      <select bind:value={status}>
-        <option value="pending">Pendiente</option>
-        <option value="done">Completada / asistida</option>
-        <option value="cancelled">Cancelada / no asistida</option>
-      </select>
-    </label>
+    <div class="status-field">
+      <span class="field-label">¿Asististe?</span>
+      <div class="status-row" role="group" aria-label="Estado del seguimiento">
+        {#each STATUS_OPTIONS as st (st.key)}
+          <button
+            type="button"
+            class="status-chip"
+            class:active={status === st.key}
+            onclick={() => (status = st.key)}
+            aria-pressed={status === st.key}
+          >{st.label}</button>
+        {/each}
+      </div>
+      {#if status === 'rescheduled'}
+        <small class="hint">Pon la nueva fecha en «Siguiente cita» para reagendar y actualizar el calendario.</small>
+      {/if}
+    </div>
 
     <textarea
       rows="3"
@@ -422,6 +450,15 @@
   gap: 0.65rem;
 }
 
+.modal > * {
+  flex-shrink: 0;
+}
+
+.modal textarea {
+  min-height: 4.5rem;
+  resize: vertical;
+}
+
 h3 {
   margin: 0;
 }
@@ -459,6 +496,39 @@ label {
   background: var(--primary);
   border-color: var(--primary);
   color: var(--on-primary);
+}
+
+.status-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.field-label {
+  font-size: 0.85rem;
+}
+
+.status-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.status-chip {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.status-chip.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
 }
 
 

@@ -159,13 +159,13 @@
 
   const upcomingAppointments = $derived(
     appointments
-      .filter((a) => a.status === 'scheduled' && a.at && a.at.slice(0, 10) >= todayIso)
+      .filter((a) => (a.status === 'scheduled' || a.status === 'rescheduled') && a.at && a.at.slice(0, 10) >= todayIso)
       .sort((a, b) => a.at.localeCompare(b.at))
       .slice(0, 8)
   );
   const upcomingFollowups = $derived(
     followups
-      .filter((f) => f.status === 'pending' && f.next_date && f.next_date >= todayIso)
+      .filter((f) => (f.status === 'pending' || f.status === 'rescheduled') && f.next_date && f.next_date >= todayIso)
       .sort((a, b) => a.next_date.localeCompare(b.next_date))
       .slice(0, 8)
   );

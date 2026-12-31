@@ -397,6 +397,10 @@
  gap: 0.65rem;
  }
 
+.modal > * {
+  flex-shrink: 0;
+}
+
  h3 {
  margin: 0;
  }

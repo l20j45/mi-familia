@@ -1463,3 +1463,193 @@ test('tablero: varios tableros, pines de nota y lista, y compartir', async ({ pa
   await shareModal.getByRole('button', { name: 'Guardar' }).click();
   await expect(page.locator('.board-title p')).toContainText(`Compartido con ${otherName}`);
 });
+
+test('tablero: los iconos de editar y quitar nota se ven en la tarjeta', async ({ page }) => {
+  await login(page);
+  await page.goto('/#board');
+  await expect(page.getByRole('heading', { name: 'Tablero', level: 2 })).toBeVisible();
+  await expect(page.locator('.empty-state, .boards-bar').first()).toBeVisible();
+  if (await page.locator('.empty-state').count()) {
+    await page.locator('.empty-state').getByRole('button', { name: 'Crear tablero' }).click();
+  } else {
+    await page.locator('.board-tab.new').click();
+  }
+  const modal = page.locator('.modal');
+  await modal.getByLabel('Nombre del tablero').fill(`Iconos E2E ${Date.now()}`);
+  await modal.getByRole('button', { name: 'Crear tablero' }).click();
+
+  await page.locator('.head-actions').getByRole('button', { name: 'Añadir' }).click();
+  const pinModal = page.locator('.modal', { hasText: 'Añadir al tablero' });
+  const noteTitle = `Nota iconos ${Date.now()}`;
+  await pinModal.getByLabel('Título de la nota').fill(noteTitle);
+  await pinModal.getByRole('button', { name: 'Fijar nota' }).click();
+
+  const card = page.locator('.pin-card', { hasText: noteTitle });
+  const edit = card.getByRole('button', { name: 'Editar nota' });
+  const remove = card.getByRole('button', { name: /Quitar/ });
+  await expect(edit).toBeVisible();
+  await expect(remove).toBeVisible();
+  for (const btn of [edit, remove]) {
+    const style = await btn.evaluate((el) => getComputedStyle(el).paddingLeft);
+    expect(style).toBe('0px');
+    const svg = await btn.locator('svg').boundingBox();
+    expect(svg?.width ?? 0).toBeGreaterThan(8);
+    expect(svg?.height ?? 0).toBeGreaterThan(8);
+  }
+});
+
+test('seguimiento: estados asistido, no asistido y reagendado desde la fila', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  const me = await page.request.get('/api/auth/me', { headers: auth }).then((r) => r.json());
+  const pad = (n) => String(n).padStart(2, '0');
+  const isoDay = (offset) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  const title = `Seguimiento estados E2E ${Date.now()}`;
+  const created = await page.request.post('/api/medical/followups', {
+    headers: auth,
+    data: {
+      member_id: me.id,
+      kind: 'control',
+      title,
+      next_date: isoDay(15),
+    },
+  });
+  expect(created.ok()).toBeTruthy();
+  const fid = (await created.json()).id;
+
+  const statusOf = async () => {
+    const rows = await page.request
+      .get('/api/medical/followups', { headers: auth })
+      .then((r) => r.json());
+    return rows.find((f) => f.id === fid);
+  };
+
+  await page.goto('/#seguimiento');
+  await page.reload();
+  const row = page.locator('.seguimiento .row', { hasText: title });
+  await expect(row).toBeVisible();
+
+  await row.getByRole('button', { name: `Marcar ${title} como asistido` }).click();
+  await expect(row.locator('.status-badge')).toHaveText('Asistido');
+  await expect.poll(async () => (await statusOf())?.status).toBe('done');
+
+  await row.getByRole('button', { name: `Marcar ${title} como no asistido` }).click();
+  await expect(row.locator('.status-badge')).toHaveText('No asistido');
+  await expect.poll(async () => (await statusOf())?.status).toBe('missed');
+
+  await row.getByRole('button', { name: `Reagendar ${title}` }).click();
+  const modal = page.locator('.overlay form.modal', { hasText: 'Editar seguimiento' });
+  await expect(modal).toBeVisible();
+  await expect(modal.locator('.status-chip.active')).toHaveText('Reagendado');
+  await modal.getByLabel('Siguiente cita').fill('');
+  await modal.getByRole('button', { name: 'Guardar' }).click();
+  await expect(modal).toContainText('Añade la nueva fecha de la cita reagendada.');
+  await modal.getByLabel('Siguiente cita').fill(isoDay(25));
+  await modal.getByRole('button', { name: 'Guardar' }).click();
+  await expect(modal).toHaveCount(0);
+  await expect.poll(async () => (await statusOf())?.status).toBe('rescheduled');
+  await expect.poll(async () => (await statusOf())?.status_label).toBe('Reagendado');
+
+  await page.reload();
+  await expect(page.locator('.seguimiento .row', { hasText: title }).locator('.status-badge')).toHaveText(
+    'Reagendado'
+  );
+});
+
+test('salud: estados de cita y reagendar cambiando la fecha', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  const me = await page.request.get('/api/auth/me', { headers: auth }).then((r) => r.json());
+  const pad = (n) => String(n).padStart(2, '0');
+  const isoDay = (offset) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  const title = `Cita estados E2E ${Date.now()}`;
+  const created = await page.request.post('/api/medical/appointments', {
+    headers: auth,
+    data: {
+      member_id: me.id,
+      title,
+      at: `${isoDay(12)}T10:30:00`,
+    },
+  });
+  expect(created.ok()).toBeTruthy();
+  const aid = (await created.json()).id;
+
+  const apptOf = async () => {
+    const rows = await page.request
+      .get('/api/medical/appointments', { headers: auth })
+      .then((r) => r.json());
+    return rows.find((a) => a.id === aid);
+  };
+
+  await page.goto('/#salud');
+  await page.reload();
+  const row = page.locator('.salud .row', { hasText: title });
+  await expect(row).toBeVisible();
+
+  await row.getByRole('button', { name: `Marcar ${title} como asistida` }).click();
+  await expect(row.locator('.status-badge')).toHaveText('Asistida');
+  await expect.poll(async () => (await apptOf())?.status).toBe('done');
+
+  await row.getByRole('button', { name: `Marcar ${title} como no asistida` }).click();
+  await expect(row.locator('.status-badge')).toHaveText('No asistida');
+  await expect.poll(async () => (await apptOf())?.status).toBe('missed');
+
+  await row.getByRole('button', { name: `Reagendar ${title}` }).click();
+  const modal = page.locator('.overlay form.modal', { hasText: 'Editar cita' });
+  await expect(modal).toBeVisible();
+  await expect(modal.locator('.status-chip.active')).toHaveText('Reagendada');
+  await modal.locator('input[type="date"]').fill(isoDay(18));
+  await modal.getByRole('button', { name: 'Guardar' }).click();
+  await expect(modal).toHaveCount(0);
+  await expect.poll(async () => (await apptOf())?.status).toBe('rescheduled');
+  await expect.poll(async () => (await apptOf())?.at.startsWith(isoDay(18))).toBe(true);
+});
+
+test('médicos: usar un contacto, guardar uno nuevo y ver bien el textarea de Notas', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  const tag = Date.now();
+  const contactName = `Dra. García E2E ${tag}`;
+  const contactAddress = `Clínica Central E2E ${tag}`;
+  const created = await page.request.post('/api/contacts', {
+    headers: auth,
+    data: { name: contactName, relation: 'Médico', address: contactAddress },
+  });
+  expect(created.ok()).toBeTruthy();
+  const contact = await created.json();
+
+  await page.goto('/#seguimiento');
+  await page.getByRole('button', { name: '+ Seguimiento' }).click();
+  const modal = page.locator('.overlay form.modal', { hasText: 'Nuevo seguimiento' });
+  await expect(modal).toBeVisible();
+
+  // El textarea de Notas no se aplasta bajo la caja de privacidad.
+  const notesBox = await modal.getByLabel('Notas de la consulta').boundingBox();
+  expect(notesBox?.height ?? 0).toBeGreaterThan(55);
+
+  await modal.getByLabel('Usar contacto registrado').selectOption(String(contact.id));
+  await expect(modal.getByLabel('Profesional o centro (opcional)')).toHaveValue(contactName);
+  await expect(modal.getByLabel('Lugar (opcional)')).toHaveValue(contactAddress);
+
+  const newName = `Dr. Nuevo E2E ${tag}`;
+  await modal.getByLabel('Profesional o centro (opcional)').fill(newName);
+  await modal.getByRole('button', { name: 'Guardar en contactos' }).click();
+  await expect(modal).toContainText('guardado en contactos');
+  await expect
+    .poll(async () => {
+      const rows = await page.request.get('/api/contacts', { headers: auth }).then((r) => r.json());
+      return rows.some((c) => c.name === newName && c.relation === 'Médico');
+    })
+    .toBe(true);
+
+  await modal.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(modal).toHaveCount(0);
+});

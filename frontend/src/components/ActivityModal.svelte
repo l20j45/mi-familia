@@ -122,11 +122,19 @@
         add('Paciente', item.patient_name);
         if (item.medical_kind === 'appointment') {
           add('Fecha', fmtDate(item.at));
-          add('Estado', item.status === 'done' ? 'Asistida' : item.status === 'cancelled' ? 'Cancelada' : 'Programada');
+          const apptStatus = {
+            scheduled: 'Programada',
+            done: 'Asistida',
+            missed: 'No asistida',
+            rescheduled: 'Reagendada',
+            cancelled: 'Cancelada',
+          }[item.status] || 'Programada';
+          add('Estado', apptStatus);
         } else if (item.medical_kind === 'followup') {
           add('Tipo', item.kind);
           add('Día', item.day ? fmtDate(item.day) : '');
           add('Próxima cita', item.next_date ? fmtDate(item.next_date) : '');
+          if (item.status) add('Estado', item.status_label || item.status);
         } else {
           add('Día', item.day ? fmtDate(item.day) : '');
           add('Proveedor', item.provider);

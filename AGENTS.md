@@ -255,6 +255,18 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   que con `focusEventId` abre `EventModal` una sola vez. Al cerrar un modal y
   navegar en el mismo clic se usa `whenOverlaysClosed` (`lib/overlay.js`) para
   no apilar otra capa antes de que termine el `history.back()` del anterior.
+- Estados médicos y contactos: seguimientos (`pending`, `done`, `missed`,
+  `rescheduled`, `cancelled` → Pendiente, Asistido, No asistido, Reagendado,
+  Cancelado) y citas (`scheduled`, `done`, `missed`, `rescheduled`,
+  `cancelled` → Programada, Asistida, No asistida, Reagendada, Cancelada).
+  Las filas de Seguimiento y Citas tienen acciones rápidas «Asistí / No asistí
+  / Reagendar»; reagendar en seguimiento exige «Siguiente cita» y en citas
+  cambia fecha/hora; ambos actualizan el evento de calendario (no se crea si
+  está cancelada o no asistida). `DoctorField.svelte` se usa en cita,
+  seguimiento, pendiente médico y estudios: sugiere contactos existentes
+  (rellena doctor y lugar/dirección) y guarda como contacto «Médico» o
+  «Laboratorio» si el nombre no existe. Los modales con scroll usan
+  `.modal > * { flex-shrink: 0 }` para que textareas y campos no se aplasten.
 - Avisos de ubicación: `POST /api/map/me` avisa siempre aunque el otro miembro
   esté mirando el mapa (`bypass_presence=True`); `push.py` registra los envíos
   y rechazos de FCM/WebPush en los logs (`app.push`).

@@ -136,6 +136,34 @@ def test_appointment_creates_updates_and_cancels_calendar_event(client, admin):
     assert mine[0]["title"] == "Cita médica: Bariatra revisión"
     assert mine[0]["start"] == "2027-04-06T11:00:00"
 
+    # Marcarla como no asistida quita el evento; volver a programarla lo recupera.
+    r = client.patch(
+        f"/api/medical/appointments/{aid}",
+        headers=admin,
+        json={
+            "member_id": 1,
+            "title": "Bariatra revisión",
+            "at": "2027-04-06T11:00:00",
+            "status": "missed",
+        },
+    )
+    assert r.status_code == 200
+    assert _events(client, admin, "2027-04-01", "2027-04-30") == []
+    r = client.patch(
+        f"/api/medical/appointments/{aid}",
+        headers=admin,
+        json={
+            "member_id": 1,
+            "title": "Bariatra revisión",
+            "at": "2027-04-06T11:00:00",
+            "status": "rescheduled",
+        },
+    )
+    assert r.status_code == 200
+    events = _events(client, admin, "2027-04-01", "2027-04-30")
+    mine = [e for e in events if e["source_type"] == "appointment" and e["source_id"] == aid]
+    assert len(mine) == 1 and mine[0]["start"] == "2027-04-06T11:00:00"
+
     # Cancelar la cita quita el evento.
     r = client.patch(
         f"/api/medical/appointments/{aid}",

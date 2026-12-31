@@ -38,7 +38,7 @@
  try {
  const appts = await api.get('/api/medical/appointments');
  weekAppointments = appts
-.filter((a) => a.status === 'scheduled' && a.at.slice(0, 10) <= in7 && a.at.slice(0, 10) >= todayIso)
+.filter((a) => (a.status === 'scheduled' || a.status === 'rescheduled') && a.at.slice(0, 10) <= in7 && a.at.slice(0, 10) >= todayIso)
 .sort((a, b) => a.at.localeCompare(b.at))
 .slice(0, 3);
  const home = await api.get('/api/home');
@@ -879,8 +879,12 @@
  const verb =
  item.status === 'done'
  ? 'asistió a la cita médica'
+ : item.status === 'missed'
+ ? 'faltó a la cita médica'
  : item.status === 'cancelled'
  ? 'canceló la cita médica'
+ : item.status === 'rescheduled'
+ ? 'reagendó la cita médica'
  : 'agendó la cita médica';
  return `${verb} «${item.title}»${who}${when ? ` · ${when}` : ''}${item.doctor ? ` · ${item.doctor}` : ''}`;
  }
@@ -1223,7 +1227,7 @@
  api.get('/api/medical/appointments')
 .then((appts) => {
  appointmentsUpcoming = appts
-.filter((a) => a.status === 'scheduled' && a.at.slice(0, 10) >= todayIso)
+.filter((a) => (a.status === 'scheduled' || a.status === 'rescheduled') && a.at.slice(0, 10) >= todayIso)
 .sort((a, b) => a.at.localeCompare(b.at))
 .slice(0, 5);
  })

@@ -15,6 +15,18 @@
 
  let { members = [], initialTab = null, goto = null } = $props();
 
+ const APPT_STATUS_LABELS = {
+ scheduled: 'Programada',
+ done: 'Asistida',
+ missed: 'No asistida',
+ rescheduled: 'Reagendada',
+ cancelled: 'Cancelada',
+ };
+
+ function isActiveStatus(status) {
+ return status === 'scheduled' || status === 'rescheduled';
+ }
+
  const TABS = [
  { key: 'appointments', label: ' Citas médicas' },
  { key: 'records', label: ' Expediente' },
@@ -126,7 +138,7 @@
  for (const m of overview) {
  m.next_appointment =
  appts
- .filter((a) => a.member_id === m.member_id && a.status === 'scheduled' && a.at.slice(0, 10) >= todayIso)
+ .filter((a) => a.member_id === m.member_id && isActiveStatus(a.status) && a.at.slice(0, 10) >= todayIso)
  .sort((a, b) => a.at.localeCompare(b.at))[0] ?? null;
  }
  }
@@ -317,9 +329,10 @@
  return;
  }
  const who = memberOf(body.member_id);
+ const status_label = APPT_STATUS_LABELS[body.status] ?? 'Programada';
  if (existing?.id) {
  const before = { ...existing, photos: existing.photos ?? [] };
- upsertAppt({ ...before, ...body, ...who });
+ upsertAppt({ ...before, ...body, ...who, status_label });
  try {
  const saved = await api.patch(`/api/medical/appointments/${existing.id}`, body);
  upsertAppt(saved);
@@ -330,7 +343,7 @@
  }
  return;
  }
- const tmp = { id: tempId('appt'), ...body, ...who, photos: [] };
+ const tmp = { id: tempId('appt'), ...body, ...who, status_label, photos: [] };
  upsertAppt(tmp);
  let saved;
  try {
@@ -364,9 +377,45 @@
  }
 
  function statusLabel(status) {
- if (status === 'done') return 'asistida';
- if (status === 'cancelled') return 'no asistida';
- return '';
+ return APPT_STATUS_LABELS[status] ?? '';
+ }
+
+ function serializeAppt(a, overrides = {}) {
+ return {
+ member_id: a.member_id,
+ title: a.title,
+ doctor: a.doctor ?? '',
+ place: a.place ?? '',
+ at: a.at,
+ status: a.status ?? 'scheduled',
+ notes: a.notes ?? '',
+ private: !!a.private,
+ show_on_wall: !!a.show_on_wall,
+ ...overrides,
+ };
+ }
+
+ // Marca si asistió o no desde la fila; reagendar abre el modal para cambiar fecha y hora.
+ async function setApptStatus(a, status) {
+ if (isTemp(a.id)) {
+ error = 'Espera a que se guarde la cita.';
+ return;
+ }
+ if (status === 'rescheduled') {
+ editingAppt = { ...a, status: 'rescheduled' };
+ return;
+ }
+ error = '';
+ const before = { ...a };
+ upsertAppt({ ...a, status, status_label: APPT_STATUS_LABELS[status] ?? 'Programada' });
+ try {
+ const saved = await api.patch(`/api/medical/appointments/${a.id}`, serializeAppt(a, { status }));
+ upsertAppt(saved);
+ showCalendarNotice(saved, true);
+ } catch (err) {
+ error = err.message;
+ upsertAppt(before);
+ }
  }
 
  async function removeAppt(appt) {
@@ -390,12 +439,12 @@
  const todayIso = new Date().toISOString().slice(0, 10);
  const upcoming = $derived(
  appts
-.filter((a) => a.status === 'scheduled' && a.at.slice(0, 10) >= todayIso)
+.filter((a) => isActiveStatus(a.status) && a.at.slice(0, 10) >= todayIso)
 .sort((a, b) => a.at.localeCompare(b.at))
 );
  const past = $derived(
  appts
-.filter((a) => a.status !== 'scheduled' || a.at.slice(0, 10) < todayIso)
+.filter((a) => !isActiveStatus(a.status) || a.at.slice(0, 10) < todayIso)
 .sort((a, b) => b.at.localeCompare(a.at))
 );
 
@@ -448,7 +497,7 @@
  <section class="card">
  <h3>Próximas</h3>
  {#each upcoming as a (a.id)}
- <div class="row">
+ <div class="row appt-row">
  <span class="dot" style={`background:${a.member_color}`}></span>
  {#if a.photos?.length}
  <button type="button" class="thumb-wrap" onclick={() => openApptPhotos(a)} title="Ver foto" aria-label={`Ver fotos de ${a.title}`}>
@@ -456,12 +505,26 @@
  {#if a.photos.length > 1}<span class="thumb-more">+{a.photos.length - 1}</span>{/if}
  </button>
  {/if}
+ <div class="row-content">
  <button type="button" class="row-main" onclick={() => (editingAppt = a)}>
  <span class="txt">
+ <span class="title-line">
  <strong>{#if a.private}<span class="priv" title="Cita privada: solo tú la ves"><Lock size={12} strokeWidth={1.5} /></span>{/if}{a.title}</strong>
+ <span class="status-badge {a.status}">{a.status_label || statusLabel(a.status)}</span>
+ </span>
  <small class="muted">{a.member_name}{a.doctor ? ` · ${a.doctor}`: ''}{a.place ? ` · ${a.place}`: ''}</small>
  </span>
  <span class="when">{fmtWhen(a.at)}</span>
+ </button>
+ <div class="row-actions">
+ <button type="button" class="status-btn" class:active={a.status === 'done'} onclick={() => setApptStatus(a, 'done')} aria-label={`Marcar ${a.title} como asistida`}>
+ <Icon name="check" size={13} /> Asistí
+ </button>
+ <button type="button" class="status-btn" class:active={a.status === 'missed'} onclick={() => setApptStatus(a, 'missed')} aria-label={`Marcar ${a.title} como no asistida`}>
+ <Icon name="x" size={13} /> No asistí
+ </button>
+ <button type="button" class="status-btn" class:active={a.status === 'rescheduled'} onclick={() => setApptStatus(a, 'rescheduled')} aria-label={`Reagendar ${a.title}`}>
+ <Icon name="calendar" size={13} /> Reagendar
  </button>
  {#if a.calendar_event_id}
  <button
@@ -473,6 +536,8 @@
  ><Icon name="calendar" size={15} /></button>
  {/if}
  </div>
+ </div>
+ </div>
  {:else}
  <p class="empty">Sin citas programadas</p>
  {/each}
@@ -482,7 +547,7 @@
  <section class="card">
  <h3>Historial</h3>
  {#each past as a (a.id)}
- <div class="row muted-row">
+ <div class="row appt-row muted-row">
  <span class="dot" style={`background:${a.member_color}`}></span>
  {#if a.photos?.length}
  <button type="button" class="thumb-wrap" onclick={() => openApptPhotos(a)} title="Ver foto" aria-label={`Ver fotos de ${a.title}`}>
@@ -490,12 +555,26 @@
  {#if a.photos.length > 1}<span class="thumb-more">+{a.photos.length - 1}</span>{/if}
  </button>
  {/if}
+ <div class="row-content">
  <button type="button" class="row-main" onclick={() => (editingAppt = a)}>
  <span class="txt">
+ <span class="title-line">
  <strong>{#if a.private}<span class="priv" title="Cita privada: solo tú la ves"><Lock size={12} strokeWidth={1.5} /></span>{/if}{a.title}</strong>
- <small class="muted">{a.member_name}{statusLabel(a.status) ? ` · ${statusLabel(a.status)}`: ''}</small>
+ <span class="status-badge {a.status}">{a.status_label || statusLabel(a.status)}</span>
+ </span>
+ <small class="muted">{a.member_name}{a.doctor ? ` · ${a.doctor}`: ''}{a.place ? ` · ${a.place}`: ''}</small>
  </span>
  <span class="when">{fmtWhen(a.at)}</span>
+ </button>
+ <div class="row-actions">
+ <button type="button" class="status-btn" class:active={a.status === 'done'} onclick={() => setApptStatus(a, 'done')} aria-label={`Marcar ${a.title} como asistida`}>
+ <Icon name="check" size={13} /> Asistí
+ </button>
+ <button type="button" class="status-btn" class:active={a.status === 'missed'} onclick={() => setApptStatus(a, 'missed')} aria-label={`Marcar ${a.title} como no asistida`}>
+ <Icon name="x" size={13} /> No asistí
+ </button>
+ <button type="button" class="status-btn" class:active={a.status === 'rescheduled'} onclick={() => setApptStatus(a, 'rescheduled')} aria-label={`Reagendar ${a.title}`}>
+ <Icon name="calendar" size={13} /> Reagendar
  </button>
  {#if a.calendar_event_id}
  <button
@@ -506,6 +585,8 @@
  aria-label={`Ver ${a.title} en el calendario`}
  ><Icon name="calendar" size={15} /></button>
  {/if}
+ </div>
+ </div>
  </div>
  {/each}
  </section>
@@ -699,8 +780,83 @@
  }
 
 .muted-row {
- opacity: 0.65;
- }
+ opacity: 0.85;
+}
+
+.appt-row {
+ align-items: flex-start;
+}
+
+.row-content {
+ flex: 1;
+ min-width: 0;
+ display: flex;
+ flex-direction: column;
+ gap: 0.35rem;
+}
+
+.row-actions {
+ display: flex;
+ flex-wrap: wrap;
+ align-items: center;
+ gap: 0.3rem;
+}
+
+.status-btn {
+ display: inline-flex;
+ align-items: center;
+ gap: 0.25rem;
+ padding: 0.2rem 0.55rem;
+ border: 1px solid var(--border);
+ border-radius: 999px;
+ background: var(--surface-2);
+ color: var(--muted);
+ font-size: 0.72rem;
+ line-height: 1.4;
+ cursor: pointer;
+}
+
+.status-btn:hover {
+ color: var(--text);
+ border-color: var(--border-strong);
+}
+
+.status-btn.active {
+ border-color: var(--primary);
+ background: var(--primary-soft);
+ color: var(--primary);
+}
+
+.title-line {
+ display: flex;
+ align-items: center;
+ gap: 0.4rem;
+ flex-wrap: wrap;
+}
+
+.status-badge {
+ font-size: 0.68rem;
+ border-radius: 999px;
+ padding: 0.05rem 0.45rem;
+ border: 1px solid var(--border);
+ color: var(--muted);
+}
+
+.status-badge.done {
+ color: var(--ok);
+ border-color: rgb(0 217 146 / 0.35);
+}
+
+.status-badge.missed,
+.status-badge.cancelled {
+ color: #e5534b;
+ border-color: #e5534b55;
+}
+
+.status-badge.rescheduled {
+ color: var(--warn);
+ border-color: rgb(232 163 61 / 0.4);
+}
 
 .dot {
  width: 0.65rem;

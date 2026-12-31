@@ -148,6 +148,22 @@ def _iso(value: datetime | None) -> str:
     return value.isoformat() if value else ""
 
 
+APPT_STATUS_LABELS = {
+    "scheduled": "Programada",
+    "done": "Asistida",
+    "missed": "No asistida",
+    "rescheduled": "Reagendada",
+    "cancelled": "Cancelada",
+}
+FOLLOWUP_STATUS_LABELS = {
+    "pending": "Pendiente",
+    "done": "Asistido",
+    "missed": "No asistido",
+    "rescheduled": "Reagendado",
+    "cancelled": "Cancelado",
+}
+
+
 @router.get("")
 def activity_feed(
     session: SessionDep, _: CurrentMember, limit: int = 50, offset: int = 0
@@ -570,6 +586,8 @@ def activity_feed(
             "place": f.place,
             "day": f.day.isoformat() if f.day else None,
             "next_date": f.next_date.isoformat() if f.next_date else None,
+            "status": f.status,
+            "status_label": FOLLOWUP_STATUS_LABELS.get(f.status, "Pendiente"),
             **calendar_fields("followup", f.id),
             "member_id": f.created_by,
             **patient_fields(f.member_id),
@@ -594,6 +612,7 @@ def activity_feed(
             "place": a.place,
             "at": a.at.isoformat(),
             "status": a.status,
+            "status_label": APPT_STATUS_LABELS.get(a.status, "Programada"),
             **calendar_fields("appointment", a.id),
             "member_id": a.created_by,
             **patient_fields(a.member_id),

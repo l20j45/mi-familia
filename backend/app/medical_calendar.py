@@ -15,7 +15,7 @@ from app.ws import manager
 
 
 def _appointment_event(appt: Appointment) -> dict | None:
-    if appt.private or appt.status == "cancelled":
+    if appt.private or appt.status in ("cancelled", "missed"):
         return None
     patient = None
     return {
@@ -36,7 +36,7 @@ def _appointment_event(appt: Appointment) -> dict | None:
 
 
 def _followup_event(fol: FollowUp) -> dict | None:
-    if fol.private or not fol.next_date:
+    if fol.private or not fol.next_date or fol.status in ("cancelled", "missed"):
         return None
     start = datetime.combine(fol.next_date, time.min)
     return {

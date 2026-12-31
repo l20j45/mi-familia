@@ -164,7 +164,7 @@ def test_followup_status(client, admin):
         },
     )
     assert r.status_code == 200, r.text
-    assert r.json()["status"] == "done" and r.json()["status_label"] == "Completada"
+    assert r.json()["status"] == "done" and r.json()["status_label"] == "Asistido"
 
     r = client.patch(
         f"/api/medical/followups/{fid}",
@@ -173,6 +173,86 @@ def test_followup_status(client, admin):
             "member_id": 1,
             "kind": "consulta",
             "title": "Revisión",
+            "status": "inventado",
+        },
+    )
+    assert r.status_code == 422
+
+
+def test_followup_new_statuses(client, admin):
+    r = client.post(
+        "/api/medical/followups",
+        headers=admin,
+        json={"member_id": 1, "kind": "consulta", "title": "Control con estados"},
+    )
+    assert r.status_code == 200, r.text
+    fid = r.json()["id"]
+    expected = {
+        "missed": "No asistido",
+        "rescheduled": "Reagendado",
+        "cancelled": "Cancelado",
+        "pending": "Pendiente",
+    }
+    for status, label in expected.items():
+        r = client.patch(
+            f"/api/medical/followups/{fid}",
+            headers=admin,
+            json={
+                "member_id": 1,
+                "kind": "consulta",
+                "title": "Control con estados",
+                "status": status,
+                "next_date": "2027-08-10" if status == "rescheduled" else None,
+            },
+        )
+        assert r.status_code == 200, r.text
+        data = r.json()
+        assert data["status"] == status
+        assert data["status_label"] == label
+
+
+def test_appointment_new_statuses(client, admin):
+    r = client.post(
+        "/api/medical/appointments",
+        headers=admin,
+        json={
+            "member_id": 1,
+            "title": "Cita con estados",
+            "at": "2027-09-05T09:30:00",
+        },
+    )
+    assert r.status_code == 200, r.text
+    aid = r.json()["id"]
+    assert r.json()["status_label"] == "Programada"
+    expected = {
+        "done": "Asistida",
+        "missed": "No asistida",
+        "rescheduled": "Reagendada",
+        "cancelled": "Cancelada",
+        "scheduled": "Programada",
+    }
+    for status, label in expected.items():
+        r = client.patch(
+            f"/api/medical/appointments/{aid}",
+            headers=admin,
+            json={
+                "member_id": 1,
+                "title": "Cita con estados",
+                "at": "2027-09-05T09:30:00",
+                "status": status,
+            },
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == status
+        assert r.json()["status_label"] == label
+
+    r = client.patch(
+        f"/api/medical/appointments/{aid}",
+        headers=admin,
+        json={
+            "member_id": 1,
+            "title": "Cita con estados",
+            "at": "2027-09-05T09:30:00",
             "status": "inventado",
         },
     )

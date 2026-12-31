@@ -2,6 +2,7 @@
   import { backguard } from '../lib/backguard.js';
  import { api } from '../lib/api.svelte.js';
  import PrivacyToggle from './PrivacyToggle.svelte';
+ import DoctorField from './DoctorField.svelte';
 
  let { memberId, onclose, onsave = null } = $props();
 
@@ -92,16 +93,17 @@
 
  <input type="text" placeholder="Título (Ej. Biometría hemática)" aria-label="Título (Ej. Biometría hemática)" bind:value={title} />
 
- <div class="row">
  <label>
  Fecha del estudio
  <input type="date" bind:value={day} />
  </label>
- <label>
- Laboratorio / clínica
- <input type="text" placeholder="Opcional" aria-label="Opcional" bind:value={provider} />
- </label>
- </div>
+ <DoctorField
+ bind:value={provider}
+ label="Laboratorio / clínica"
+ placeholder="Opcional"
+ ariaLabel="Laboratorio o clínica"
+ relation="Laboratorio"
+ />
 
  <textarea rows="2" placeholder="Notas o resultados destacados…" aria-label="Notas o resultados destacados…" bind:value={notes}></textarea>
 
@@ -157,6 +159,15 @@
  gap: 0.65rem;
  }
 
+ .modal > * {
+ flex-shrink: 0;
+ }
+
+ .modal textarea {
+ min-height: 4.5rem;
+ resize: vertical;
+ }
+
  h3 {
  margin: 0;
  }
@@ -174,12 +185,6 @@
  background: var(--surface-2);
  cursor: pointer;
  font-size: 0.9rem;
- }
-
-.row {
- display: grid;
- grid-template-columns: 1fr 1fr;
- gap: 0.6rem;
  }
 
  label {
