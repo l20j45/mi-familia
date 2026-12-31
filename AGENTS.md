@@ -303,16 +303,18 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
 - `faster-whisper` (ctranslate2) se instala también en la imagen Docker de la Pi; requiere `libgomp1` y `av==16.1.0` (PyAV 17+ rompe faster-whisper 1.2.1).
 - Modelo perezoso en el volumen `/app/data/whisper`; se elige con `WHISPER_MODEL` (por defecto `base`).
 
-## Despliegue (Raspberry Pi 192.168.50.149 vía proxy)
+## Despliegue (Raspberry Pi 192.168.50.149)
 
 ```bash
 docker compose up -d --build     # app en :9040, SQLite en volumen backend-data
 ```
 
-- Acceso actual: `ssh -p 32801 l20j45@proxy112.r3proxy.com` (antes
-  `proxy111.r3proxy.com:31635`; la IP directa `192.168.50.149` puede no verse
-  desde fuera). Publicación completa:
-  `RELEASE_HOST=l20j45@proxy112.r3proxy.com PI_PORT=32801 RUN_E2E=1 ./scripts/release.sh X.Y.Z "Notas"`.
+- Acceso actual (red local): `ssh l20j45@192.168.50.149` (puerto 22; host key
+  nueva aceptada). Los proxies `proxy111.r3proxy.com:30610` y
+  `proxy112.r3proxy.com:32801` no responden; si se usa uno, indicar
+  `RELEASE_HOST` y `PI_PORT`. Publicación completa:
+  `RELEASE_HOST=l20j45@192.168.50.149 PI_PORT=22 RUN_E2E=1 ./scripts/release.sh X.Y.Z "Notas"`.
+- APK: `PI_PORT=22 ./scripts/publish-android.sh l20j45@192.168.50.149 "Notas"`.
 
 - `.env` junto al compose: `SECRET_KEY`, `PAPRA_URL`, `PAPRA_API_KEY`, `PAPRA_ORG_ID`
 - Papra corre en la misma Pi (`documentos`, :1221, https://documentos.l20j45.us)
