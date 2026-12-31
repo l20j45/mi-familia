@@ -801,12 +801,13 @@ class BoardShare(SQLModel, table=True):
 
 
 class BoardPin(SQLModel, table=True):
-    """Elemento fijado en un tablero: nota, lista, receta, pendiente o dieta."""
+    """Elemento fijado en un tablero: nota, lista, receta, salud o dieta."""
 
     id: Optional[int] = Field(default=None, primary_key=True)
     board_id: int = Field(foreign_key="board.id", index=True)
-    kind: str = "note"  # note | list | recipe | medical_pending | diet
+    kind: str = "note"  # note | list | recipe | medical_pending | diet | followup | appointment | medical_study | document
     ref_id: Optional[int] = None
+    ref_key: str = ""  # id externo (documentos de Papra)
     title: str = ""
     body: str = ""
     position: int = 0

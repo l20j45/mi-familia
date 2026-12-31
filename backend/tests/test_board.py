@@ -1,4 +1,10 @@
 """Tableros de foco personales y preferencias de secciones visibles."""
+from datetime import date
+
+from sqlmodel import Session
+
+from app import database
+from app.models import MedicalStudy
 
 
 def _create_board(client, headers, name="Mi tablero"):
@@ -210,3 +216,177 @@ def test_view_prefs_per_member_and_validation(client, admin, member):
     assert r.status_code == 422
     r = client.put("/api/prefs/views", headers=member["headers"], json={"view": "nada", "hidden": True})
     assert r.status_code == 422
+
+
+def test_board_medical_and_document_pins(client, admin, member):
+    board = _create_board(client, admin, "Salud")
+    bid = board["id"]
+
+    recipe = client.post(
+        "/api/medical/followups",
+        headers=admin,
+        json={"member_id": 1, "kind": "receta", "title": "Receta omeprazol", "doctor": "Dra. Pérez"},
+    )
+    assert recipe.status_code == 200, recipe.text
+    recipe = recipe.json()
+    control = client.post(
+        "/api/medical/followups",
+        headers=admin,
+        json={"member_id": 1, "kind": "control", "title": "Control digestivo", "next_date": "2027-02-10"},
+    )
+    assert control.status_code == 200, control.text
+    control = control.json()
+    appt = client.post(
+        "/api/medical/appointments",
+        headers=admin,
+        json={
+            "member_id": 1,
+            "title": "Dermatología",
+            "at": "2027-03-05T10:30:00",
+            "place": "Clínica",
+        },
+    )
+    assert appt.status_code == 200, appt.text
+    appt = appt.json()
+    with Session(database.engine) as s:
+        study = MedicalStudy(
+            member_id=1,
+            kind="analisis",
+            title="Analítica general",
+            day=date(2027, 1, 20),
+            provider="Laboratorio",
+            papra_id="study-papra-1",
+            filename="analitica.pdf",
+            created_by=1,
+        )
+        s.add(study)
+        s.commit()
+        s.refresh(study)
+        study_id = study.id
+
+    refs = [
+        ("followup", recipe["id"]),
+        ("followup", control["id"]),
+        ("appointment", appt["id"]),
+        ("medical_study", study_id),
+    ]
+    for kind, ref_id in refs:
+        r = client.post(
+            f"/api/board/boards/{bid}/pins",
+            headers=admin,
+            json={"kind": kind, "ref_id": ref_id},
+        )
+        assert r.status_code == 200, r.text
+
+    doc = client.post(
+        f"/api/board/boards/{bid}/pins",
+        headers=admin,
+        json={"kind": "document", "ref_key": "papra-doc-1", "title": "Informe del colegio.pdf"},
+    )
+    assert doc.status_code == 200, doc.text
+    assert doc.json()["title"] == "Informe del colegio.pdf"
+    assert doc.json()["ref_key"] == "papra-doc-1"
+
+    detail = client.get(f"/api/board/boards/{bid}", headers=admin).json()
+    by_ref = {(p["kind"], p["ref_id"]): p for p in detail["pins"] if p["ref_id"]}
+    rec_pin = by_ref[("followup", recipe["id"])]
+    assert rec_pin["available"] is True
+    assert rec_pin["source"]["followup"]["kind_label"] == "Receta"
+    assert rec_pin["source"]["followup"]["doctor"] == "Dra. Pérez"
+    ctrl_pin = by_ref[("followup", control["id"])]
+    assert ctrl_pin["source"]["followup"]["kind_label"] == "Control"
+    assert ctrl_pin["source"]["followup"]["next_date"] == "2027-02-10"
+    appt_pin = by_ref[("appointment", appt["id"])]
+    assert appt_pin["source"]["appointment"]["title"] == "Dermatología"
+    assert appt_pin["source"]["appointment"]["status_label"] == "Programada"
+    study_pin = by_ref[("medical_study", study_id)]
+    assert study_pin["source"]["study"]["title"] == "Analítica general"
+    assert study_pin["source"]["study"]["url"] == "/api/papra/documents/study-papra-1/file"
+    doc_pin = next(p for p in detail["pins"] if p["kind"] == "document")
+    assert doc_pin["available"] is True
+    assert doc_pin["source"]["document"]["id"] == "papra-doc-1"
+    assert doc_pin["source"]["document"]["name"] == "Informe del colegio.pdf"
+    assert doc_pin["source"]["document"]["url"] == "/api/papra/documents/papra-doc-1/file"
+
+    # Validaciones.
+    assert client.post(
+        f"/api/board/boards/{bid}/pins",
+        headers=admin,
+        json={"kind": "document"},
+    ).status_code == 422
+    assert client.post(
+        f"/api/board/boards/{bid}/pins",
+        headers=admin,
+        json={"kind": "followup", "ref_id": 9999},
+    ).status_code == 404
+    assert client.post(
+        f"/api/board/boards/{bid}/pins",
+        headers=admin,
+        json={"kind": "appointment", "ref_id": 9999},
+    ).status_code == 404
+    assert client.post(
+        f"/api/board/boards/{bid}/pins",
+        headers=admin,
+        json={"kind": "medical_study", "ref_id": 9999},
+    ).status_code == 404
+
+    # Al borrar la fuente el pin sigue, pero no disponible.
+    assert client.delete(f"/api/medical/followups/{recipe['id']}", headers=admin).status_code == 200
+    detail = client.get(f"/api/board/boards/{bid}", headers=admin).json()
+    rec_pin = next(p for p in detail["pins"] if p["ref_id"] == recipe["id"] and p["kind"] == "followup")
+    assert rec_pin["available"] is False and rec_pin["reason"]
+
+    # Privacidad: un seguimiento/estudio privado no lo ve el invitado, y un
+    # documento que es un estudio privado tampoco.
+    private_follow = client.post(
+        "/api/medical/followups",
+        headers=admin,
+        json={"member_id": 1, "kind": "control", "title": "Privado", "private": True},
+    )
+    assert private_follow.status_code == 200, private_follow.text
+    private_follow = private_follow.json()
+    with Session(database.engine) as s:
+        private_study = MedicalStudy(
+            member_id=1,
+            kind="analisis",
+            title="Estudio privado",
+            papra_id="private-papra-doc",
+            filename="privado.pdf",
+            private=True,
+            created_by=1,
+        )
+        s.add(private_study)
+        s.commit()
+        s.refresh(private_study)
+        private_study_id = private_study.id
+    for payload in [
+        {"kind": "followup", "ref_id": private_follow["id"]},
+        {"kind": "medical_study", "ref_id": private_study_id},
+        {"kind": "document", "ref_key": "private-papra-doc", "title": "Privado.pdf"},
+    ]:
+        r = client.post(f"/api/board/boards/{bid}/pins", headers=admin, json=payload)
+        assert r.status_code == 200, r.text
+
+    # El miembro no puede fijar directamente una fuente privada ajena.
+    own = _create_board(client, member["headers"], "María")
+    assert client.post(
+        f"/api/board/boards/{own['id']}/pins",
+        headers=member["headers"],
+        json={"kind": "followup", "ref_id": private_follow["id"]},
+    ).status_code == 404
+    assert client.post(
+        f"/api/board/boards/{own['id']}/pins",
+        headers=member["headers"],
+        json={"kind": "medical_study", "ref_id": private_study_id},
+    ).status_code == 404
+
+    r = client.put(f"/api/board/boards/{bid}/shares", headers=admin, json={"member_ids": [member["id"]]})
+    assert r.status_code == 200, r.text
+    shared = client.get(f"/api/board/boards/{bid}", headers=member["headers"]).json()
+    for pin in shared["pins"]:
+        if pin["kind"] == "followup" and pin["ref_id"] == private_follow["id"]:
+            assert pin["available"] is False
+        if pin["kind"] == "medical_study" and pin["ref_id"] == private_study_id:
+            assert pin["available"] is False
+        if pin["kind"] == "document" and pin["ref_key"] == "private-papra-doc":
+            assert pin["available"] is False

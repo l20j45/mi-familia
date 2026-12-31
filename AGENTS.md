@@ -193,10 +193,13 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   (`switchView` redirige a Inicio si la sección está oculta).
 - Tablero de foco personal (`routers/board.py`, `Board.svelte`, modelos
   `Board`, `BoardShare`, `BoardPin`): varios tableros por miembro, pines de nota
-  (`title`/`body` propios), lista, receta, pendiente médico y dieta (enlazan al
-  registro original y el servidor resuelve la vista previa respetando listas
-  privadas; si la fuente desaparece el pin queda «no disponible»). El dueño
-  edita y comparte con miembros concretos en solo lectura
+  (`title`/`body` propios), lista, receta de cocina, seguimiento médico
+  (recetas, controles, consultas y tratamientos), cita médica, estudio médico,
+  pendiente médico, dieta y documento de Papra (`ref_key`, `title` propio y
+  descarga con `api.download`). Enlazan al registro original y el servidor
+  resuelve la vista previa respetando la privacidad (listas, seguimientos,
+  citas y estudios privados); si la fuente desaparece el pin queda «no
+  disponible». El dueño edita y comparte con miembros concretos en solo lectura
   (`PUT /api/board/boards/{id}/shares`); WS `board.changed` solo a los
   implicados. Añadir/editar/borrar pines es optimista con cola offline; desde el
   pin de lista se abren los elementos y se marcan hechos, y la lista se abre en

@@ -1,4 +1,4 @@
-"""Tableros de foco personales: notas, listas, recetas, pendientes y dietas.
+"""Tableros de foco personales: notas, listas, recetas, salud, documentos y dietas.
 
 Cada miembro tiene sus tableros; puede compartirlos en solo lectura con otros
 miembros de la familia. Los pines referencian el elemento original y el
@@ -13,12 +13,15 @@ from sqlmodel import select
 
 from app.deps import CurrentMember, SessionDep
 from app.models import (
+    Appointment,
     Board,
     BoardPin,
     BoardShare,
+    FollowUp,
     ListItem,
     MedicalDietFile,
     MedicalPending,
+    MedicalStudy,
     Member,
     Recipe,
     RecipePhoto,
@@ -26,11 +29,23 @@ from app.models import (
     full_name,
     utcnow,
 )
+from app.routers import papra as papra_proxy
+from app.routers.medical import _serialize_appt, _serialize_followup, _serialize_study
 from app.ws import manager
 
 router = APIRouter(prefix="/api/board", tags=["board"])
 
-PIN_KINDS = {"note", "list", "recipe", "medical_pending", "diet"}
+PIN_KINDS = {
+    "note",
+    "list",
+    "recipe",
+    "medical_pending",
+    "diet",
+    "followup",
+    "appointment",
+    "medical_study",
+    "document",
+}
 PENDING_KINDS = {"cita": "Cita pendiente", "tema": "Tema médico"}
 MAX_NOTE_TITLE = 120
 MAX_NOTE_BODY = 2000
@@ -51,6 +66,7 @@ class SharesInput(BaseModel):
 class PinInput(BaseModel):
     kind: str
     ref_id: Optional[int] = None
+    ref_key: Optional[str] = None
     title: str = ""
     body: str = ""
 
@@ -188,6 +204,10 @@ def _resolve_list(session: SessionDep, lst: TaskList) -> dict:
     }
 
 
+def _can_see(obj, viewer: Member) -> bool:
+    return not bool(getattr(obj, "private", False)) or obj.created_by == viewer.id
+
+
 def _resolve_source(
     session: SessionDep, pin: BoardPin, viewer: Member
 ) -> tuple[bool, Optional[dict], str]:
@@ -242,6 +262,32 @@ def _resolve_source(
                 "created_at": f.created_at.isoformat() if f.created_at else None,
             }
         }, ""
+    if pin.kind == "followup":
+        f = session.get(FollowUp, pin.ref_id) if pin.ref_id else None
+        if f is None or not _can_see(f, viewer):
+            return False, None, "Seguimiento no disponible"
+        return True, {"followup": _serialize_followup(f, session)}, ""
+    if pin.kind == "appointment":
+        a = session.get(Appointment, pin.ref_id) if pin.ref_id else None
+        if a is None or not _can_see(a, viewer):
+            return False, None, "Cita no disponible"
+        return True, {"appointment": _serialize_appt(a, session)}, ""
+    if pin.kind == "medical_study":
+        st = session.get(MedicalStudy, pin.ref_id) if pin.ref_id else None
+        if st is None or not _can_see(st, viewer):
+            return False, None, "Estudio no disponible"
+        return True, {"study": _serialize_study(st, session)}, ""
+    if pin.kind == "document":
+        doc_id = (pin.ref_key or "").strip()
+        if not doc_id or papra_proxy._study_access_denied(doc_id, viewer.id):
+            return False, None, "Documento no disponible"
+        return True, {
+            "document": {
+                "id": doc_id,
+                "name": pin.title or "Documento",
+                "url": f"/api/papra/documents/{doc_id}/file",
+            }
+        }, ""
     return False, None, "Elemento no disponible"
 
 
@@ -252,6 +298,7 @@ def _serialize_pin(session: SessionDep, pin: BoardPin, viewer: Member) -> dict:
         "board_id": pin.board_id,
         "kind": pin.kind,
         "ref_id": pin.ref_id,
+        "ref_key": pin.ref_key,
         "title": pin.title,
         "body": pin.body,
         "position": pin.position,
@@ -281,6 +328,18 @@ def _ensure_source_visible(
     elif kind == "diet":
         if session.get(MedicalDietFile, ref_id) is None:
             raise HTTPException(status_code=404, detail="Dieta no encontrada")
+    elif kind == "followup":
+        item = session.get(FollowUp, ref_id)
+        if item is None or not _can_see(item, owner):
+            raise HTTPException(status_code=404, detail="Seguimiento no encontrado")
+    elif kind == "appointment":
+        item = session.get(Appointment, ref_id)
+        if item is None or not _can_see(item, owner):
+            raise HTTPException(status_code=404, detail="Cita no encontrada")
+    elif kind == "medical_study":
+        item = session.get(MedicalStudy, ref_id)
+        if item is None or not _can_see(item, owner):
+            raise HTTPException(status_code=404, detail="Estudio no encontrado")
     else:
         raise HTTPException(status_code=422, detail="Tipo de elemento no válido")
     return int(ref_id)
@@ -403,6 +462,7 @@ async def create_pin(
     title = ""
     text = ""
     ref_id: Optional[int] = None
+    ref_key = (body.ref_key or "").strip()
     if kind == "note":
         title = (body.title or "").strip()
         text = (body.body or "").strip()
@@ -412,6 +472,12 @@ async def create_pin(
             raise HTTPException(status_code=422, detail="El título de la nota es demasiado largo")
         if len(text) > MAX_NOTE_BODY:
             raise HTTPException(status_code=422, detail="La nota es demasiado larga")
+    elif kind == "document":
+        if not ref_key:
+            raise HTTPException(status_code=422, detail="Falta el documento que quieres fijar")
+        if len(ref_key) > 200:
+            raise HTTPException(status_code=422, detail="El documento no es válido")
+        title = (body.title or "").strip()[:200] or "Documento"
     else:
         ref_id = _ensure_source_visible(session, kind, body.ref_id, member)
     positions = [
@@ -422,6 +488,7 @@ async def create_pin(
         board_id=board.id,
         kind=kind,
         ref_id=ref_id,
+        ref_key=ref_key if kind == "document" else "",
         title=title,
         body=text,
         position=(max(positions) + 1) if positions else 0,

@@ -1653,3 +1653,127 @@ test('médicos: usar un contacto, guardar uno nuevo y ver bien el textarea de No
   await modal.getByRole('button', { name: 'Cancelar' }).click();
   await expect(modal).toHaveCount(0);
 });
+
+test('tablero: fijar receta médica, control, cita médica y documento', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  const me = await page.request.get('/api/auth/me', { headers: auth }).then((r) => r.json());
+  const tag = Date.now();
+  const pad = (n) => String(n).padStart(2, '0');
+  const isoDay = (offset) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  const boardName = `Salud tablero E2E ${tag}`;
+  const boardRes = await page.request.post('/api/board/boards', {
+    headers: auth,
+    data: { name: boardName },
+  });
+  expect(boardRes.ok()).toBeTruthy();
+  const board = await boardRes.json();
+
+  const recipeRes = await page.request.post('/api/medical/followups', {
+    headers: auth,
+    data: {
+      member_id: me.id,
+      kind: 'receta',
+      title: `Receta médica E2E ${tag}`,
+      doctor: 'Dra. García',
+      status: 'pending',
+    },
+  });
+  expect(recipeRes.ok()).toBeTruthy();
+  const recipe = await recipeRes.json();
+
+  const controlRes = await page.request.post('/api/medical/followups', {
+    headers: auth,
+    data: {
+      member_id: me.id,
+      kind: 'control',
+      title: `Control médico E2E ${tag}`,
+      next_date: isoDay(20),
+    },
+  });
+  expect(controlRes.ok()).toBeTruthy();
+  const control = await controlRes.json();
+
+  const apptRes = await page.request.post('/api/medical/appointments', {
+    headers: auth,
+    data: {
+      member_id: me.id,
+      title: `Cita tablero E2E ${tag}`,
+      at: `${isoDay(10)}T09:30:00`,
+      place: 'Clínica E2E',
+    },
+  });
+  expect(apptRes.ok()).toBeTruthy();
+  const appt = await apptRes.json();
+
+  const docId = `doc-e2e-${tag}`;
+  const docName = `Informe E2E ${tag}.pdf`;
+  await page.route('**/api/papra/documents', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: docId,
+          name: docName,
+          size: 2048,
+          mime_type: 'application/pdf',
+          created_at: '2026-12-01T10:00:00',
+          tags: ['family'],
+        },
+      ],
+    })
+  );
+
+  await page.goto('/#board');
+  await page.locator('.board-tab', { hasText: boardName }).click();
+  await expect(page.locator('.board-title h3')).toHaveText(boardName);
+
+  async function addPin(kindLabel, selectLabel, optionValue) {
+    await page.locator('.head-actions').getByRole('button', { name: 'Añadir' }).click();
+    const modal = page.locator('.modal', { hasText: 'Añadir al tablero' });
+    await modal.locator('.kind-tabs button', { hasText: kindLabel }).click();
+    await modal.getByLabel(selectLabel).selectOption(optionValue);
+    await modal.getByRole('button', { name: 'Fijar en el tablero' }).click();
+    await expect(modal).toHaveCount(0);
+  }
+
+  await addPin('Seguimiento médico', 'Seguimiento médico', String(recipe.id));
+  const recipeCard = page.locator('.pin-card', { hasText: recipe.title });
+  await expect(recipeCard).toBeVisible();
+  await expect(recipeCard).toContainText('Receta');
+  await expect(recipeCard).toContainText('Pendiente');
+
+  await addPin('Seguimiento médico', 'Seguimiento médico', String(control.id));
+  const controlCard = page.locator('.pin-card', { hasText: control.title });
+  await expect(controlCard).toBeVisible();
+  await expect(controlCard).toContainText('Control');
+  await expect(controlCard).toContainText('Siguiente cita');
+
+  await addPin('Cita médica', 'Cita médica', String(appt.id));
+  const apptCard = page.locator('.pin-card', { hasText: appt.title });
+  await expect(apptCard).toBeVisible();
+  await expect(apptCard).toContainText('Programada');
+  await expect(apptCard).toContainText('Clínica E2E');
+
+  await addPin('Documento', 'Documento', docId);
+  const docCard = page.locator('.pin-card', { hasText: docName });
+  await expect(docCard).toBeVisible();
+  await expect(docCard.getByRole('button', { name: 'Abrir documento' })).toBeVisible();
+  await expect(docCard.getByRole('button', { name: 'Ver en Documentos' })).toBeVisible();
+
+  // Persistencia: al recargar siguen todos.
+  await page.reload();
+  await page.locator('.board-tab', { hasText: boardName }).click();
+  await expect(page.locator('.pin-card', { hasText: recipe.title })).toBeVisible();
+  await expect(page.locator('.pin-card', { hasText: docName })).toBeVisible();
+
+  // El tablero guarda los pines con la fuente correcta.
+  const detail = await page.request
+    .get(`/api/board/boards/${board.id}`, { headers: auth })
+    .then((r) => r.json());
+  const kinds = detail.pins.map((p) => p.kind).sort();
+  expect(kinds).toEqual(['appointment', 'document', 'followup', 'followup']);
+});

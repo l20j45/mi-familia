@@ -1,7 +1,8 @@
 <script>
   import {
     Pin, Plus, X, Trash2, Pencil, Users, StickyNote, ListChecks, BookOpen,
-    Stethoscope, FileText, ExternalLink, Loader2, Check,
+    Stethoscope, FileText, ExternalLink, Loader2, Check, ClipboardList,
+    CalendarDays, FlaskConical, FolderOpen, Download,
   } from 'lucide-svelte';
   import { api, session, mediaUrl } from '../lib/api.svelte.js';
   import { on } from '../lib/realtime.js';
@@ -14,7 +15,11 @@
   const PIN_KINDS = [
     { key: 'note', label: 'Nota', icon: StickyNote },
     { key: 'list', label: 'Lista', icon: ListChecks },
-    { key: 'recipe', label: 'Receta', icon: BookOpen },
+    { key: 'recipe', label: 'Receta de cocina', icon: BookOpen },
+    { key: 'document', label: 'Documento', icon: FolderOpen },
+    { key: 'followup', label: 'Seguimiento médico', icon: ClipboardList },
+    { key: 'appointment', label: 'Cita médica', icon: CalendarDays },
+    { key: 'medical_study', label: 'Estudio médico', icon: FlaskConical },
     { key: 'medical_pending', label: 'Pendiente médico', icon: Stethoscope },
     { key: 'diet', label: 'Dieta', icon: FileText },
   ];
@@ -48,8 +53,18 @@
   let pinBusy = $state(false);
   let pickLoading = $state(false);
   let pickError = $state('');
-  let pickItems = $state({ list: [], recipe: [], medical_pending: [], diet: [] });
+  let pickItems = $state({
+    list: [],
+    recipe: [],
+    medical_pending: [],
+    diet: [],
+    followup: [],
+    appointment: [],
+    medical_study: [],
+    document: [],
+  });
   let recipeOpen = $state(null);
+  let downloading = $state('');
 
   let detailSeq = 0;
   let syncTimer = null;
@@ -82,6 +97,32 @@
         label: `${f.title || f.original_name}${f.original_name && f.title ? ` · ${f.original_name}` : ''}`,
       }));
     }
+    if (pinKind === 'followup') {
+      return (pickItems.followup ?? []).map((p) => ({
+        value: String(p.id),
+        label: `${p.kind_label} · ${p.title} (${p.member_name})${p.next_date ? ` · ${fmtShortDate(p.next_date)}` : ''} · ${p.status_label}`,
+      }));
+    }
+    if (pinKind === 'appointment') {
+      return [...(pickItems.appointment ?? [])]
+        .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+        .map((a) => ({
+          value: String(a.id),
+          label: `${a.title} · ${a.member_name} · ${fmtDateTime(a.at)} · ${a.status_label ?? ''}`,
+        }));
+    }
+    if (pinKind === 'medical_study') {
+      return (pickItems.medical_study ?? []).map((st) => ({
+        value: String(st.id),
+        label: `${st.title} · ${st.kind_label} · ${st.member_name}${st.day ? ` · ${fmtShortDate(st.day)}` : ''}`,
+      }));
+    }
+    if (pinKind === 'document') {
+      return (pickItems.document ?? []).map((d) => ({
+        value: String(d.id),
+        label: `${d.name}${d.created_at ? ` · ${fmtShortDate(d.created_at)}` : ''}`,
+      }));
+    }
     return [];
   });
 
@@ -90,6 +131,10 @@
     if (pinKind === 'recipe') return 'Receta';
     if (pinKind === 'medical_pending') return 'Pendiente médico';
     if (pinKind === 'diet') return 'Dieta';
+    if (pinKind === 'followup') return 'Seguimiento médico';
+    if (pinKind === 'appointment') return 'Cita médica';
+    if (pinKind === 'medical_study') return 'Estudio médico';
+    if (pinKind === 'document') return 'Documento';
     return 'Elemento';
   });
 
@@ -99,8 +144,26 @@
     if (pinKind === 'recipe') return 'Todavía no hay recetas en el recetario.';
     if (pinKind === 'medical_pending') return 'No hay pendientes médicos.';
     if (pinKind === 'diet') return 'Todavía no hay dietas subidas.';
+    if (pinKind === 'followup') return 'No hay recetas, controles ni seguimientos todavía.';
+    if (pinKind === 'appointment') return 'No hay citas médicas todavía.';
+    if (pinKind === 'medical_study') return 'No hay estudios médicos todavía.';
+    if (pinKind === 'document') return 'No hay documentos en Papra todavía.';
     return '';
   });
+
+  function fmtShortDate(iso) {
+    if (!iso) return '';
+    const day = String(iso).slice(0, 10);
+    const [y, m, d] = day.split('-');
+    return y && m && d ? `${d}/${m}/${y.slice(2, 4)}` : day;
+  }
+
+  function fmtDateTime(iso) {
+    if (!iso) return '';
+    const day = fmtShortDate(iso);
+    const time = String(iso).slice(11, 16);
+    return time ? `${day} · ${time}` : day;
+  }
 
   function kindMeta(kind) {
     return PIN_KINDS.find((k) => k.key === kind) ?? PIN_KINDS[0];
@@ -114,6 +177,10 @@
     if (pin.kind === 'diet') {
       return pin.source?.diet?.title || pin.source?.diet?.original_name || 'Dieta';
     }
+    if (pin.kind === 'followup') return pin.source?.followup?.title || 'Seguimiento médico';
+    if (pin.kind === 'appointment') return pin.source?.appointment?.title || 'Cita médica';
+    if (pin.kind === 'medical_study') return pin.source?.study?.title || 'Estudio médico';
+    if (pin.kind === 'document') return pin.source?.document?.name || pin.title || 'Documento';
     return 'Elemento';
   }
 
@@ -191,8 +258,10 @@
         t.startsWith('list.') ||
         t.startsWith('lists.') ||
         t.startsWith('recipe.') ||
-        t.startsWith('medical.pending') ||
-        t.startsWith('medical.diet')
+        t.startsWith('medical.') ||
+        t.startsWith('followup.') ||
+        t.startsWith('appointment.') ||
+        t.startsWith('document.')
       ) {
         scheduleSourceReload();
       }
@@ -423,6 +492,22 @@
       } else if (kind === 'diet') {
         const data = await api.get('/api/medical/diets');
         pickItems.diet = data?.files ?? [];
+      } else if (kind === 'followup') {
+        const data = await api.get('/api/medical/followups');
+        pickItems.followup = Array.isArray(data) ? data : [];
+      } else if (kind === 'appointment') {
+        const data = await api.get('/api/medical/appointments');
+        pickItems.appointment = Array.isArray(data) ? data : [];
+      } else if (kind === 'medical_study') {
+        const lists = await Promise.all(
+          (members ?? []).map((m) =>
+            api.get(`/api/medical/studies?member_id=${m.id}`).catch(() => [])
+          )
+        );
+        pickItems.medical_study = lists.flat();
+      } else if (kind === 'document') {
+        const data = await api.get('/api/papra/documents', { silent: true });
+        pickItems.document = Array.isArray(data) ? data : [];
       }
     } catch (err) {
       pickError = err.message;
@@ -471,12 +556,24 @@
       };
     }
     if (kind === 'diet') return { diet: raw };
+    if (kind === 'followup') return { followup: raw };
+    if (kind === 'appointment') return { appointment: raw };
+    if (kind === 'medical_study') return { study: raw };
+    if (kind === 'document') {
+      return {
+        document: {
+          id: raw.id,
+          name: raw.name,
+          url: `/api/papra/documents/${raw.id}/file`,
+        },
+      };
+    }
     return null;
   }
 
-  function findPicked(kind, refId) {
+  function findPicked(kind, ref) {
     const list = pickItems[kind] ?? [];
-    return list.find((x) => x.id === refId) ?? null;
+    return list.find((x) => String(x.id) === String(ref)) ?? null;
   }
 
   async function submitPin(e) {
@@ -555,20 +652,23 @@
       modalError = `Elige un elemento para fijar.`;
       return;
     }
-    const refId = Number(selectedRef);
-    const raw = findPicked(pinKind, refId);
+    const isDocument = pinKind === 'document';
+    const raw = findPicked(pinKind, selectedRef);
     if (!raw) {
       modalError = 'El elemento seleccionado ya no está disponible.';
       return;
     }
     const kind = pinKind;
+    const refId = isDocument ? null : Number(selectedRef);
+    const docTitle = isDocument ? raw.name || 'Documento' : '';
     const tmpId = tempId('pin');
     const tmp = {
       id: tmpId,
       board_id: board.id,
       kind,
       ref_id: refId,
-      title: '',
+      ref_key: isDocument ? String(raw.id) : '',
+      title: docTitle,
       body: '',
       position: (board.pins?.length ?? 0) + 1,
       available: true,
@@ -579,10 +679,10 @@
     pinModal = null;
     pinBusy = true;
     try {
-      const saved = await api.post(`/api/board/boards/${board.id}/pins`, {
-        kind,
-        ref_id: refId,
-      });
+      const payload = isDocument
+        ? { kind, ref_key: String(raw.id), title: docTitle }
+        : { kind, ref_id: refId };
+      const saved = await api.post(`/api/board/boards/${board.id}/pins`, payload);
       if (!saved?.queued) {
         board.pins = [...board.pins];
         reconcile(board.pins, tmpId, saved);
@@ -655,13 +755,42 @@
     if (goto) goto('lists', { listId: list.id, kind: list.kind });
     else location.hash = '#lists';
   }
+
+  function openHealth(tab) {
+    if (goto) goto('salud', { tab });
+    else location.hash = '#salud';
+  }
+
+  function openCalendar(eventId) {
+    if (!eventId) return;
+    if (goto) goto('calendar', { eventId });
+    else location.hash = '#calendar';
+  }
+
+  function openDocuments() {
+    if (goto) goto('documents');
+    else location.hash = '#documents';
+  }
+
+  async function downloadDoc(url, name) {
+    if (!url || downloading) return;
+    downloading = url;
+    error = '';
+    try {
+      await api.download(url, name || 'documento');
+    } catch (err) {
+      error = err.message;
+    } finally {
+      downloading = '';
+    }
+  }
 </script>
 
 <div class="board-view">
   <header class="page-head">
     <div>
       <h2>Tablero</h2>
-      <p class="muted">Tu sala de pendientes: notas, listas, recetas, pendientes médicos y dietas a mano.</p>
+      <p class="muted">Tu sala de pendientes: notas, listas, recetas de cocina, salud, documentos y dietas a mano.</p>
     </div>
   </header>
 
@@ -675,9 +804,10 @@
       <span class="empty-icon"><Pin size={22} strokeWidth={1.5} /></span>
       <h3>Crea tu primer tablero</h3>
       <p class="muted">
-        Ten a mano lo que más uses: una nota rápida, una lista pendiente, una receta,
-        un pendiente médico o una dieta. Puedes crear varios tableros y compartirlos
-        con quien quieras de la familia.
+        Ten a mano lo que más uses: una nota rápida, una lista pendiente, una receta
+        de cocina, una receta o un control médico, una cita, un estudio, un documento
+        o una dieta. Puedes crear varios tableros y compartirlos con quien quieras
+        de la familia.
       </p>
       <button type="button" class="primary" onclick={openNewBoard}><Plus size={15} strokeWidth={1.5} /> Crear tablero</button>
     </section>
@@ -821,6 +951,94 @@
                 </label>
                 <p class="muted small">{p.kind_label} · {p.member_name}</p>
                 {#if p.notes}<p class="pin-body">{p.notes}</p>{/if}
+              {:else if pin.kind === 'followup' && pin.source?.followup}
+                {@const f = pin.source.followup}
+                {#if f.photos?.[0]}
+                  <img class="pin-photo" src={mediaUrl(f.photos[0].url)} alt="" loading="lazy" />
+                {/if}
+                <div class="source-badges">
+                  <span class="kind-pill">{f.kind_label}</span>
+                  <span class="status-badge {f.status}">{f.status_label}</span>
+                </div>
+                <h4 class="pin-title">{f.title}</h4>
+                <p class="muted small">
+                  {f.member_name}{f.doctor ? ` · ${f.doctor}` : ''}{f.place ? ` · ${f.place}` : ''}
+                </p>
+                {#if f.next_date}<p class="muted small">Siguiente cita: {fmtShortDate(f.next_date)}</p>{/if}
+                {#if f.notes}<p class="pin-body">{f.notes}</p>{/if}
+                <div class="pin-actions">
+                  <button type="button" class="link-btn" onclick={() => openHealth('followups')}>
+                    Abrir en Salud <ExternalLink size={13} strokeWidth={1.5} />
+                  </button>
+                </div>
+              {:else if pin.kind === 'appointment' && pin.source?.appointment}
+                {@const a = pin.source.appointment}
+                <div class="source-badges">
+                  <span class="status-badge {a.status}">{a.status_label}</span>
+                </div>
+                <h4 class="pin-title">{a.title}</h4>
+                <p class="muted small">{a.member_name} · {fmtDateTime(a.at)}</p>
+                {#if a.doctor || a.place}
+                  <p class="muted small">{a.doctor}{a.doctor && a.place ? ' · ' : ''}{a.place}</p>
+                {/if}
+                {#if a.notes}<p class="pin-body">{a.notes}</p>{/if}
+                <div class="pin-actions">
+                  <button type="button" class="link-btn" onclick={() => openHealth('appointments')}>
+                    Abrir en Salud <ExternalLink size={13} strokeWidth={1.5} />
+                  </button>
+                  {#if a.calendar_event_id}
+                    <button type="button" class="link-btn" onclick={() => openCalendar(a.calendar_event_id)}>
+                      En calendario <CalendarDays size={13} strokeWidth={1.5} />
+                    </button>
+                  {/if}
+                </div>
+              {:else if pin.kind === 'medical_study' && pin.source?.study}
+                {@const st = pin.source.study}
+                <div class="source-badges">
+                  <span class="kind-pill">{st.kind_label}</span>
+                </div>
+                <h4 class="pin-title">{st.title}</h4>
+                <p class="muted small">
+                  {st.member_name}{st.day ? ` · ${fmtShortDate(st.day)}` : ''}{st.provider ? ` · ${st.provider}` : ''}
+                </p>
+                {#if st.notes}<p class="pin-body">{st.notes}</p>{/if}
+                <div class="pin-actions">
+                  {#if st.url}
+                    <button
+                      type="button"
+                      class="link-btn"
+                      onclick={() => downloadDoc(st.url, st.filename || st.title)}
+                      disabled={downloading === st.url}
+                    >
+                      {downloading === st.url ? 'Abriendo…' : 'Abrir estudio'} <Download size={13} strokeWidth={1.5} />
+                    </button>
+                  {/if}
+                  <button type="button" class="link-btn" onclick={() => openHealth('records')}>
+                    Ver en Salud <ExternalLink size={13} strokeWidth={1.5} />
+                  </button>
+                </div>
+              {:else if pin.kind === 'document' && pin.source?.document}
+                {@const doc = pin.source.document}
+                <div class="diet-row">
+                  <FileText size={18} strokeWidth={1.5} />
+                  <div>
+                    <h4 class="pin-title">{doc.name}</h4>
+                    <p class="muted small">Documento</p>
+                  </div>
+                </div>
+                <div class="pin-actions">
+                  <button
+                    type="button"
+                    class="link-btn"
+                    onclick={() => downloadDoc(doc.url, doc.name)}
+                    disabled={downloading === doc.url}
+                  >
+                    {downloading === doc.url ? 'Abriendo…' : 'Abrir documento'} <Download size={13} strokeWidth={1.5} />
+                  </button>
+                  <button type="button" class="link-btn" onclick={openDocuments}>
+                    Ver en Documentos <ExternalLink size={13} strokeWidth={1.5} />
+                  </button>
+                </div>
               {:else if pin.kind === 'diet' && pin.source?.diet}
                 {@const diet = pin.source.diet}
                 <div class="diet-row">
@@ -843,7 +1061,7 @@
         <section class="card empty-board">
           <p class="muted">
             {board.is_owner
-              ? 'Este tablero está vacío. Añade una nota, una lista, una receta, un pendiente médico o una dieta.'
+              ? 'Este tablero está vacío. Añade una nota, una lista, una receta, un seguimiento médico, una cita, un estudio, un documento o una dieta.'
               : 'Este tablero todavía no tiene nada fijado.'}
           </p>
           {#if board.is_owner && !boardQueued}
@@ -1312,6 +1530,55 @@
     flex-wrap: wrap;
     gap: 0.5rem;
     margin-top: 0.1rem;
+  }
+
+  .source-badges {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .kind-pill {
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-strong, var(--text));
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 0.06rem 0.45rem;
+  }
+
+  .status-badge {
+    font-size: 0.68rem;
+    border-radius: 999px;
+    padding: 0.05rem 0.45rem;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .status-badge.done {
+    color: var(--ok);
+    border-color: rgb(0 217 146 / 0.35);
+  }
+
+  .status-badge.missed,
+  .status-badge.cancelled {
+    color: var(--danger);
+    border-color: rgb(229 83 75 / 0.4);
+  }
+
+  .status-badge.rescheduled {
+    color: var(--warn);
+    border-color: rgb(232 163 61 / 0.4);
+  }
+
+  .link-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
   }
 
   .link-btn {

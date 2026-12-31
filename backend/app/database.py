@@ -62,6 +62,7 @@ def _migrate() -> None:
             "show_on_wall": "BOOLEAN NOT NULL DEFAULT 0",
             "status": "VARCHAR NOT NULL DEFAULT 'pending'",
         },
+        "boardpin": {"ref_key": "VARCHAR NOT NULL DEFAULT ''"},
     }
     fresh_cols: set[tuple[str, str]] = set()
     with engine.connect() as conn:
