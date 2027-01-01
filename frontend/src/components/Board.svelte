@@ -9,7 +9,10 @@
   import { on } from '../lib/realtime.js';
   import { tempId, reconcile, takeById, isTemp } from '../lib/optimistic.js';
   import { backguard } from '../lib/backguard.js';
+  import { openPhoto, openPhotos } from '../lib/photoZoom.svelte.js';
+  import { renderMarkdown } from '../lib/markdown.js';
   import RecipeModal from './RecipeModal.svelte';
+  import MarkdownEditor from './MarkdownEditor.svelte';
 
   let { members = [], goto = null } = $props();
 
@@ -1045,6 +1048,16 @@
     else location.hash = '#documents';
   }
 
+  function openPinPhotos(list, index = 0) {
+    const items = (list ?? [])
+      .map((p) => ({
+        src: typeof p?.url === 'string' ? mediaUrl(p.url) : p?.preview || '',
+        alt: p?.caption || 'Foto',
+      }))
+      .filter((x) => x.src);
+    if (items.length) openPhotos(items, index);
+  }
+
   async function downloadDoc(url, name) {
     if (!url || downloading) return;
     downloading = url;
@@ -1174,7 +1187,7 @@
                 <p class="muted unavailable-text">{pin.reason || 'Este elemento ya no está disponible.'}</p>
               {:else if pin.kind === 'note'}
                 {#if pin.title}<h4 class="pin-title">{pin.title}</h4>{/if}
-                {#if pin.body}<p class="pin-body">{pin.body}</p>{/if}
+                {#if pin.body}<div class="pin-body markdown-body">{@html renderMarkdown(pin.body)}</div>{/if}
               {:else if pin.kind === 'list' && pin.source?.list}
                 {@const list = pin.source.list}
                 <div class="pin-list-head">
@@ -1208,7 +1221,15 @@
               {:else if pin.kind === 'recipe' && pin.source?.recipe}
                 {@const recipe = pin.source.recipe}
                 {#if recipe.photos?.[0]}
-                  <img class="pin-photo" src={mediaUrl(recipe.photos[0].url)} alt="" loading="lazy" />
+                  <button
+                    type="button"
+                    class="pin-photo-btn"
+                    onclick={() => openPinPhotos(recipe.photos, 0)}
+                    aria-label={`Ampliar foto de ${recipe.title}`}
+                    title="Ampliar foto"
+                  >
+                    <img class="pin-photo" src={mediaUrl(recipe.photos[0].url)} alt={recipe.photos[0].caption || recipe.title} loading="lazy" />
+                  </button>
                 {/if}
                 <h4 class="pin-title">{recipe.title}</h4>
                 <p class="muted small">{(recipe.ingredients ?? []).length} ingredientes</p>
@@ -1233,7 +1254,15 @@
               {:else if pin.kind === 'followup' && pin.source?.followup}
                 {@const f = pin.source.followup}
                 {#if f.photos?.[0]}
-                  <img class="pin-photo" src={mediaUrl(f.photos[0].url)} alt="" loading="lazy" />
+                  <button
+                    type="button"
+                    class="pin-photo-btn"
+                    onclick={() => openPinPhotos(f.photos, 0)}
+                    aria-label={`Ampliar foto de ${f.title}`}
+                    title="Ampliar foto"
+                  >
+                    <img class="pin-photo" src={mediaUrl(f.photos[0].url)} alt={f.photos[0].caption || f.title} loading="lazy" />
+                  </button>
                 {/if}
                 <div class="source-badges">
                   <span class="kind-pill">{f.kind_label}</span>
@@ -1376,7 +1405,15 @@
                     </div>
                   </div>
                 {:else}
-                  <img class="pin-photo" src={mediaUrl(ph.thumb || ph.url)} alt={ph.caption || 'Foto de la galería'} loading="lazy" />
+                  <button
+                    type="button"
+                    class="pin-photo-btn"
+                    onclick={() => openPhoto(mediaUrl(ph.url || ph.thumb), ph.caption || 'Foto de la galería')}
+                    aria-label={`Ampliar foto ${ph.caption || 'de la galería'}`}
+                    title="Ampliar foto"
+                  >
+                    <img class="pin-photo" src={mediaUrl(ph.thumb || ph.url)} alt={ph.caption || 'Foto de la galería'} loading="lazy" />
+                  </button>
                   {#if ph.caption}<h4 class="pin-title">{ph.caption}</h4>{/if}
                   <p class="muted small">{ph.source_label} · {ph.member_name}</p>
                 {/if}
@@ -1456,7 +1493,15 @@
                 {@const item = pin.source.first_aid}
                 {@const exp = expiryInfo(item.expires_at)}
                 {#if item.image_url}
-                  <img class="pin-photo" src={mediaUrl(item.image_url)} alt="" loading="lazy" />
+                  <button
+                    type="button"
+                    class="pin-photo-btn"
+                    onclick={() => openPhoto(mediaUrl(item.image_url), item.name)}
+                    aria-label={`Ampliar foto de ${item.name}`}
+                    title="Ampliar foto"
+                  >
+                    <img class="pin-photo" src={mediaUrl(item.image_url)} alt={item.name} loading="lazy" />
+                  </button>
                 {/if}
                 <div class="source-badges">
                   <span class="kind-pill">{item.category_label}</span>
@@ -1648,16 +1693,14 @@
               />
             </label>
           {:else}
-            <label>
-              Nota
-              <textarea
-                rows="4"
-                bind:value={noteBody}
-                maxlength="2000"
-                placeholder="Escribe la nota…"
-                aria-label="Texto de la nota"
-              ></textarea>
-            </label>
+            <MarkdownEditor
+              bind:value={noteBody}
+              label="Nota"
+              ariaLabel="Texto de la nota"
+              placeholder="Escribe la nota…"
+              maxlength={2000}
+              rows={4}
+            />
           {/if}
         {:else if pickLoading}
           <p class="loading"><Loader2 size={15} strokeWidth={1.5} class="spin" /> Cargando…</p>
@@ -2078,13 +2121,35 @@
     text-decoration: underline;
   }
 
+  .pin-photo-btn {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: none;
+    cursor: zoom-in;
+    overflow: hidden;
+  }
+
+  .pin-photo-btn:hover .pin-photo {
+    transform: scale(1.02);
+  }
+
+  .pin-photo-btn:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
   .pin-photo {
+    display: block;
     width: 100%;
     max-height: 180px;
     object-fit: cover;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
     background: var(--surface);
+    transition: transform 0.18s ease;
   }
 
   .diet-row {

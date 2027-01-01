@@ -182,7 +182,7 @@ test('seguimiento: subir foto, verla y ampliarla con zoom', async ({ page }) => 
   await expect(page.locator('.zoom-overlay')).toBeVisible();
   await expect(page.locator('.zoom-overlay img')).toHaveJSProperty('complete', true);
   expect(await page.locator('.zoom-overlay img').evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
-  await page.getByRole('button', { name: 'Ampliar foto' }).click();
+  await page.locator('.zoom-overlay').getByRole('button', { name: 'Ampliar foto', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Reducir foto' })).toBeVisible();
   await page.getByRole('button', { name: 'Cerrar visor' }).click();
   await expect(page.locator('.zoom-overlay')).toHaveCount(0);
@@ -1934,6 +1934,13 @@ test('tablero: medicación, contacto, botiquín, evento, cumpleaños, enlace, fo
   const photoCard = page.locator('.pin-card', { hasText: photoCaption });
   await expect(photoCard.locator('img')).toBeVisible();
   await expect(photoCard.locator('img')).toHaveJSProperty('complete', true);
+  await photoCard.getByRole('button', { name: `Ampliar foto ${photoCaption}` }).click();
+  await expect(page.locator('.zoom-overlay')).toBeVisible();
+  await expect(page.locator('.zoom-overlay img')).toHaveJSProperty('complete', true);
+  await page.locator('.zoom-overlay').getByRole('button', { name: 'Ampliar foto', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Reducir foto' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cerrar visor' }).click();
+  await expect(page.locator('.zoom-overlay')).toHaveCount(0);
 
   await addPin('Tarea con fecha', 'Tarea con fecha límite', String(task.id));
   const taskCard = page.locator('.pin-card', { hasText: taskText });
@@ -1996,4 +2003,60 @@ test('listas: fecha límite editable en la fila de la tarea', async ({ page }) =
       return item?.due_date ?? null;
     })
     .toBe('2027-05-20');
+});
+
+
+test('tablero: notas con editor Markdown, vista previa y render en la tarjeta', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  const boardName = `Markdown E2E ${Date.now()}`;
+  const boardRes = await page.request.post('/api/board/boards', {
+    headers: auth,
+    data: { name: boardName },
+  });
+  expect(boardRes.ok()).toBeTruthy();
+  await page.goto('/#board');
+  await page.locator('.board-tab', { hasText: boardName }).click();
+  await expect(page.locator('.board-title h3')).toHaveText(boardName);
+
+  await page.locator('.head-actions').getByRole('button', { name: 'Añadir' }).click();
+  const modal = page.locator('.modal', { hasText: 'Añadir al tablero' });
+  await modal.getByLabel('Título de la nota').fill('Plan Markdown');
+  const markdown = [
+    '# Plan del día',
+    '',
+    '**Llamar** al _fontanero_ y ver [la web](https://example.com).',
+    '',
+    '- Primero',
+    '- [x] Segundo',
+  ].join('\n');
+  await modal.getByLabel('Texto de la nota').fill(markdown);
+  await expect(modal.getByRole('toolbar', { name: 'Formato Markdown' })).toBeVisible();
+  await expect(modal.getByRole('button', { name: 'Negrita' })).toBeVisible();
+
+  await modal.getByRole('button', { name: 'Vista previa' }).click();
+  const preview = modal.locator('.md-preview');
+  await expect(preview.locator('h1')).toHaveText('Plan del día');
+  await expect(preview.locator('strong')).toHaveText('Llamar');
+  await expect(preview.locator('em')).toHaveText('fontanero');
+  await expect(preview.getByRole('link', { name: 'la web' })).toHaveAttribute('href', 'https://example.com');
+
+  // Volver a escribir conserva el contenido y se fija en el tablero.
+  await modal.getByRole('button', { name: 'Escribir' }).click();
+  await expect(modal.getByLabel('Texto de la nota')).toHaveValue(markdown);
+  await modal.getByRole('button', { name: 'Fijar nota' }).click();
+  await expect(modal).toHaveCount(0);
+
+  const card = page.locator('.pin-card', { hasText: 'Plan Markdown' });
+  await expect(card.locator('.markdown-body h1')).toHaveText('Plan del día');
+  await expect(card.locator('.markdown-body strong')).toHaveText('Llamar');
+  await expect(card.locator('.markdown-body em')).toHaveText('fontanero');
+  await expect(card.locator('.markdown-body a')).toHaveAttribute('href', 'https://example.com');
+  await expect(card.locator('.markdown-body li.task-item input')).toBeChecked();
+
+  // Al editar sigue mostrando el Markdown original.
+  await card.getByRole('button', { name: 'Editar nota' }).click();
+  const editModal = page.locator('.modal', { hasText: 'Editar nota' });
+  await expect(editModal.getByLabel('Texto de la nota')).toHaveValue(markdown);
+  await editModal.getByRole('button', { name: 'Cancelar' }).click();
 });
