@@ -17,7 +17,7 @@ from app.models import FcmToken, Member, PushSubscription
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
-APP_VERSION = "1.7.38"
+APP_VERSION = "1.7.39"
 _STARTED_AT = time.time()
 
 
