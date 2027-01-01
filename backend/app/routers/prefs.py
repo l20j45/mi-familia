@@ -34,6 +34,7 @@ VIEW_KEYS = {
     "points",
     "kiosk",
     "ayudas",
+    "changelog",
 }
 
 

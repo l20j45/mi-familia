@@ -57,12 +57,13 @@ CODE_CUR="$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*\([0-9][0-9]*\).*/\1/p
 NEW_CODE=$((CODE_CUR + 1))
 
 echo "== Versión $CURRENT -> $VERSION (versionCode $NEW_CODE) =="
-VERSION="$VERSION" NEW_CODE="$NEW_CODE" python3 - <<'PY'
+VERSION="$VERSION" NEW_CODE="$NEW_CODE" NOTES="$NOTES" python3 - <<'PY'
 import os, re, json
 from pathlib import Path
 
 version = os.environ["VERSION"]
 code = os.environ["NEW_CODE"]
+notes = os.environ.get("NOTES", "")
 
 def rep(path, pattern, replacement, count=1):
     p = Path(path); s = p.read_text()
@@ -79,6 +80,27 @@ p = Path("frontend/src-tauri/tauri.conf.json"); d = json.loads(p.read_text()); d
 p.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n")
 rep("frontend/src-tauri/Cargo.toml", r'^version = "[^"]*"', f'version = "{version}"')
 rep("frontend/src-tauri/Cargo.lock", r'(name = "app"\nversion = )"[^"]*"', rf'\1"{version}"')
+
+# Registro de cambios visible en la app (Novedades / aviso de versión nueva).
+changelog_path = Path("frontend/src/lib/changelog.json")
+if changelog_path.exists():
+    entries = json.loads(changelog_path.read_text())
+    if not any(e.get("version") == version for e in entries):
+        changes = []
+        for line in notes.replace("\r\n", "\n").split("\n"):
+            line = line.strip()
+            m = re.match(r"^(?:[-*•]|\d+[.)])\s+(.+)$", line)
+            if m:
+                changes.append(m.group(1).strip())
+        if not changes:
+            changes = [line.strip() for line in notes.splitlines() if line.strip()]
+        from datetime import date
+        entries.insert(0, {
+            "version": version,
+            "date": date.today().isoformat(),
+            "changes": changes or ["Mejoras y correcciones."],
+        })
+        changelog_path.write_text(json.dumps(entries, ensure_ascii=False, indent=2) + "\n")
 PY
 
 echo "== Pruebas y comprobaciones =="

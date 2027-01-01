@@ -186,7 +186,15 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
 - Vistas bajo demanda: `App.svelte` importa cada sección con `import()`
   dinámico al abrirla (`VIEW_LOADERS`, fallback de error y reintento al volver
   la red) y precarga en segundo plano los trozos visibles para que funcionen sin
-  conexión; el Service Worker los cachea. El menú agrupa Juegos en «Ocio».
+  conexión; el Service Worker los cachea. El menú agrupa Juegos en «Ocio» y
+  Tablero es un acceso fijo arriba del todo, fuera de «Día a día».
+- Registro de cambios y aviso de versión: `lib/changelog.json` guarda las
+  novedades (el release añade la entrada nueva a partir de las notas);
+  `Changelog.svelte` es la sección «Novedades» (grupo Más). Al abrir la app,
+  `App.svelte` compara `APP_VERSION` con `fw_last_seen_version` y con
+  `/api/app/version`: si hay una versión nueva muestra `VersionModal` (cambios,
+  «Ver registro de cambios» y, en Android, descarga de la APK) y un aviso
+  persistente mientras haya actualización pendiente.
 - Secciones visibles por miembro (`routers/prefs.py`, `HiddenView`,
   `GET/PUT /api/prefs/views`): cada miembro oculta o muestra secciones en
   Ajustes → «Secciones visibles» (Inicio y Ajustes siempre quedan). El estado

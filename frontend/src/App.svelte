@@ -5,7 +5,7 @@
  Contact, Users, Monitor, Settings as SettingsIcon, ChevronsLeft, ChevronsRight, ChevronRight, Search as SearchIcon, LogOut, CalendarClock, Map, Menu, X, WifiOff,
  Minimize2, Maximize2,
  Car, Plug, CreditCard, ShieldCheck, PawPrint, BookOpen, ClipboardList, CircleHelp,
- ShoppingCart, ListTodo, Tag, Dices, NotebookPen, BriefcaseMedical, Salad, Award, Pin,
+ ShoppingCart, ListTodo, Tag, Dices, NotebookPen, BriefcaseMedical, Salad, Award, Pin, Sparkles,
  } from 'lucide-svelte';
  import { api, session, settings, loadSettings, updateSessionMember } from './lib/api.svelte.js';
  import { viewPrefs, loadViewPrefs, resetViewPrefs, isViewHidden, applyViewUpdate } from './lib/viewPrefs.svelte.js';
@@ -16,6 +16,8 @@
  import { prefetchOffline, resetOfflinePrefetch } from './lib/offline.svelte.js';
  import Search from './components/Search.svelte';
  import ImageZoom from './components/ImageZoom.svelte';
+ import VersionModal from './components/VersionModal.svelte';
+ import { APP_VERSION, changelogEntry, changesFromNotes, compareVersions } from './lib/changelog.js';
  import Login from './components/Login.svelte';
  import ServerSetup from './components/ServerSetup.svelte';
  // Cada sección se descarga bajo demanda al abrirla (lazy import). El Service
@@ -46,14 +48,15 @@
   ayudas: () => import('./components/Ayudas.svelte'),
   settings: () => import('./components/Settings.svelte'),
   family: () => import('./components/Members.svelte'),
+  changelog: () => import('./components/Changelog.svelte'),
  };
  import { isNativeApp, isDesktopApp, getServerBase } from './lib/server.js';
- import { syncNativePush, initNativeRouting } from './lib/native.js';
+ import { syncNativePush, initNativeRouting, installNativeUpdate } from './lib/native.js';
  import { presenceArea, sendPresence } from './lib/presence.js';
  import { locationSharing, bindLocationSharingVisibility } from './lib/locationSharing.svelte.js';
  import { untrack } from 'svelte';
 
- const HASH_VIEWS = new Set(['dashboard','calendar','schedule','map','lists','board','meals','games','chat','gallery','budget','debts','pantry','casa','maintenance','salud','seguimiento','botiquin','documents','contacts','family','kiosk','ayudas','points','settings']);
+ const HASH_VIEWS = new Set(['dashboard','calendar','schedule','map','lists','board','meals','games','chat','gallery','budget','debts','pantry','casa','maintenance','salud','seguimiento','botiquin','documents','contacts','family','kiosk','ayudas','points','settings','changelog']);
  function initialView() {
  const h = location.hash.replace('#', '');
  return HASH_VIEWS.has(h) ? h : 'dashboard';
@@ -265,6 +268,11 @@ let errorToast = $state('');
 let errorToastTimer = null;
  let updateReady = $state(false);
  let applyingUpdate = false;
+ let versionNotice = $state(null);
+ let serverUpdate = $state(null);
+ let serverUpdateBusy = $state(false);
+ let versionCheckDone = false;
+ const LAST_SEEN_VERSION_KEY = 'fw_last_seen_version';
 
  // Al volver a la app tras un rato, los datos pueden estar viejos: se
  // remonta la vista activa para que se recargue (salvo chat y kiosco, que
@@ -278,21 +286,21 @@ let errorToastTimer = null;
  meals: UtensilsCrossed, games: Dices, chat: MessageSquare, gallery: Images, budget: Wallet,
  debts: HandCoins, pantry: Package, casa: House, maintenance: Wrench,
  salud: Stethoscope, seguimiento: NotebookPen, botiquin: BriefcaseMedical, documents: FolderOpen, contacts: Contact, family: Users,
- points: Award, kiosk: Monitor, ayudas: CircleHelp, settings: SettingsIcon,
+ points: Award, kiosk: Monitor, ayudas: CircleHelp, settings: SettingsIcon, changelog: Sparkles,
  };
  const MENU_LABELS = {
  dashboard: 'Inicio', calendar: 'Calendario', schedule: 'Horario', map: 'Mapa', lists: 'Listas', board: 'Tablero', meals: 'Comidas', games: 'Juegos',
  chat: 'Chat', gallery: 'Fotos', budget: 'Gastos', debts: 'Deudas',
  pantry: 'Despensa', casa: 'Casa', maintenance: 'Mantenim.', salud: 'Salud', seguimiento: 'Seguimiento', botiquin: 'Botiquín', documents: 'Documentos',
- contacts: 'Contactos', family: 'Familia', points: 'Puntos', kiosk: 'Kiosco', ayudas: 'Ayudas', settings: 'Ajustes',
+ contacts: 'Contactos', family: 'Familia', points: 'Puntos', kiosk: 'Kiosco', ayudas: 'Ayudas', changelog: 'Novedades', settings: 'Ajustes',
  };
  const MENU_GROUPS = [
- { label: 'Día a día', items: ['calendar', 'schedule', 'lists', 'board', 'meals', 'chat', 'gallery'] },
+ { label: 'Día a día', items: ['calendar', 'schedule', 'lists', 'meals', 'chat', 'gallery'] },
  { label: 'Ocio', items: ['games'] },
  { label: 'Finanzas', items: ['budget', 'debts'] },
  { label: 'Hogar', items: ['pantry', 'casa', 'maintenance'] },
  { label: 'Salud', items: ['salud', 'seguimiento', 'botiquin'] },
- { label: 'Más', items: ['points', 'documents', 'contacts', 'family', 'map', 'kiosk', 'ayudas'] },
+ { label: 'Más', items: ['points', 'documents', 'contacts', 'family', 'map', 'kiosk', 'ayudas', 'changelog'] },
  ];
  const visibleMenuGroups = $derived(
  MENU_GROUPS.map((g) => ({ ...g, items: g.items.filter((k) => !isViewHidden(k)) })).filter((g) => g.items.length)
@@ -489,6 +497,108 @@ let errorToastTimer = null;
  .catch(() => location.reload());
  }
 
+ function markVersionSeen(version) {
+ try {
+ if (version) localStorage.setItem(LAST_SEEN_VERSION_KEY, String(version));
+ } catch {
+ /* sin almacenamiento */
+ }
+ }
+
+ function dismissVersionNotice() {
+ if (versionNotice) markVersionSeen(versionNotice.version);
+ versionNotice = null;
+ }
+
+ function openLatestChangelog() {
+ dismissVersionNotice();
+ switchView('changelog');
+ }
+
+ function noticeForServer(meta) {
+ const fromNotes = changesFromNotes(meta.notes);
+ const entry = changelogEntry(meta.versionName);
+ return {
+ version: meta.versionName,
+ changes: fromNotes.length ? fromNotes : entry?.changes ?? [],
+ server: true,
+ };
+ }
+
+ function showServerUpdateNotice() {
+ if (!serverUpdate) return;
+ versionNotice = noticeForServer(serverUpdate);
+ }
+
+ async function checkVersionOnOpen() {
+ if (versionCheckDone || !session.token || !session.member) return;
+ versionCheckDone = true;
+ let server = null;
+ try {
+ const meta = await api.get('/api/app/version', { silent: true });
+ if (meta?.versionName && compareVersions(meta.versionName, APP_VERSION) > 0) {
+ server = {
+ versionName: String(meta.versionName),
+ versionCode: Number(meta.versionCode) || 0,
+ notes: String(meta.notes || ''),
+ sha256: String(meta.sha256 || ''),
+ apkAvailable: !!meta.apkAvailable,
+ downloadUrl: String(meta.downloadUrl || ''),
+ };
+ }
+ } catch {
+ /* sin APK publicada en este servidor o sin red */
+ }
+ if (!session.token) return;
+ if (server) {
+ serverUpdate = server;
+ versionNotice = noticeForServer(server);
+ return;
+ }
+ let seen = '';
+ try {
+ seen = localStorage.getItem(LAST_SEEN_VERSION_KEY) || '';
+ } catch {
+ /* sin almacenamiento */
+ }
+ if (seen === APP_VERSION) return;
+ const entry = changelogEntry(APP_VERSION);
+ versionNotice = {
+ version: APP_VERSION,
+ changes: entry?.changes ?? [],
+ server: false,
+ };
+ }
+
+ async function updateFromVersionNotice() {
+ if (!serverUpdate) return;
+ if (isNativeApp()) {
+ if (!serverUpdate.apkAvailable) {
+ dismissVersionNotice();
+ switchView('settings');
+ return;
+ }
+ serverUpdateBusy = true;
+ errorToast = '';
+ try {
+ await installNativeUpdate(serverUpdate);
+ markVersionSeen(serverUpdate.versionName);
+ } catch (err) {
+ errorToast = err?.message ?? 'No se pudo descargar la actualización';
+ } finally {
+ serverUpdateBusy = false;
+ }
+ return;
+ }
+ if (desktopApp) {
+ dismissVersionNotice();
+ switchView('settings');
+ return;
+ }
+ if (updateReady) applyUpdate();
+ else location.reload();
+ }
+
  // Recarga los datos y la vista activa (al volver la red o si algo se rechazó).
  function refreshData() {
  if (!session.token) return;
@@ -525,11 +635,15 @@ let errorToastTimer = null;
  loadSettings();
  registerServiceWorker();
  initOutbox();
+ void checkVersionOnOpen();
  setTimeout(() => void prefetchOffline(), 1200);
  bindLocationSharingVisibility();
  untrack(() => locationSharing.resume());
  } else {
  resetViewPrefs();
+ versionCheckDone = false;
+ versionNotice = null;
+ serverUpdate = null;
  }
  return () => {
  disconnectWS();
@@ -915,6 +1029,8 @@ let errorToastTimer = null;
     return { lists, members, kind: listKind, focusListId: listTargetId, goto: switchView };
    case 'board':
     return { members, goto: switchView };
+   case 'changelog':
+    return {};
    case 'meals':
     return { section: mealSection };
    case 'games':
@@ -1005,6 +1121,7 @@ let errorToastTimer = null;
  </span>
  </div>
  <nav class:compact={navCompact}>
+ {#if !isViewHidden('board')}{@render navItem('board')}{/if}
  {@render navItem('dashboard')}
  <button
  type="button"
@@ -1126,12 +1243,18 @@ let errorToastTimer = null;
  </div>
  </main>
 
- {#if !online || updateReady || outbox.notice || errorToast}
+ {#if !online || updateReady || serverUpdate || outbox.notice || errorToast}
  <div class="notices" aria-live="polite">
- {#if updateReady}
+ {#if updateReady || serverUpdate}
  <div class="notice update" role="status">
- Hay una versión nueva
- <button class="ghost" onclick={applyUpdate}>Recargar</button>
+ {#if serverUpdate && !updateReady}Hay una versión nueva: {serverUpdate.versionName}{:else}Hay una versión nueva{/if}
+ {#if updateReady}<button class="ghost" onclick={applyUpdate}>Recargar</button>{/if}
+ {#if serverUpdate}
+ <button class="ghost" onclick={showServerUpdateNotice}>Ver cambios</button>
+ {#if isNativeApp() && serverUpdate.apkAvailable}
+ <button class="ghost" onclick={updateFromVersionNotice} disabled={serverUpdateBusy}>{serverUpdateBusy ? 'Descargando…' : 'Actualizar'}</button>
+ {/if}
+ {/if}
  </div>
  {/if}
  {#if !online}
@@ -1200,6 +1323,22 @@ let errorToastTimer = null;
  <Search onclose={() => (searchOpen = false)} goto={switchView} />
  {/if}
  <ImageZoom />
+{#if versionNotice}
+ <VersionModal
+ notice={versionNotice}
+ updating={serverUpdateBusy}
+ updateLabel={isNativeApp()
+ ? serverUpdate?.apkAvailable
+ ? 'Descargar e instalar'
+ : 'Ver en Ajustes'
+ : desktopApp
+ ? 'Ir a Ajustes'
+ : 'Recargar'}
+ onupdate={versionNotice.server && serverUpdate ? updateFromVersionNotice : null}
+ onclose={dismissVersionNotice}
+ onviewall={openLatestChangelog}
+ />
+{/if}
 {/if}
 
 <style>

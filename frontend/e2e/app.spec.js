@@ -7,13 +7,27 @@ test.beforeAll(async ({ request }) => {
   expect([200, 400, 403]).toContain(res.status());
 });
 
-async function login(page) {
+async function dismissVersionModal(page) {
+  const modal = page.locator('.version-modal');
+  try {
+    await modal.waitFor({ state: 'visible', timeout: 1500 });
+  } catch {
+    return;
+  }
+  if (await modal.count()) {
+    await modal.getByRole('button', { name: 'Entendido' }).click();
+    await expect(modal).toHaveCount(0);
+  }
+}
+
+async function login(page, { dismissVersion = true } = {}) {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Bienvenida de vuelta' })).toBeVisible();
   await page.getByLabel('Usuario').fill(ADMIN.username);
   await page.getByLabel('Contraseña').fill(ADMIN.password);
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.locator('.rail')).toBeVisible();
+  if (dismissVersion) await dismissVersionModal(page);
 }
 
 async function token(page) {
@@ -1031,6 +1045,9 @@ test('offline: lee de la copia local SQLite/IndexedDB, encola escrituras y las b
   await page.reload();
   await expect(page.locator('.dash')).toBeVisible();
   await debtsCached;
+  // Espera a que terminen de cargarse los trozos precargados (Vite dev)
+  // antes de cortar la red.
+  await page.waitForLoadState('networkidle');
 
   const idbBytes = () =>
     page.evaluate(async () => {
@@ -1255,6 +1272,7 @@ test.describe('móvil', () => {
     await page.getByLabel('Contraseña').fill(ADMIN.password);
     await page.getByRole('button', { name: 'Entrar' }).click();
     await expect(page.locator('.dash')).toBeVisible();
+    await dismissVersionModal(page);
     const auth = { Authorization: `Bearer ${await token(page)}` };
     const list = await page.request.post('/api/lists', {
       headers: auth,
@@ -2075,4 +2093,69 @@ test('tablero: notas con editor Markdown, vista previa y render en la tarjeta', 
   const editModal = page.locator('.modal', { hasText: 'Editar nota' });
   await expect(editModal.getByLabel('Texto de la nota')).toHaveValue(markdown);
   await editModal.getByRole('button', { name: 'Cancelar' }).click();
+});
+
+
+test('menú: Tablero está arriba del todo y fuera de Día a día', async ({ page }) => {
+  await login(page);
+  const rail = page.locator('.rail');
+  const navButtons = rail.locator('nav > button');
+  await expect(navButtons.first()).toHaveAccessibleName('Tablero');
+  const boardBox = await navButtons.first().boundingBox();
+  const homeBox = await rail.getByRole('button', { name: 'Inicio', exact: true }).boundingBox();
+  expect(boardBox.y).toBeLessThan(homeBox.y);
+
+  const dia = rail.locator('.group-head', { hasText: 'Día a día' });
+  if (!(await dia.evaluate((el) => el.classList.contains('open')))) await dia.click();
+  const diaItems = dia.locator('+ .group-items');
+  await expect(diaItems.getByRole('button', { name: 'Tablero' })).toHaveCount(0);
+  await rail.getByRole('button', { name: 'Tablero', exact: true }).click();
+  await expect(page).toHaveURL(/#board$/);
+});
+
+test('novedades: aviso de versión nueva al abrir y registro de cambios', async ({ page }) => {
+  await login(page, { dismissVersion: false });
+  const modal = page.locator('.version-modal');
+  await expect(modal).toBeVisible();
+  await expect(modal).toContainText('Hay una versión nueva');
+  await expect(modal).toContainText(/Versión \d+\.\d+\.\d+/);
+  await modal.getByRole('button', { name: /Ver registro de cambios/ }).click();
+  await expect(modal).toHaveCount(0);
+  const view = page.locator('.changelog');
+  await expect(view).toBeVisible();
+  await expect(view.getByRole('heading', { name: 'Novedades' })).toBeVisible();
+  await expect(view.locator('.entry.current')).toBeVisible();
+  const seen = await page.evaluate(() => localStorage.getItem('fw_last_seen_version'));
+  expect(seen).toMatch(/^\d+\.\d+\.\d+$/);
+
+  // Al volver a abrir con la versión ya vista no sale el aviso otra vez.
+  await page.reload();
+  await expect(page.locator('.changelog')).toBeVisible();
+  await expect(page.locator('.version-modal')).toHaveCount(0);
+});
+
+test('novedades: aviso cuando el servidor publica una versión más nueva', async ({ page }) => {
+  await page.route('**/api/app/version', (route) =>
+    route.fulfill({
+      json: {
+        versionCode: 999,
+        versionName: '9.9.9',
+        notes: '- Cambio de prueba del servidor',
+        sha256: 'abc',
+        apkAvailable: false,
+        downloadUrl: '/api/app/apk',
+      },
+    })
+  );
+  await login(page, { dismissVersion: false });
+  const modal = page.locator('.version-modal');
+  await expect(modal).toBeVisible();
+  await expect(modal).toContainText('Versión 9.9.9');
+  await expect(modal).toContainText('Cambio de prueba del servidor');
+  await modal.getByRole('button', { name: 'Entendido' }).click();
+  await expect(modal).toHaveCount(0);
+  const notice = page.locator('.notice.update');
+  await expect(notice).toContainText('Hay una versión nueva: 9.9.9');
+  await notice.getByRole('button', { name: 'Ver cambios' }).click();
+  await expect(page.locator('.version-modal')).toBeVisible();
 });

@@ -4,12 +4,15 @@ import { api } from './api.svelte.js';
 
 export const VIEW_GROUPS = [
   {
+    label: 'Principal',
+    items: [{ key: 'board', label: 'Tablero' }],
+  },
+  {
     label: 'Día a día',
     items: [
       { key: 'calendar', label: 'Calendario' },
       { key: 'schedule', label: 'Horario' },
       { key: 'lists', label: 'Listas' },
-      { key: 'board', label: 'Tablero' },
       { key: 'meals', label: 'Comidas' },
       { key: 'chat', label: 'Chat' },
       { key: 'gallery', label: 'Fotos' },
@@ -49,6 +52,7 @@ export const VIEW_GROUPS = [
       { key: 'map', label: 'Mapa' },
       { key: 'kiosk', label: 'Kiosco' },
       { key: 'ayudas', label: 'Ayudas' },
+      { key: 'changelog', label: 'Novedades' },
     ],
   },
 ];

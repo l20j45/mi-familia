@@ -1,0 +1,54 @@
+[
+  {
+    "version": "1.7.40",
+    "date": "2027-01-01",
+    "changes": [
+      "Las direcciones y lugares son clickables y abren Google Maps (si ya es un enlace de Maps, se respeta).",
+      "Enlaces de Maps en las tarjetas del tablero, contactos, seguimientos, citas y pendientes."
+    ]
+  },
+  {
+    "version": "1.7.39",
+    "date": "2027-01-01",
+    "changes": [
+      "Notas del tablero con editor Markdown, barra de formato, atajos y vista previa.",
+      "Las imágenes de las tarjetas del tablero se pueden ampliar con zoom."
+    ]
+  },
+  {
+    "version": "1.7.38",
+    "date": "2026-12-31",
+    "changes": [
+      "Nuevos pines del tablero: medicación activa, contacto, botiquín, evento, cumpleaños, enlace, foto y tarea con fecha límite.",
+      "Fecha límite opcional en los elementos de las listas, visible también en el tablero kanban.",
+      "Los modales altos del tablero ya no se salen de la pantalla."
+    ]
+  },
+  {
+    "version": "1.7.37",
+    "date": "2026-12-31",
+    "changes": [
+      "Nuevos pines de salud en el tablero: seguimiento médico, cita médica y estudio médico.",
+      "Documentos de Papra fijados en el tablero con descarga directa.",
+      "La receta de cocina se llama «Receta de cocina» para distinguirla de la médica."
+    ]
+  },
+  {
+    "version": "1.7.36",
+    "date": "2026-12-31",
+    "changes": [
+      "Estados de seguimientos y citas: asistido, no asistido y reagendado, con acciones rápidas en cada fila.",
+      "Los médicos se pueden elegir desde Contactos o guardar como contacto nuevo.",
+      "El modal de seguimiento ya no aplasta el cuadro de Notas y el tablero vuelve a mostrar sus iconos."
+    ]
+  },
+  {
+    "version": "1.7.35",
+    "date": "2026-12-30",
+    "changes": [
+      "Fotos y PDFs en cola cuando no hay conexión y se reenvían al volver la red.",
+      "Secciones del menú que cada miembro puede ocultar.",
+      "Tablero personal con pines compartidos en solo lectura y carga de vistas bajo demanda."
+    ]
+  }
+]
