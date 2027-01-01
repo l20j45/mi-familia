@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.7.41",
+    "date": "2027-01-01",
+    "changes": [
+      "El Tablero sale de Día a día y queda arriba del todo en el menú.",
+      "Nueva sección Novedades con el registro de cambios de las versiones.",
+      "Aviso al abrir la app cuando hay una versión nueva, con los cambios y la opción de actualizar en Android."
+    ]
+  },
+  {
     "version": "1.7.40",
     "date": "2027-01-01",
     "changes": [
