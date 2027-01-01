@@ -4,6 +4,7 @@
   import { on } from '../lib/realtime.js';
   import { tempId, reconcile, takeById, insertAt, isTemp } from '../lib/optimistic.js';
   import PendingMedicalModal from './PendingMedicalModal.svelte';
+  import { mapsHref, mapsLabel } from '../lib/maps.js';
 
   let { members = [], embedded = false } = $props();
 
@@ -257,6 +258,11 @@
       </span>
       <span class="when">{fmtDate(item.created_at)}</span>
     </button>
+    {#if item.place}
+      <a class="map-link" href={mapsHref(item.place)} target="_blank" rel="noopener noreferrer" title={`Abrir ${mapsLabel(item.place)} en Google Maps`} aria-label={`Abrir ${mapsLabel(item.place)} en Google Maps`}>
+        <Icon name="pin" size={15} />
+      </a>
+    {/if}
     <button type="button" class="ghost danger" onclick={() => removePending(item)} title="Eliminar" aria-label={`Eliminar ${item.title}`}>
       <Icon name="trash" size={15} />
     </button>
@@ -351,6 +357,25 @@
 
   .resolved-card {
     opacity: 0.82;
+  }
+
+  .map-link {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 2rem;
+    height: 2rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm, 6px);
+    background: var(--surface-2);
+    color: var(--muted);
+    text-decoration: none;
+  }
+
+  .map-link:hover,
+  .map-link:focus-visible {
+    border-color: var(--primary);
+    color: var(--primary);
   }
 
   .row {

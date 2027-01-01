@@ -212,7 +212,9 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   atajos y vista previa con `lib/markdown.js`, que escapa el HTML crudo) y se
   renderizan en la tarjeta; las imágenes de las tarjetas (receta, seguimiento,
   foto de galería y botiquín) son clickables y abren el visor `photoZoom`.
-  Ruta `#board` en la caché offline.
+  Las direcciones y lugares (tarjetas, contactos, seguimientos, citas y
+  pendientes) enlazan a Google Maps con `lib/maps.js` (respeta una URL de Maps
+  existente o busca la dirección). Ruta `#board` en la caché offline.
 - Deudas con personas externas y tipos tarjeta de crédito / meses sin intereses
   (pago mensual y progreso).
 - Informe mensual en PDF (`app/reports.py`, `routers/reports.py`,

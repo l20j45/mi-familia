@@ -7,6 +7,7 @@
   import { whenOverlaysClosed } from '../lib/overlay.js';
   import FollowUpModal from './FollowUpModal.svelte';
   import { openPhotos } from '../lib/photoZoom.svelte.js';
+  import { mapsHref, mapsLabel } from '../lib/maps.js';
 
   let { members = [], embedded = false, goto = null } = $props();
 
@@ -318,6 +319,11 @@
               <button type="button" class="status-btn" class:active={f.status === 'rescheduled'} onclick={() => setStatus(f, 'rescheduled')} aria-label={`Reagendar ${f.title}`}>
                 <Icon name="calendar" size={13} /> Reagendar
               </button>
+              {#if f.place}
+                <a class="cal-link map-link" href={mapsHref(f.place)} target="_blank" rel="noopener noreferrer" title={`Abrir ${mapsLabel(f.place)} en Google Maps`} aria-label={`Abrir ${mapsLabel(f.place)} en Google Maps`}>
+                  <Icon name="pin" size={15} />
+                </a>
+              {/if}
               {#if f.calendar_event_id}
                 <button
                   type="button"
@@ -372,6 +378,11 @@
             <button type="button" class="status-btn" class:active={f.status === 'rescheduled'} onclick={() => setStatus(f, 'rescheduled')} aria-label={`Reagendar ${f.title}`}>
               <Icon name="calendar" size={13} /> Reagendar
             </button>
+            {#if f.place}
+              <a class="cal-link map-link" href={mapsHref(f.place)} target="_blank" rel="noopener noreferrer" title={`Abrir ${mapsLabel(f.place)} en Google Maps`} aria-label={`Abrir ${mapsLabel(f.place)} en Google Maps`}>
+                <Icon name="pin" size={15} />
+              </a>
+            {/if}
             {#if f.calendar_event_id}
               <button
                 type="button"
@@ -702,6 +713,10 @@
   vertical-align: -0.15em;
   margin-right: 0.3rem;
   color: var(--muted);
+}
+
+.map-link {
+  text-decoration: none;
 }
 
 .cal-link {

@@ -12,6 +12,7 @@
  import Dieta from './Dieta.svelte';
  import Pendientes from './Pendientes.svelte';
  import { openPhotos } from '../lib/photoZoom.svelte.js';
+ import { mapsHref, mapsLabel } from '../lib/maps.js';
 
  let { members = [], initialTab = null, goto = null } = $props();
 
@@ -526,6 +527,11 @@
  <button type="button" class="status-btn" class:active={a.status === 'rescheduled'} onclick={() => setApptStatus(a, 'rescheduled')} aria-label={`Reagendar ${a.title}`}>
  <Icon name="calendar" size={13} /> Reagendar
  </button>
+ {#if a.place}
+ <a class="cal-link map-link" href={mapsHref(a.place)} target="_blank" rel="noopener noreferrer" title={`Abrir ${mapsLabel(a.place)} en Google Maps`} aria-label={`Abrir ${mapsLabel(a.place)} en Google Maps`}>
+ <Icon name="pin" size={15} />
+ </a>
+ {/if}
  {#if a.calendar_event_id}
  <button
  type="button"
@@ -576,6 +582,11 @@
  <button type="button" class="status-btn" class:active={a.status === 'rescheduled'} onclick={() => setApptStatus(a, 'rescheduled')} aria-label={`Reagendar ${a.title}`}>
  <Icon name="calendar" size={13} /> Reagendar
  </button>
+ {#if a.place}
+ <a class="cal-link map-link" href={mapsHref(a.place)} target="_blank" rel="noopener noreferrer" title={`Abrir ${mapsLabel(a.place)} en Google Maps`} aria-label={`Abrir ${mapsLabel(a.place)} en Google Maps`}>
+ <Icon name="pin" size={15} />
+ </a>
+ {/if}
  {#if a.calendar_event_id}
  <button
  type="button"
@@ -1032,6 +1043,10 @@
  vertical-align: -0.15em;
  margin-right: 0.3rem;
  color: var(--muted);
+}
+
+.map-link {
+ text-decoration: none;
 }
 
 .cal-link {

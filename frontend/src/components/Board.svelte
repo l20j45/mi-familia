@@ -3,7 +3,7 @@
     Pin, Plus, X, Trash2, Pencil, Users, StickyNote, ListChecks, BookOpen,
     Stethoscope, FileText, ExternalLink, Loader2, Check, ClipboardList,
     CalendarDays, FlaskConical, FolderOpen, Download, Pill, Contact,
-    BriefcaseMedical, CalendarClock, Cake, Link, Images, ListTodo,
+    BriefcaseMedical, CalendarClock, Cake, Link, Images, ListTodo, MapPin,
   } from 'lucide-svelte';
   import { api, session, mediaUrl } from '../lib/api.svelte.js';
   import { on } from '../lib/realtime.js';
@@ -11,6 +11,7 @@
   import { backguard } from '../lib/backguard.js';
   import { openPhoto, openPhotos } from '../lib/photoZoom.svelte.js';
   import { renderMarkdown } from '../lib/markdown.js';
+  import { mapsHref, mapsLabel } from '../lib/maps.js';
   import RecipeModal from './RecipeModal.svelte';
   import MarkdownEditor from './MarkdownEditor.svelte';
 
@@ -1250,6 +1251,11 @@
                   <span class:done={p.done}><strong>{p.title}</strong></span>
                 </label>
                 <p class="muted small">{p.kind_label} · {p.member_name}</p>
+                {#if p.doctor || p.place}
+                  <p class="muted small">
+                    {#if p.doctor}{p.doctor}{/if}{#if p.doctor && p.place} · {/if}{#if p.place}<a class="map-link" href={mapsHref(p.place)} target="_blank" rel="noopener noreferrer" title="Abrir en Google Maps"><MapPin size={12} strokeWidth={1.5} /> {mapsLabel(p.place)}</a>{/if}
+                  </p>
+                {/if}
                 {#if p.notes}<p class="pin-body">{p.notes}</p>{/if}
               {:else if pin.kind === 'followup' && pin.source?.followup}
                 {@const f = pin.source.followup}
@@ -1270,8 +1276,15 @@
                 </div>
                 <h4 class="pin-title">{f.title}</h4>
                 <p class="muted small">
-                  {f.member_name}{f.doctor ? ` · ${f.doctor}` : ''}{f.place ? ` · ${f.place}` : ''}
+                  {f.member_name}{f.doctor ? ` · ${f.doctor}` : ''}
                 </p>
+                {#if f.place}
+                  <p class="muted small">
+                    <a class="map-link" href={mapsHref(f.place)} target="_blank" rel="noopener noreferrer" title="Abrir en Google Maps">
+                      <MapPin size={12} strokeWidth={1.5} /> {mapsLabel(f.place)}
+                    </a>
+                  </p>
+                {/if}
                 {#if f.next_date}<p class="muted small">Siguiente cita: {fmtShortDate(f.next_date)}</p>{/if}
                 {#if f.notes}<p class="pin-body">{f.notes}</p>{/if}
                 <div class="pin-actions">
@@ -1286,8 +1299,15 @@
                 </div>
                 <h4 class="pin-title">{a.title}</h4>
                 <p class="muted small">{a.member_name} · {fmtDateTime(a.at)}</p>
-                {#if a.doctor || a.place}
-                  <p class="muted small">{a.doctor}{a.doctor && a.place ? ' · ' : ''}{a.place}</p>
+                {#if a.doctor}
+                  <p class="muted small">{a.doctor}</p>
+                {/if}
+                {#if a.place}
+                  <p class="muted small">
+                    <a class="map-link" href={mapsHref(a.place)} target="_blank" rel="noopener noreferrer" title="Abrir en Google Maps">
+                      <MapPin size={12} strokeWidth={1.5} /> {mapsLabel(a.place)}
+                    </a>
+                  </p>
                 {/if}
                 {#if a.notes}<p class="pin-body">{a.notes}</p>{/if}
                 <div class="pin-actions">
@@ -1307,8 +1327,15 @@
                 </div>
                 <h4 class="pin-title">{st.title}</h4>
                 <p class="muted small">
-                  {st.member_name}{st.day ? ` · ${fmtShortDate(st.day)}` : ''}{st.provider ? ` · ${st.provider}` : ''}
+                  {st.member_name}{st.day ? ` · ${fmtShortDate(st.day)}` : ''}
                 </p>
+                {#if st.provider}
+                  <p class="muted small">
+                    <a class="map-link" href={mapsHref(st.provider)} target="_blank" rel="noopener noreferrer" title="Abrir en Google Maps">
+                      <MapPin size={12} strokeWidth={1.5} /> {mapsLabel(st.provider)}
+                    </a>
+                  </p>
+                {/if}
                 {#if st.notes}<p class="pin-body">{st.notes}</p>{/if}
                 <div class="pin-actions">
                   {#if st.url}
@@ -1477,7 +1504,13 @@
                 <h4 class="pin-title">{c.name}</h4>
                 {#if c.phone}<p class="pin-body contact-line">{c.phone}</p>{/if}
                 {#if c.email}<p class="muted small">{c.email}</p>{/if}
-                {#if c.address}<p class="muted small">{c.address}</p>{/if}
+                {#if c.address}
+                  <p class="muted small">
+                    <a class="map-link" href={mapsHref(c.address)} target="_blank" rel="noopener noreferrer" title="Abrir en Google Maps">
+                      <MapPin size={12} strokeWidth={1.5} /> {mapsLabel(c.address)}
+                    </a>
+                  </p>
+                {/if}
                 {#if c.notes}<p class="muted small">{c.notes}</p>{/if}
                 <div class="pin-actions">
                   {#if c.phone}
@@ -2090,6 +2123,19 @@
 
   .link-url {
     overflow-wrap: anywhere;
+  }
+
+  .map-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    color: var(--primary);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .map-link:hover {
+    text-decoration: underline;
   }
 
   .contact-line {

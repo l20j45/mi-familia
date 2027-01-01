@@ -1693,6 +1693,7 @@ test('tablero: fijar receta médica, control, cita médica y documento', async (
       kind: 'control',
       title: `Control médico E2E ${tag}`,
       next_date: isoDay(20),
+      place: 'https://maps.app.goo.gl/test123',
     },
   });
   expect(controlRes.ok()).toBeTruthy();
@@ -1751,12 +1752,18 @@ test('tablero: fijar receta médica, control, cita médica y documento', async (
   await expect(controlCard).toBeVisible();
   await expect(controlCard).toContainText('Control');
   await expect(controlCard).toContainText('Siguiente cita');
+  await expect(controlCard.locator('a.map-link')).toHaveAttribute('href', 'https://maps.app.goo.gl/test123');
+  await expect(controlCard.locator('a.map-link')).toContainText('Ver en Google Maps');
 
   await addPin('Cita médica', 'Cita médica', String(appt.id));
   const apptCard = page.locator('.pin-card', { hasText: appt.title });
   await expect(apptCard).toBeVisible();
   await expect(apptCard).toContainText('Programada');
   await expect(apptCard).toContainText('Clínica E2E');
+  await expect(apptCard.locator('a.map-link')).toHaveAttribute(
+    'href',
+    'https://www.google.com/maps/search/?api=1&query=Cl%C3%ADnica%20E2E'
+  );
 
   await addPin('Documento', 'Documento', docId);
   const docCard = page.locator('.pin-card', { hasText: docName });
@@ -1819,7 +1826,12 @@ test('tablero: medicación, contacto, botiquín, evento, cumpleaños, enlace, fo
   const contactName = `Dra. Botiquín ${tag}`;
   const contactRes = await page.request.post('/api/contacts', {
     headers: auth,
-    data: { name: contactName, relation: 'Médico', phone: '555 123 456' },
+    data: {
+      name: contactName,
+      relation: 'Médico',
+      phone: '555 123 456',
+      address: 'Calle Mayor 1, Madrid',
+    },
   });
   expect(contactRes.ok()).toBeTruthy();
   const contact = await contactRes.json();
@@ -1904,6 +1916,10 @@ test('tablero: medicación, contacto, botiquín, evento, cumpleaños, enlace, fo
   await expect(contactCard.getByRole('link', { name: 'Llamar' })).toHaveAttribute(
     'href',
     'tel:555123456'
+  );
+  await expect(contactCard.locator('a.map-link')).toHaveAttribute(
+    'href',
+    'https://www.google.com/maps/search/?api=1&query=Calle%20Mayor%201%2C%20Madrid'
   );
 
   await addPin('Botiquín', 'Elemento del botiquín', String(firstAid.id));

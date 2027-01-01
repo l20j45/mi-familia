@@ -4,6 +4,7 @@
  import { isTemp, reconcile, takeById, insertAt } from '../lib/optimistic.js';
  import ContactModal from './ContactModal.svelte';
  import Icon from './Icon.svelte';
+ import { mapsHref, mapsLabel } from '../lib/maps.js';
 
  let { shared = null, onshared = null } = $props();
 
@@ -159,7 +160,11 @@
  {#if c.email}
  <a class="row" href={`mailto:${c.email}`}> {c.email}</a>
  {/if}
- {#if c.address}<span class="row muted"> {c.address}</span>{/if}
+ {#if c.address}
+ <a class="row muted map-row" href={mapsHref(c.address)} target="_blank" rel="noopener noreferrer" title="Abrir en Google Maps">
+ <Icon name="pin" size={14} /> {mapsLabel(c.address)}
+ </a>
+ {/if}
  {#if c.notes}<span class="row muted"> {c.notes}</span>{/if}
  <footer>
  <button class="ghost" onclick={() => (editing = c)}> Editar</button>
@@ -238,6 +243,16 @@
  a.row:hover {
  text-decoration: underline;
  }
+
+.map-row {
+ display: inline-flex;
+ align-items: center;
+ gap: 0.3rem;
+}
+
+.map-row:hover {
+ color: var(--primary);
+}
 
 .muted {
  color: var(--muted);
