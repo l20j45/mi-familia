@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.7.44",
+    "date": "2027-01-01",
+    "changes": [
+      "El enlace del calendario ya no usa la sesión. Si lo tienes suscrito en Google u otra app, copia el enlace nuevo desde Ajustes.",
+      "Nuevo botón «Generar enlace nuevo» para invalidar un enlace compartido por error.",
+      "El límite de intentos de inicio de sesión cuenta la IP real de cada visitante.",
+      "Las peticiones con token ya no quedan en los registros del servidor.",
+      "Actualizadas las librerías de imágenes y de sesión.",
+      "La copia de seguridad de Android queda desactivada para proteger la sesión."
+    ]
+  },
+  {
     "version": "1.7.43",
     "date": "2027-01-01",
     "changes": [
