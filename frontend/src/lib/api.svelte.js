@@ -201,6 +201,91 @@ async function request(path, options = {}) {
   return rewriteUrls(await res.json());
 }
 
+// Un 502/503/504 del backend con detalle JSON es un fallo real del servicio
+// (p. ej. Papra no responde), no falta de red: hay que avisarlo, no encolarlo.
+async function isApiErrorResponse(res) {
+  if (!(res.headers.get("content-type") ?? "").includes("application/json")) return false;
+  try {
+    const body = await res.clone().json();
+    return typeof body?.detail === "string" && body.detail.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function sendFormXhr(method, path, form, opts, queue) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    let done = false;
+    xhr.open(method, apiUrl(path));
+    if (session.token) xhr.setRequestHeader("Authorization", `Bearer ${session.token}`);
+    xhr.timeout = 120000;
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total) {
+        opts.onProgress?.(Math.min(1, e.loaded / e.total));
+      }
+    };
+    xhr.upload.onload = () => opts.onProgress?.(1);
+    xhr.onerror = () => {
+      if (done) return;
+      done = true;
+      queue().then(resolve, reject);
+    };
+    xhr.ontimeout = () => {
+      if (done) return;
+      done = true;
+      queue().then(resolve, reject);
+    };
+    xhr.onabort = () => {
+      if (done) return;
+      done = true;
+      queue().then(resolve, reject);
+    };
+    xhr.onload = async () => {
+      if (done) return;
+      done = true;
+      const status = xhr.status;
+      if (status === 0) {
+        try {
+          resolve(await queue());
+        } catch (err) {
+          reject(err);
+        }
+        return;
+      }
+      let body = null;
+      try {
+        body = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+      } catch {
+        body = null;
+      }
+      const offlineHeader = xhr.getResponseHeader("X-FW-Offline") === "1";
+      const isApiError = typeof body?.detail === "string" && body.detail.length > 0;
+      if ((status === 503 && offlineHeader) || ([502, 503, 504].includes(status) && !isApiError)) {
+        try {
+          resolve(await queue());
+        } catch (err) {
+          reject(err);
+        }
+        return;
+      }
+      if (status === 401) {
+        clearSession();
+        reject(new Error("Sesión expirada"));
+        return;
+      }
+      if (status < 200 || status >= 300) {
+        const message = errorFromResponse({ status }, body ?? {});
+        if (!opts.silent) reportError(`No se logró: ${message}`);
+        reject(Object.assign(new Error(message), { status, data: body ?? {} }));
+        return;
+      }
+      resolve(rewriteUrls(body ?? {}));
+    };
+    xhr.send(form);
+  });
+}
+
 async function sendForm(method, path, form, opts = {}) {
   // Sin red o con una subida que no termina: el archivo (foto, PDF…) queda
   // guardado en IndexedDB y se reenvía en orden al volver la conexión.
@@ -216,6 +301,7 @@ async function sendForm(method, path, form, opts = {}) {
       throw new Error(err?.message || "Sin conexión con el servidor");
     }
   };
+  if (opts.onProgress) return sendFormXhr(method, path, form, opts, queue);
   const controller =
     typeof AbortController !== "undefined" ? new AbortController() : null;
   const timer = controller
@@ -234,8 +320,9 @@ async function sendForm(method, path, form, opts = {}) {
     return queue();
   }
   if (timer) clearTimeout(timer);
-  if (isOfflineResponse(res) || [502, 503, 504].includes(res.status)) {
-    return queue();
+  if (isOfflineResponse(res)) return queue();
+  if ([502, 503, 504].includes(res.status)) {
+    if (!(await isApiErrorResponse(res))) return queue();
   }
   if (res.status === 401) {
     clearSession();

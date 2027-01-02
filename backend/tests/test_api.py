@@ -320,7 +320,7 @@ def test_medical_record_vital_and_overview(client, admin, member):
             "kind": "medicacion",
             "title": "Amoxicilina",
             "dose": "500 mg",
-            "end_date": "2027-01-01",
+            "end_date": "2099-01-01",
         },
     )
     client.post(

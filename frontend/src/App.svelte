@@ -625,7 +625,11 @@ let errorToastTimer = null;
  }
 
  $effect(() => {
- if (session.token) {
+ // Solo debe reaccionar al token: las funciones de arranque leen otros
+ // estados reactivos (miembro, versión…) y no deben reiniciar el WebSocket.
+ const token = session.token;
+ if (token) {
+ untrack(() => {
  connectWS();
  refreshMe();
  loadMembers();
@@ -638,7 +642,8 @@ let errorToastTimer = null;
  void checkVersionOnOpen();
  setTimeout(() => void prefetchOffline(), 1200);
  bindLocationSharingVisibility();
- untrack(() => locationSharing.resume());
+ locationSharing.resume();
+ });
  } else {
  resetViewPrefs();
  versionCheckDone = false;

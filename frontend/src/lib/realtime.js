@@ -10,6 +10,10 @@ let reconnectDelay = 1000;
 
 export function onReconnect(fn) {
   reconnectHandlers.push(fn);
+  return () => {
+    const i = reconnectHandlers.indexOf(fn);
+    if (i !== -1) reconnectHandlers.splice(i, 1);
+  };
 }
 
 export function on(type, fn) {

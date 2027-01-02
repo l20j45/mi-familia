@@ -1263,6 +1263,148 @@ test('asistente: un ingreso dictado con miles españoles se registra bien', asyn
   expect(incomes.some((i) => i.title === 'Rifa' && i.amount === 11000)).toBeTruthy();
 });
 
+test('documentos: vista previa, etiquetas, progreso, error y aviso en vivo', async ({ page }) => {
+  const tag = Date.now();
+  const docId = `doc-ui-${tag}`;
+  const docName = `Foto E2E ${tag}.png`;
+  const newDocName = `Recibo en vivo ${tag}.pdf`;
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64'
+  );
+  let docs = [
+    {
+      id: docId,
+      name: docName,
+      size: 2048,
+      mime_type: 'image/png',
+      created_at: '2026-12-01T10:00:00',
+      tags: ['family'],
+    },
+  ];
+  let uploadMode = 'fail';
+  let patchBody = null;
+  let uploadFormText = '';
+  let wsRoute = null;
+
+  await page.routeWebSocket(/\/api\/ws/, (ws) => {
+    wsRoute = ws;
+  });
+
+  await page.route('**/api/papra/**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    const method = req.method();
+    if (path === '/api/papra/status') {
+      return route.fulfill({
+        json: { connected: true, url: 'http://papra.local', organization: 'Familia' },
+      });
+    }
+    if (path === '/api/papra/tags') {
+      return route.fulfill({
+        json: [
+          { id: 't-colegio', name: 'colegio' },
+          { id: 't-salud', name: 'salud' },
+        ],
+      });
+    }
+    if (path === '/api/papra/documents' && method === 'GET') {
+      return route.fulfill({ json: docs });
+    }
+    if (path === `/api/papra/documents/${docId}/file`) {
+      return route.fulfill({ status: 200, contentType: 'image/png', body: png });
+    }
+    if (path === `/api/papra/documents/${docId}/tags` && method === 'PATCH') {
+      patchBody = req.postDataJSON();
+      docs = [{ ...docs[0], tags: patchBody.tags }];
+      return route.fulfill({ json: docs[0] });
+    }
+    if (path === '/api/papra/documents' && method === 'POST') {
+      uploadFormText = req.postDataBuffer()?.toString('latin1') ?? '';
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      if (uploadMode === 'fail') {
+        return route.fulfill({
+          status: 502,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            detail: 'Papra (subir documento) devolvió HTTP 500: fallo de prueba',
+          }),
+        });
+      }
+      const created = {
+        id: `doc-up-${tag}`,
+        name: `Recibo E2E ${tag}.pdf`,
+        size: 12,
+        mime_type: 'application/pdf',
+        created_at: '2027-01-02T09:00:00',
+        tags: ['family', 'colegio', 'salud'],
+      };
+      docs = [created, ...docs];
+      return route.fulfill({ status: 201, json: created });
+    }
+    return route.continue();
+  });
+
+  await login(page);
+  await page.goto('/#documents');
+  await expect(page.locator('.docs')).toBeVisible();
+  await expect(page.getByRole('button', { name: docName, exact: true })).toBeVisible();
+
+  // Llega un documento nuevo por WebSocket y la lista se actualiza sin cambiar de vista.
+  await expect.poll(() => !!wsRoute).toBe(true);
+  wsRoute.send(
+    JSON.stringify({
+      type: 'document.created',
+      payload: {
+        id: `doc-ws-${tag}`,
+        name: newDocName,
+        size: 100,
+        mime_type: 'application/pdf',
+        created_at: '2027-01-02T10:00:00',
+        tags: ['family', 'colegio'],
+      },
+    })
+  );
+  await expect(page.getByRole('button', { name: newDocName, exact: true })).toBeVisible();
+
+  // Vista previa y etiquetas en el modal.
+  await page.getByRole('button', { name: docName, exact: true }).click();
+  const modal = page.getByRole('dialog', { name: `Documento ${docName}` });
+  await expect(modal.locator('img.preview-image')).toBeVisible();
+  await expect(modal.locator('img.preview-image')).toHaveAttribute('src', /^blob:/);
+  await modal.getByLabel('Añadir etiqueta').fill('colegio');
+  await modal.getByRole('button', { name: 'Añadir', exact: true }).click();
+  await modal.getByRole('button', { name: 'salud', exact: true }).click();
+  await expect(modal.locator('.tag-chip', { hasText: 'colegio' })).toBeVisible();
+  await modal.getByRole('button', { name: 'Guardar etiquetas' }).click();
+  await expect(modal).toHaveCount(0);
+  await expect.poll(() => patchBody?.tags).toEqual(['family', 'colegio', 'salud']);
+  await expect(
+    page.locator('.doc', { hasText: docName }).locator('.tag-chip', { hasText: 'colegio' })
+  ).toBeVisible();
+
+  // Subida: estado visible, error claro y reintento.
+  await page.getByLabel('Etiquetas al subir').fill('colegio, salud');
+  await page.locator('input[type="file"][multiple]').setInputFiles({
+    name: `Recibo E2E ${tag}.pdf`,
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4 recibo'),
+  });
+  await expect(page.locator('.upload-line')).toContainText(/Subiendo|Guardando en Papra/);
+  const failedRow = page.locator('.doc.is-failed');
+  await expect(failedRow).toContainText('fallo de prueba');
+  expect(uploadFormText.match(/name="tag"/g)?.length).toBe(2);
+  expect(uploadFormText).toContain('colegio');
+  expect(uploadFormText).toContain('salud');
+
+  uploadMode = 'ok';
+  await failedRow.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(
+    page.getByRole('button', { name: `Recibo E2E ${tag}.pdf`, exact: true })
+  ).toBeVisible();
+  await expect(page.getByText(`Documento subido: Recibo E2E ${tag}.pdf`)).toBeVisible();
+});
+
 test.describe('móvil', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

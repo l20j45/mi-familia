@@ -227,6 +227,20 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   SQLite/IndexedDB) y se actualiza por detrás. `prefetchOffline` guarda también
   el detalle de cada tablero, y `get_board` reutiliza una sola recopilación de
   la galería para todos los pines de foto.
+- Documentos (`Documents.svelte`, `DocumentModal.svelte`,
+  `routers/papra.py`): subida con barra de progreso real por archivo
+  (`api.postForm(..., { onProgress })` con XHR), estados y error con
+  «Reintentar»/«Quitar»; los fallos JSON 502/503/504 del backend se muestran
+  como error (no se encolan como si no hubiera red). La lista se actualiza en
+  vivo con los avisos WS `document.created`, `document.updated` y
+  `document.deleted` (también al desencolar una subida). Etiquetas múltiples
+  al subir (separadas por coma, campos `tag` repetidos) y editables en el
+  modal de vista previa (PDF, imagen o texto); `PATCH
+  /api/papra/documents/{id}/tags` sustituye las extra, crea las nuevas y
+  conserva siempre `family`; `GET /api/papra/tags` da sugerencias (solo de
+  documentos visibles) y los chips filtran la lista. Los avisos de estudios
+  médicos privados se envían únicamente a su dueño. El modal vive en la pila
+  de overlays (`backguard`).
 - Deudas con personas externas y tipos tarjeta de crédito / meses sin intereses
   (pago mensual y progreso).
 - Informe mensual en PDF (`app/reports.py`, `routers/reports.py`,
