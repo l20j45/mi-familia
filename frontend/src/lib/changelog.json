@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.7.43",
+    "date": "2027-01-01",
+    "changes": [
+      "Los documentos solo admiten formatos habituales; HTML, SVG y scripts quedan fuera.",
+      "Los documentos se descargan en lugar de abrirse dentro de la app.",
+      "Las fotos de citas médicas quedan protegidas también frente a rutas alternativas."
+    ]
+  },
+  {
     "version": "1.7.42",
     "date": "2027-01-01",
     "changes": [
