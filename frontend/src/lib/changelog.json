@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.7.46",
+    "date": "2027-01-02",
+    "changes": [
+      "Documentos: barra de progreso real por archivo y errores claros con Reintentar y Quitar.",
+      "La lista de documentos se actualiza en vivo al subir, etiquetar o eliminar.",
+      "Varias etiquetas al subir y editables en el modal de vista previa (PDF, imagen y texto).",
+      "Filtro por etiquetas y sugerencias de etiquetas existentes.",
+      "El WebSocket ya no se reinicia al refrescar el miembro o la versión."
+    ]
+  },
+  {
     "version": "1.7.45",
     "date": "2027-01-01",
     "changes": [
