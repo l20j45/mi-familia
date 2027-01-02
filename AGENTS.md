@@ -222,7 +222,11 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   foto de galería y botiquín) son clickables y abren el visor `photoZoom`.
   Las direcciones y lugares (tarjetas, contactos, seguimientos, citas y
   pendientes) enlazan a Google Maps con `lib/maps.js` (respeta una URL de Maps
-  existente o busca la dirección). Ruta `#board` en la caché offline.
+  existente o busca la dirección). Ruta `#board` en la caché offline; al abrir
+  el tablero se pinta al instante desde la copia local (`cacheGet` de
+  SQLite/IndexedDB) y se actualiza por detrás. `prefetchOffline` guarda también
+  el detalle de cada tablero, y `get_board` reutiliza una sola recopilación de
+  la galería para todos los pines de foto.
 - Deudas con personas externas y tipos tarjeta de crédito / meses sin intereses
   (pago mensual y progreso).
 - Informe mensual en PDF (`app/reports.py`, `routers/reports.py`,

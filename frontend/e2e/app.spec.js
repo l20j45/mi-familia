@@ -2159,3 +2159,44 @@ test('novedades: aviso cuando el servidor publica una versión más nueva', asyn
   await notice.getByRole('button', { name: 'Ver cambios' }).click();
   await expect(page.locator('.version-modal')).toBeVisible();
 });
+
+test('tablero: abre al instante desde la copia local y actualiza por detrás', async ({ page }) => {
+  await login(page);
+  const auth = { Authorization: `Bearer ${await token(page)}` };
+  const name = `Tablero caché E2E ${Date.now()}`;
+  const boardRes = await page.request.post('/api/board/boards', {
+    headers: auth,
+    data: { name },
+  });
+  expect(boardRes.ok()).toBeTruthy();
+  const board = await boardRes.json();
+  const pinRes = await page.request.post(`/api/board/boards/${board.id}/pins`, {
+    headers: auth,
+    data: { kind: 'note', title: 'Nota en caché', body: 'Contenido guardado localmente' },
+  });
+  expect(pinRes.ok()).toBeTruthy();
+
+  await page.goto('/#board');
+  await page.locator('.board-tab', { hasText: name }).click();
+  const card = page.locator('.pin-card', { hasText: 'Nota en caché' });
+  await expect(card).toBeVisible();
+  // Deja que la copia local (SQLite/IndexedDB) termine de persistirse.
+  await page.waitForTimeout(600);
+
+  // La siguiente apertura tiene la red lenta: debe pintar desde la caché.
+  const slow = `**/api/board/boards/${board.id}`;
+  await page.route(slow, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 6000));
+    await route.continue().catch(() => {});
+  });
+  const started = Date.now();
+  await page.reload();
+  await expect(card).toBeVisible({ timeout: 2500 });
+  expect(Date.now() - started).toBeLessThan(2500);
+
+  // Cuando llega la respuesta del servidor, se actualiza sola.
+  await page.route(`**/api/board/boards/${board.id}`, (route) => route.continue());
+  await page.unroute(slow);
+  await page.reload();
+  await expect(card).toBeVisible({ timeout: 2500 });
+});

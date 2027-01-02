@@ -12,6 +12,7 @@
   import { openPhoto, openPhotos } from '../lib/photoZoom.svelte.js';
   import { renderMarkdown } from '../lib/markdown.js';
   import { mapsHref, mapsLabel } from '../lib/maps.js';
+  import { cacheGet } from '../lib/localdb.js';
   import RecipeModal from './RecipeModal.svelte';
   import MarkdownEditor from './MarkdownEditor.svelte';
 
@@ -328,24 +329,84 @@
     return 'Elemento';
   }
 
-  async function loadBoard(id, { quiet = false } = {}) {
+  function storedActiveId() {
+    try {
+      return Number(localStorage.getItem(savedActiveKey()) ?? 0) || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function pickActiveBoard(list, pick = true) {
+    if (activeId && list.some((b) => b.id === activeId)) return activeId;
+    const saved = pick ? storedActiveId() : null;
+    return saved && list.some((b) => b.id === saved) ? saved : (list[0]?.id ?? null);
+  }
+
+  function applyBoard(data, id) {
+    if (!data || data.id == null) return;
+    board = data;
+    activeId = id ?? data.id;
+    try {
+      localStorage.setItem(savedActiveKey(), String(activeId));
+    } catch {
+      /* sin almacenamiento */
+    }
+    error = '';
+  }
+
+  async function readCachedBoard(id) {
+    try {
+      const data = await cacheGet(`/api/board/boards/${id}`);
+      return data && typeof data === 'object' && data.id === id ? data : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Muestra al instante la última copia local (SQLite/IndexedDB) antes de
+  // pedir la versión actualizada al servidor.
+  async function hydrateBoards() {
+    try {
+      const cached = await cacheGet('/api/board/boards');
+      if (!Array.isArray(cached) || !cached.length) return false;
+      boards = cached;
+      loadingBoards = false;
+      const nextId = pickActiveBoard(cached);
+      if (!nextId || isTemp(nextId)) return false;
+      activeId = nextId;
+      const detail = await readCachedBoard(nextId);
+      if (detail) {
+        applyBoard(detail, nextId);
+        loadingBoard = false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function loadBoard(id, { quiet = false, cacheFirst = false } = {}) {
     if (!id || isTemp(id)) return;
     const seq = ++detailSeq;
-    if (!quiet) loadingBoard = true;
+    let shownFromCache = false;
+    if (cacheFirst) {
+      const cached = await readCachedBoard(id);
+      if (seq !== detailSeq) return;
+      if (cached) {
+        applyBoard(cached, id);
+        loadingBoard = false;
+        shownFromCache = true;
+      }
+    }
+    if (!quiet && !shownFromCache) loadingBoard = true;
     try {
       const data = await api.get(`/api/board/boards/${id}`);
       if (seq !== detailSeq) return;
-      board = data;
-      activeId = id;
-      try {
-        localStorage.setItem(savedActiveKey(), String(id));
-      } catch {
-        /* sin almacenamiento */
-      }
-      error = '';
+      applyBoard(data, id);
     } catch (err) {
       if (seq !== detailSeq) return;
-      if (!quiet) {
+      if (!quiet && !shownFromCache) {
         error = err.message;
         board = null;
       }
@@ -364,18 +425,13 @@
         board = null;
         return;
       }
-      if (!activeId || !list.some((b) => b.id === activeId)) {
-        let saved = null;
-        try {
-          saved = Number(localStorage.getItem(savedActiveKey()) ?? 0);
-        } catch {
-          saved = null;
-        }
-        activeId = pick && saved && list.some((b) => b.id === saved) ? saved : list[0].id;
+      activeId = pickActiveBoard(list, pick);
+      if (!isTemp(activeId)) {
+        const already = !!board && board.id === activeId;
+        await loadBoard(activeId, { quiet: already });
       }
-      if (!isTemp(activeId)) await loadBoard(activeId, { quiet: true });
     } catch (err) {
-      error = err.message;
+      if (!board) error = err.message;
     } finally {
       loadingBoards = false;
     }
@@ -393,7 +449,10 @@
   }
 
   $effect(() => {
-    void syncBoards();
+    void (async () => {
+      await hydrateBoards();
+      await syncBoards();
+    })();
     const offBoard = on('board.changed', scheduleSync);
     const offAll = on('*', (m) => {
       const t = m?.type ?? '';
@@ -438,7 +497,8 @@
       return;
     }
     board = null;
-    await loadBoard(b.id);
+    loadingBoard = true;
+    await loadBoard(b.id, { cacheFirst: true });
   }
 
   function openNewBoard() {

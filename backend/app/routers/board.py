@@ -243,7 +243,10 @@ def _next_birthday(birthday: date, today: date) -> tuple[date, int]:
 
 
 def _resolve_source(
-    session: SessionDep, pin: BoardPin, viewer: Member
+    session: SessionDep,
+    pin: BoardPin,
+    viewer: Member,
+    gallery_cache: Optional[dict] = None,
 ) -> tuple[bool, Optional[dict], str]:
     if pin.kind == "note":
         return True, None, ""
@@ -377,10 +380,17 @@ def _resolve_source(
         uid = (pin.ref_key or "").strip()
         if not uid:
             return False, None, "Foto no disponible"
-        entry = next(
-            (p for p in _gallery_collect(session, viewer.id) if p.get("uid") == uid),
-            None,
-        )
+        if gallery_cache is not None:
+            if "items" not in gallery_cache:
+                gallery_cache["items"] = {
+                    p["uid"]: p for p in _gallery_collect(session, viewer.id)
+                }
+            entry = gallery_cache["items"].get(uid)
+        else:
+            entry = next(
+                (p for p in _gallery_collect(session, viewer.id) if p.get("uid") == uid),
+                None,
+            )
         if entry is None:
             return False, None, "Foto no disponible"
         return True, {"photo": entry}, ""
@@ -410,8 +420,13 @@ def _resolve_source(
     return False, None, "Elemento no disponible"
 
 
-def _serialize_pin(session: SessionDep, pin: BoardPin, viewer: Member) -> dict:
-    available, source, reason = _resolve_source(session, pin, viewer)
+def _serialize_pin(
+    session: SessionDep,
+    pin: BoardPin,
+    viewer: Member,
+    gallery_cache: Optional[dict] = None,
+) -> dict:
+    available, source, reason = _resolve_source(session, pin, viewer, gallery_cache)
     return {
         "id": pin.id,
         "board_id": pin.board_id,
@@ -591,7 +606,8 @@ def get_board(board_id: int, session: SessionDep, member: CurrentMember) -> dict
     pins = session.exec(
         select(BoardPin).where(BoardPin.board_id == board.id).order_by(BoardPin.position, BoardPin.id)
     ).all()
-    data["pins"] = [_serialize_pin(session, p, member) for p in pins]
+    gallery_cache: dict = {}
+    data["pins"] = [_serialize_pin(session, p, member, gallery_cache) for p in pins]
     return data
 
 

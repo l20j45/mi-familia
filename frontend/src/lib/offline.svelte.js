@@ -60,7 +60,6 @@ function corePaths() {
   const isAdmin = !!session.member?.is_admin;
   return [
     '/api/lists',
-    '/api/board/boards',
     '/api/prefs/views',
     '/api/settings',
     `/api/activity?limit=${feedRequest}&offset=0`,
@@ -131,6 +130,19 @@ export async function prefetchOffline({ force = false } = {}) {
   prefetching = true;
   try {
     const paths = corePaths();
+    // Tableros: la lista y el detalle de cada tablero para abrirlo al instante.
+    try {
+      const boards = await api.get('/api/board/boards', { silent: true });
+      if (!active()) return;
+      if (Array.isArray(boards)) {
+        for (const b of boards) {
+          if (b?.id != null) paths.push(`/api/board/boards/${b.id}`);
+        }
+      }
+    } catch {
+      if (!active()) return;
+      /* sin tableros en caché: la vista lo reintentará */
+    }
     // Expediente y mediciones de cada miembro (se piden al abrir su ficha).
     try {
       const members = await api.get('/api/auth/members', { silent: true });
