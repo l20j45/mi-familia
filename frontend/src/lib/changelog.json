@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.7.47",
+    "date": "2027-01-02",
+    "changes": [
+      "App de escritorio: aviso de versión nueva con botón Actualizar, como en Android.",
+      "La actualización de escritorio se descarga e instala desde la propia app y se reinicia sola.",
+      "Las notas del instalador de Windows incluyen los cambios de la versión."
+    ]
+  },
+  {
     "version": "1.7.46",
     "date": "2027-01-02",
     "changes": [
