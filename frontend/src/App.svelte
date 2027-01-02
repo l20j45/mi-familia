@@ -52,6 +52,11 @@
  };
  import { isNativeApp, isDesktopApp, getServerBase } from './lib/server.js';
  import { syncNativePush, initNativeRouting, installNativeUpdate } from './lib/native.js';
+ import {
+  desktopUpdaterSupported,
+  checkDesktopUpdate,
+  installDesktopUpdate,
+ } from './lib/desktopUpdate.js';
  import { presenceArea, sendPresence } from './lib/presence.js';
  import { locationSharing, bindLocationSharingVisibility } from './lib/locationSharing.svelte.js';
  import { untrack } from 'svelte';
@@ -270,7 +275,11 @@ let errorToastTimer = null;
  let applyingUpdate = false;
  let versionNotice = $state(null);
  let serverUpdate = $state(null);
+ let desktopUpdate = $state(null);
+ let desktopUpdateHandle = null;
  let serverUpdateBusy = $state(false);
+ let updateProgress = $state('');
+ let updateError = $state('');
  let versionCheckDone = false;
  const LAST_SEEN_VERSION_KEY = 'fw_last_seen_version';
 
@@ -508,6 +517,7 @@ let errorToastTimer = null;
  function dismissVersionNotice() {
  if (versionNotice) markVersionSeen(versionNotice.version);
  versionNotice = null;
+ updateError = '';
  }
 
  function openLatestChangelog() {
@@ -525,14 +535,49 @@ let errorToastTimer = null;
  };
  }
 
- function showServerUpdateNotice() {
- if (!serverUpdate) return;
- versionNotice = noticeForServer(serverUpdate);
+ function noticeForDesktop(meta) {
+ const fromNotes = changesFromNotes(meta.body);
+ const entry = changelogEntry(meta.version);
+ return {
+ version: meta.version,
+ changes: fromNotes.length ? fromNotes : entry?.changes ?? [],
+ server: true,
+ desktop: true,
+ };
+ }
+
+ function storeDesktopUpdate(found) {
+ desktopUpdateHandle = found;
+ const meta = {
+ version: String(found?.version ?? ''),
+ body: String(found?.body ?? ''),
+ };
+ desktopUpdate = meta;
+ return meta;
+ }
+
+ function desktopUpdateCheckError(err) {
+ const msg = String(err?.message ?? err ?? '');
+ if (/404|not found|could not fetch|no se pudo|error sending request/i.test(msg)) {
+ return 'Todavía no hay una actualización publicada para esta app. Inténtalo de nuevo en unos minutos.';
+ }
+ return `No se pudo comprobar la actualización: ${msg}`;
+ }
+
+ function showUpdateNotice() {
+ if (!desktopUpdate && !serverUpdate) return;
+ updateError = '';
+ if (desktopUpdate) versionNotice = noticeForDesktop(desktopUpdate);
+ else versionNotice = noticeForServer(serverUpdate);
  }
 
  async function checkVersionOnOpen() {
  if (versionCheckDone || !session.token || !session.member) return;
  versionCheckDone = true;
+ const desktopCheck =
+ desktopApp && desktopUpdaterSupported()
+ ? checkDesktopUpdate().catch(() => null)
+ : Promise.resolve(null);
  let server = null;
  try {
  const meta = await api.get('/api/app/version', { silent: true });
@@ -549,7 +594,13 @@ let errorToastTimer = null;
  } catch {
  /* sin APK publicada en este servidor o sin red */
  }
+ const desktopFound = await desktopCheck;
  if (!session.token) return;
+ if (desktopFound) {
+ storeDesktopUpdate(desktopFound);
+ versionNotice = noticeForDesktop(desktopUpdate);
+ return;
+ }
  if (server) {
  serverUpdate = server;
  versionNotice = noticeForServer(server);
@@ -571,8 +622,9 @@ let errorToastTimer = null;
  }
 
  async function updateFromVersionNotice() {
- if (!serverUpdate) return;
+ if (serverUpdateBusy) return;
  if (isNativeApp()) {
+ if (!serverUpdate) return;
  if (!serverUpdate.apkAvailable) {
  dismissVersionNotice();
  switchView('settings');
@@ -591,8 +643,66 @@ let errorToastTimer = null;
  return;
  }
  if (desktopApp) {
+ if (!desktopUpdaterSupported()) {
  dismissVersionNotice();
  switchView('settings');
+ return;
+ }
+ serverUpdateBusy = true;
+ updateError = '';
+ errorToast = '';
+ updateProgress = 'Buscando…';
+ let handle = desktopUpdateHandle;
+ let meta = desktopUpdate;
+ try {
+ if (!handle) {
+ try {
+ handle = await checkDesktopUpdate();
+ } catch (err) {
+ updateError = desktopUpdateCheckError(err);
+ errorToast = updateError;
+ return;
+ }
+ if (handle) {
+ meta = storeDesktopUpdate(handle);
+ if (!versionNotice || versionNotice.server) {
+ versionNotice = noticeForDesktop(meta);
+ }
+ }
+ }
+ if (!handle) {
+ updateError =
+ 'La actualización de la app todavía no está publicada. Inténtalo de nuevo en unos minutos.';
+ errorToast = updateError;
+ return;
+ }
+ updateProgress = 'Descargando…';
+ let total = 0;
+ let downloaded = 0;
+ await installDesktopUpdate(handle, (event) => {
+ if (!event || typeof event !== 'object') return;
+ if (event.event === 'Started') {
+ total = Number(event.data?.contentLength ?? 0);
+ downloaded = 0;
+ updateProgress = total ? 'Descargando 0%' : 'Descargando…';
+ } else if (event.event === 'Progress') {
+ downloaded += Number(event.data?.chunkLength ?? 0);
+ updateProgress = total
+ ? `Descargando ${Math.min(99, Math.round((downloaded / total) * 100))}%`
+ : 'Descargando…';
+ } else if (event.event === 'Finished') {
+ updateProgress = 'Instalando…';
+ }
+ });
+ updateProgress = 'Reiniciando…';
+ markVersionSeen(meta?.version || serverUpdate?.versionName || desktopUpdate?.version || '');
+ } catch (err) {
+ updateError = `No se pudo instalar la actualización: ${err?.message ?? err}`;
+ errorToast = updateError;
+ } finally {
+ serverUpdateBusy = false;
+ if (updateError) updateProgress = '';
+ }
  return;
  }
  if (updateReady) applyUpdate();
@@ -649,6 +759,10 @@ let errorToastTimer = null;
  versionCheckDone = false;
  versionNotice = null;
  serverUpdate = null;
+ desktopUpdate = null;
+ desktopUpdateHandle = null;
+ updateProgress = '';
+ updateError = '';
  }
  return () => {
  disconnectWS();
@@ -1248,16 +1362,18 @@ let errorToastTimer = null;
  </div>
  </main>
 
- {#if !online || updateReady || serverUpdate || outbox.notice || errorToast}
+ {#if !online || updateReady || serverUpdate || desktopUpdate || outbox.notice || errorToast}
  <div class="notices" aria-live="polite">
- {#if updateReady || serverUpdate}
+ {#if updateReady || serverUpdate || desktopUpdate}
  <div class="notice update" role="status">
- {#if serverUpdate && !updateReady}Hay una versión nueva: {serverUpdate.versionName}{:else}Hay una versión nueva{/if}
+ {#if desktopUpdate && !updateReady}Hay una versión nueva: {desktopUpdate.version}{:else if serverUpdate && !updateReady}Hay una versión nueva: {serverUpdate.versionName}{:else}Hay una versión nueva{/if}
  {#if updateReady}<button class="ghost" onclick={applyUpdate}>Recargar</button>{/if}
- {#if serverUpdate}
- <button class="ghost" onclick={showServerUpdateNotice}>Ver cambios</button>
- {#if isNativeApp() && serverUpdate.apkAvailable}
- <button class="ghost" onclick={updateFromVersionNotice} disabled={serverUpdateBusy}>{serverUpdateBusy ? 'Descargando…' : 'Actualizar'}</button>
+ {#if desktopUpdate || serverUpdate}
+ <button class="ghost" onclick={showUpdateNotice}>Ver cambios</button>
+ {#if (isNativeApp() && serverUpdate?.apkAvailable) || (desktopApp && desktopUpdaterSupported())}
+ <button class="ghost" onclick={updateFromVersionNotice} disabled={serverUpdateBusy}>
+ {serverUpdateBusy ? updateProgress || 'Descargando…': 'Actualizar'}
+ </button>
  {/if}
  {/if}
  </div>
@@ -1337,9 +1453,13 @@ let errorToastTimer = null;
  ? 'Descargar e instalar'
  : 'Ver en Ajustes'
  : desktopApp
- ? 'Ir a Ajustes'
+ ? desktopUpdaterSupported()
+ ? 'Descargar e instalar'
+ : 'Ir a Ajustes'
  : 'Recargar'}
- onupdate={versionNotice.server && serverUpdate ? updateFromVersionNotice : null}
+ progress={updateProgress}
+ error={updateError}
+ onupdate={versionNotice.server ? updateFromVersionNotice : null}
  onclose={dismissVersionNotice}
  onviewall={openLatestChangelog}
  />

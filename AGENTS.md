@@ -344,6 +344,7 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
 
 - `frontend/src-tauri/`: ventana propia (WKWebView/WebView2/WebKitGTK) con el mismo frontend; pide la dirección del servidor igual que Android (`ServerSetup`).
 - macOS: `src-tauri/Info.plist` lleva `NSMicrophoneUsageDescription` y `Entitlements.plist` el permiso `com.apple.security.device.audio-input`; se firma ad hoc (`signingIdentity: "-"`). Para distribución pública habría que firmar/notarizar con Apple.
+- Actualizador integrado (Tauri updater): al abrir la app de escritorio se comprueba la release (`latest.json` en Windows, `latest-macos.json` en macOS) y, si hay versión nueva, sale el mismo aviso/modal que en Android con botón «Descargar e instalar»/«Actualizar»; descarga e instala en la app y reinicia. Ajustes → Actualizaciones mantiene la comprobación manual. `desktop-release.yml` publica el instalador Windows, su firma y `latest.json` (con las notas del release) tras cada release.
 - Build: `cd frontend && pnpm desktop:build` (requiere Rust y, en macOS, Xcode CLT).
 
 ## Transcripción de voz (Whisper)

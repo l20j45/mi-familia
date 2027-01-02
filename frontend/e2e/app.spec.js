@@ -226,6 +226,64 @@ test('apariencia Tauri: barra lateral plegable en ventana estrecha', async ({ pa
 });
 
 
+test('actualizador de escritorio: aviso y botón Actualizar instalan la versión nueva', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', {
+      get: () => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) MiFamiliaTest',
+    });
+    const callbacks = new Map();
+    let nextId = 1;
+    window.__FW_TAURI_CALLS__ = [];
+    window.__TAURI_INTERNALS__ = {
+      invoke: async (cmd, args) => {
+        window.__FW_TAURI_CALLS__.push(cmd);
+        if (cmd === 'plugin:updater|check') {
+          return {
+            rid: nextId++,
+            currentVersion: '1.7.45',
+            version: '9.8.7',
+            date: '2026-01-02',
+            body: '- Mejora de prueba\n- Otra mejora',
+            rawJson: {},
+          };
+        }
+        if (cmd === 'plugin:updater|download_and_install') {
+          const cb = callbacks.get(args?.onEvent?.id);
+          cb?.({ index: 0, message: { event: 'Started', data: { contentLength: 100 } } });
+          cb?.({ index: 1, message: { event: 'Progress', data: { chunkLength: 50 } } });
+          cb?.({ index: 2, message: { event: 'Finished', data: {} } });
+          return null;
+        }
+        if (cmd === 'plugin:process|restart') return null;
+        if (cmd === 'plugin:app|version') return '1.7.45';
+        return null;
+      },
+      transformCallback: (cb) => {
+        const id = nextId++;
+        callbacks.set(id, cb);
+        return id;
+      },
+      unregisterCallback: (id) => callbacks.delete(id),
+    };
+    try {
+      localStorage.setItem('fw_server', location.origin);
+    } catch {
+      /* sin almacenamiento */
+    }
+  });
+  await login(page, { dismissVersion: false });
+  const modal = page.locator('.version-modal');
+  await expect(modal).toBeVisible();
+  await expect(modal).toContainText('Versión 9.8.7');
+  await expect(modal).toContainText('Mejora de prueba');
+  await modal.getByRole('button', { name: /Descargar e instalar/ }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.__FW_TAURI_CALLS__))
+    .toContain('plugin:process|restart');
+  const calls = await page.evaluate(() => window.__FW_TAURI_CALLS__);
+  expect(calls).toContain('plugin:updater|download_and_install');
+});
+
 test('salud: marcar un seguimiento para que salga en el muro', async ({ page }) => {
   await login(page);
   await page.goto('/#seguimiento');

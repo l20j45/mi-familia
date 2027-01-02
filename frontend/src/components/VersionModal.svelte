@@ -6,6 +6,8 @@
     notice = null,
     updating = false,
     updateLabel = 'Actualizar',
+    progress = '',
+    error = '',
     onclose,
     onviewall,
     onupdate = null,
@@ -42,17 +44,24 @@
       <p class="hint">La app se ha actualizado con mejoras y correcciones.</p>
     {/if}
 
+    {#if updating && progress}
+      <p class="hint" role="status">{progress}</p>
+    {/if}
+    {#if error}
+      <p class="error" role="alert">{error}</p>
+    {/if}
+
     <div class="actions">
       {#if notice.server && onupdate}
         <button type="button" class="primary" onclick={onupdate} disabled={updating}>
-          <Download size={14} strokeWidth={1.5} /> {updating ? 'Descargando…' : updateLabel}
+          <Download size={14} strokeWidth={1.5} /> {updating ? progress || 'Descargando…' : updateLabel}
         </button>
       {/if}
       <button type="button" class="ghost" onclick={onviewall}>
         Ver registro de cambios <ExternalLink size={13} strokeWidth={1.5} />
       </button>
       <span class="spacer"></span>
-      <button type="button" onclick={onclose}>Entendido</button>
+      <button type="button" onclick={onclose} disabled={updating}>Entendido</button>
     </div>
   </div>
 </div>
@@ -128,6 +137,12 @@
   .hint {
     margin: 0;
     color: var(--muted);
+    font-size: 0.88rem;
+  }
+
+  .error {
+    margin: 0;
+    color: var(--danger);
     font-size: 0.88rem;
   }
 
