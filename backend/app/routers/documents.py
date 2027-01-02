@@ -16,7 +16,11 @@ FILES_DIR = DATA_DIR / "files"
 FILES_DIR.mkdir(parents=True, exist_ok=True)
 
 MAX_FILE_SIZE = 100 * 1024 * 1024  # 100 MB
-BLOCKED_EXTENSIONS = {".exe", ".bat", ".cmd", ".sh", ".msi", ".scr"}
+ALLOWED_EXTENSIONS = {
+    ".pdf", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic",
+    ".txt", ".csv", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+    ".odt", ".ods", ".odp", ".zip",
+}
 
 
 def _serialize(doc: FamilyFile, session: SessionDep) -> dict:
@@ -48,8 +52,8 @@ async def upload_document(
 ) -> dict:
     original = Path(file.filename or "").name
     ext = Path(original).suffix.lower()
-    if ext in BLOCKED_EXTENSIONS:
-        raise HTTPException(status_code=422, detail=f"Formato no permitido: {ext}")
+    if ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=422, detail=f"Formato no permitido: {ext or 'sin extensión'}")
 
     stored = f"{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}_{uuid.uuid4().hex[:8]}{ext}"
     dest = FILES_DIR / stored

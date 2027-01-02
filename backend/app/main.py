@@ -1,6 +1,7 @@
 import asyncio
 import threading
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -116,14 +117,42 @@ def appointment_media_blocked(path: str):
     raise HTTPException(status_code=404, detail="No encontrado")
 
 
+INLINE_MEDIA_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif", "image/avif")
+
+
+class PublicMedia(StaticFiles):
+    """Medios sin sesión. Las fotos médicas nunca salen por aquí, aunque la
+    ruta llegue con barras repetidas, codificada o con '..'."""
+
+    async def get_response(self, path, scope):
+        parts = [p.lower() for p in path.replace("\\", "/").split("/") if p not in ("", ".")]
+        if ".." in parts or "appointments" in parts:
+            raise HTTPException(status_code=404, detail="No encontrado")
+        return await super().get_response(path, scope)
+
+
+class FamilyFiles(StaticFiles):
+    """Documentos de la familia: nunca se ejecutan en el origen de la app."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        media_type = (response.media_type or "").split(";")[0]
+        if media_type not in INLINE_MEDIA_TYPES:
+            name = Path(path).name.replace('"', "")
+            response.headers["Content-Disposition"] = f'attachment; filename="{name}"'
+        return response
+
+
 # Media files are served without auth: fine on a private LAN, put the app
 # behind a proxy with basic auth if you ever expose it to the internet.
 (DATA_DIR / "media").mkdir(parents=True, exist_ok=True)
-app.mount("/api/media", StaticFiles(directory=DATA_DIR / "media"), name="media")
+app.mount("/api/media", PublicMedia(directory=DATA_DIR / "media"), name="media")
 
 # Family documents (same policy as media).
 (DATA_DIR / "files").mkdir(parents=True, exist_ok=True)
-app.mount("/api/files", StaticFiles(directory=DATA_DIR / "files"), name="files")
+app.mount("/api/files", FamilyFiles(directory=DATA_DIR / "files"), name="files")
 
 
 @app.get("/api/manifest", include_in_schema=False)
