@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.7.42",
+    "date": "2027-01-01",
+    "changes": [
+      "El tablero aparece al instante desde la copia local guardada en el dispositivo y se actualiza en segundo plano.",
+      "Se guarda el detalle de todos los tableros para abrirlos rápido y también sin conexión.",
+      "Carga más rápida en el servidor cuando hay varios pines de foto."
+    ]
+  },
+  {
     "version": "1.7.41",
     "date": "2027-01-01",
     "changes": [
