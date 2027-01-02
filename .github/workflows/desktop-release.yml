@@ -56,6 +56,10 @@ jobs:
           Copy-Item $exe.FullName $asset
           Copy-Item $sigPath "$asset.sig"
           $url = "https://github.com/${{ github.repository }}/releases/download/$tag/$asset"
-          $notes = (gh release view $tag --json body -q .body) -join " "
+          $body = (gh release view $tag --json body -q .body) -join "`n"
+          $notes = $body
+          if ($body -match '(?s)## Novedades\s*(.*?)(?:\r?\n## |\Z)') {
+            $notes = $Matches[1].Trim()
+          }
           python scripts/make-latest-json.py --version $version --platform windows-x86_64 --signature-file "$asset.sig" --url $url --notes "$notes" --out latest.json
           gh release upload $tag $asset "$asset.sig" latest.json --clobber

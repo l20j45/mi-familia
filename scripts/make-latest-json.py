@@ -34,9 +34,12 @@ def main() -> None:
         "signature": signature,
         "url": args.url,
     }
+    notes = "\n".join(
+        line.strip() for line in args.notes.replace("\r\n", "\n").split("\n") if line.strip()
+    )
     payload = {
         "version": version,
-        "notes": " ".join(args.notes.split())[:500],
+        "notes": notes[:500],
         "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime(
             "%Y-%m-%dT%H:%M:%SZ"
         ),
