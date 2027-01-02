@@ -98,7 +98,7 @@ const desktop = isDesktopApp();
    const res = await api.get('/api/calendar/token');
    calendarToken = res?.token ?? '';
   } catch {
-   /* se usa el token de sesión como respaldo */
+   /* sin token el enlace no se muestra hasta recargar */
   }
   if (desktop) {
    desktopVersion = await getDesktopAppVersion();
@@ -537,7 +537,7 @@ const desktop = isDesktopApp();
  // --- ICS calendar subscription ---
  let icsUrl = $derived(
  session.member
- ? `${getServerBase() || location.origin}/api/calendar.ics?token=${calendarToken || session.token}`
+ ? (calendarToken ? `${getServerBase() || location.origin}/api/calendar.ics?token=${calendarToken}` : '')
  : ''
 );
 
@@ -546,6 +546,18 @@ const desktop = isDesktopApp();
  clearSession();
  history.replaceState(null, '', location.pathname + '?setup=1');
  location.reload();
+ }
+
+ async function rotateIcs() {
+  if (!confirm('¿Generar un enlace nuevo? El anterior dejará de funcionar en Google Calendar y otras apps.')) return;
+  try {
+   const res = await api.post('/api/calendar/token/rotate', {});
+   calendarToken = res?.token ?? '';
+   calendarMsg = 'Enlace nuevo generado. Actualízalo en tus calendarios.';
+   setTimeout(() => (calendarMsg = ''), 4000);
+  } catch (err) {
+   calendarMsg = err.message;
+  }
  }
 
  async function copyIcs() {
@@ -898,11 +910,13 @@ const desktop = isDesktopApp();
       <p class="hint">
         Google Calendar se actualiza solo cada pocas horas. La sincronización es en un
         solo sentido: lo que crees en Mi Familia aparece en Google; los cambios hechos
-        en Google no vuelven a la app. El enlace es fijo y no caduca.
+        en Google no vuelven a la app. El enlace es fijo y no caduca. Si lo compartiste
+        por error, genera uno nuevo: el anterior dejará de funcionar.
       </p>
       <div class="copy-row">
         <input type="text" readonly value={icsUrl} onclick={(e) => e.currentTarget.select()} aria-label="Enlace de suscripción al calendario" />
         <button class="primary" type="submit">Copiar enlace de suscripción</button>
+        <button type="button" onclick={rotateIcs}>Generar enlace nuevo</button>
       </div>
       {#if calendarMsg}<p class="ok">{calendarMsg}</p>{/if}
       </form>

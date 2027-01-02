@@ -83,16 +83,31 @@ _LOGIN_MAX = 5
 _login_attempts: dict[str, list[float]] = {}
 
 
+def _client_ip(request: Request) -> str:
+    """IP real del visitante: la pone Cloudflare y la reenvía nginx."""
+    forwarded = request.headers.get("cf-connecting-ip", "").strip()
+    if forwarded:
+        return forwarded
+    return request.client.host if request.client else "?"
+
+
 def _rate_key(request: Request, username: str) -> str:
-    ip = request.client.host if request.client else "?"
-    return f"{ip}:{username.lower().strip()}"
+    return f"{_client_ip(request)}:{username.lower().strip()}"
 
 
-def _check_login_rate(key: str) -> None:
+def _user_rate_key(username: str) -> str:
+    """Tope más alto por usuario, sin IP: frena la fuerza bruta aunque la IP cambie."""
+    return f"user:{username.lower().strip()}"
+
+
+_LOGIN_USER_MAX = 20
+
+
+def _check_login_rate(key: str, limit: int = _LOGIN_MAX) -> None:
     now = time.monotonic()
     recent = [t for t in _login_attempts.get(key, []) if now - t < _LOGIN_WINDOW]
     _login_attempts[key] = recent
-    if len(recent) >= _LOGIN_MAX:
+    if len(recent) >= limit:
         retry = max(1, int(_LOGIN_WINDOW - (now - recent[0])) + 1)
         raise HTTPException(
             status_code=429,
@@ -292,14 +307,18 @@ def login(
     form: Annotated[OAuth2PasswordRequestForm, Depends()],
 ) -> TokenResponse:
     key = _rate_key(request, form.username)
+    user_key = _user_rate_key(form.username)
     _check_login_rate(key)
+    _check_login_rate(user_key, _LOGIN_USER_MAX)
     member = session.exec(
         select(Member).where(Member.username == form.username.lower().strip())
     ).first()
     if member is None or not verify_password(form.password, member.password_hash):
         _register_failure(key)
+        _register_failure(user_key)
         raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos")
     _login_attempts.pop(key, None)
+    _login_attempts.pop(user_key, None)
     token = _start_session(session, member, request)
     return TokenResponse(access_token=token, token_type="bearer", member=to_public(member))
 

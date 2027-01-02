@@ -221,7 +221,7 @@ def test_calendar_sync_backfill_and_ics_stable_token(client, admin):
     assert "DTSTART;VALUE=DATE:" in text
 
     jwt = admin["Authorization"].split()[1]
-    assert client.get(f"/api/calendar.ics?token={jwt}").status_code == 200
+    assert client.get(f"/api/calendar.ics?token={jwt}").status_code == 401
     assert client.get("/api/calendar.ics?token=invalido").status_code == 401
 
     # Simula datos antiguos sin evento: el arranque (sync_all) lo rellena.

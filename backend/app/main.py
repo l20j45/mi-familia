@@ -1,4 +1,6 @@
 import asyncio
+import logging
+import re
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -53,6 +55,21 @@ async def lifespan(app: FastAPI):
     finally:
         task.cancel()
 
+
+class _RedactTokens(logging.Filter):
+    """Oculta tokens de sesión y de calendario en el log de acceso de uvicorn."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple):
+            record.args = tuple(
+                re.sub(r"token=[^&\s\"]+", "token=***", a) if isinstance(a, str) else a
+                for a in args
+            )
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_RedactTokens())
 
 app = FastAPI(title="Family Wall Self-Hosted", lifespan=lifespan)
 

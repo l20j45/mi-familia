@@ -1,11 +1,11 @@
 fastapi==0.167.0
 uvicorn[standard]==0.42.0
 sqlmodel==0.0.31
-pyjwt==2.12.1
-python-multipart==0.0.21
+pyjwt==2.15.0
+python-multipart==0.0.31
 pywebpush==2.0.1
 httpx==0.28.1
-Pillow==12.1.0
+Pillow==13.0.0
 fpdf2==2.9.0
 faster-whisper==1.2.1
 # PyAV 17+ eliminó metadata_errors que usa faster-whisper 1.2.1 al decodificar audio

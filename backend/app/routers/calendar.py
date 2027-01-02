@@ -9,7 +9,6 @@ from app.database import get_session
 from app.deps import CurrentMember, SessionDep
 from app.models import Event, Member, Setting
 from app.routers.events import _expand  # reuse expansion
-from app.security import validate_token
 
 router = APIRouter(tags=["ics"])
 
@@ -31,15 +30,26 @@ def _ics_escape(value: str) -> str:
     )
 
 
+def _new_calendar_token(session: SessionDep, member: Member) -> str:
+    member.calendar_token = secrets.token_urlsafe(32)
+    session.add(member)
+    session.commit()
+    session.refresh(member)
+    return member.calendar_token
+
+
 @router.get("/api/calendar/token")
 def calendar_token(session: SessionDep, member: CurrentMember) -> dict:
     """Token fijo del miembro para suscribir el calendario (no caduca)."""
     if not member.calendar_token:
-        member.calendar_token = secrets.token_urlsafe(32)
-        session.add(member)
-        session.commit()
-        session.refresh(member)
+        return {"token": _new_calendar_token(session, member)}
     return {"token": member.calendar_token}
+
+
+@router.post("/api/calendar/token/rotate")
+def rotate_calendar_token(session: SessionDep, member: CurrentMember) -> dict:
+    """Invalida la suscripción anterior y genera un enlace nuevo."""
+    return {"token": _new_calendar_token(session, member)}
 
 
 @router.get("/api/calendar.ics")
@@ -52,9 +62,6 @@ def calendar_ics(token: str = Query("")) -> Response:
             ).first()
             if found is not None:
                 member_id = found.id
-            else:
-                member = validate_token(session, token, touch=False)
-                member_id = member.id if member is not None else None
     if member_id is None:
         return Response("Sesión inválida", status_code=401)
 

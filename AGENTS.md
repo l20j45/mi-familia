@@ -303,6 +303,22 @@ python backend/smoke_test_home.py  # backend de prueba en :8001 (mirar el script
   al completar tareas, usar cupones o regalar; el muro publica logros, retos
   y regalos.
 
+## Seguridad (reglas vigentes)
+
+- `/api/files` (documentos) sirve con `nosniff`, `Content-Security-Policy: sandbox` y
+  descarga forzada salvo imágenes; las subidas solo admiten la lista blanca de
+  `documents.py` (nunca HTML, SVG ni scripts).
+- Las fotos de citas médicas no salen por `/api/media` (`PublicMedia` las bloquea en
+  cualquier forma de ruta); se sirven con sesión desde `/api/medical/photos`.
+- El enlace del calendario (`/api/calendar.ics?token=`) usa el `calendar_token` del
+  miembro, nunca el JWT; se regenera con `POST /api/calendar/token/rotate`.
+- El límite de login se cuenta por IP real (`CF-Connecting-IP`) + usuario, con un
+  tope global por usuario de 20 intentos.
+- nginx no registra peticiones con `token=`; el log de acceso de uvicorn las enmascara.
+- El backend corre como usuario `app` (UID 1001); `docker-entrypoint.sh` corrige el
+  dueño de `/app/data` y luego cambia de usuario.
+- Zona horaria del contenedor: `Europe/Madrid` (`ENV TZ` en el Dockerfile).
+
 ## Verificación obligatoria
 
 - `pnpm build` (frontend compila)
