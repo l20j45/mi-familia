@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.7.45",
+    "date": "2027-01-01",
+    "changes": [
+      "El reconocimiento de voz vuelve a cargar su modelo en el servidor."
+    ]
+  },
+  {
     "version": "1.7.44",
     "date": "2027-01-01",
     "changes": [
